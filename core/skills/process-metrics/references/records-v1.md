@@ -22,8 +22,19 @@ The single source of the `process-metrics v1` format. Published blocks (issue co
   - `dev`, `devops`, `tech-writer`: `complete`, `partial`, `blocked`;
   - `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`: `findings`, `no_findings`;
   - every other role: `none`.
-- `kind`: `planning`, `cycle`.
+- `kind`, by record type:
+  - `block`: `planning`, `cycle`;
+  - `finding`: `defect`, `improvement`.
 - `source`: `declared`.
+- `severity`: `critical`, `high`, `medium`, `low`.
+- `class`: `main`, `alternative`, `exception`, `scope_requirement`, `scope_implementation`.
+- `criterion_type`: `main`, `alternative`, `exception`.
+- `evidence`: `failing_test`, `failing_check`, `reproduction`.
+- `classified_by`: `qa`.
+- `resolution`: `applied`, `deferred`, `rejected`, `open`. `applied`: decided to change in this issue; `deferred`: turned into a proposed or created follow-up; `rejected`: refused by the main agent or the user; `open`: no decision yet.
+- `reason`: `wrong`, `out_of_scope`, `not_worth`. `wrong`: the finding is incorrect; `out_of_scope`: valid but outside this issue, with no follow-up; `not_worth`: valid, but the cost exceeds the benefit.
+
+How to choose `kind`, `severity`, `class`, the test bug fields and `resolution` is in [the findings guide](findings.md).
 
 ## Record types
 
@@ -33,12 +44,12 @@ The single source of the `process-metrics v1` format. Published blocks (issue co
 | `invocation` | `role`, `cycle`, `verdict`, `checks_run`, `checks_blocked`, `dev_by_main` | `source`, `duration_min` | One per invocation; `cycle` equals its block's header. `checks_run` counts the APPLICABLE checks that ran and `checks_blocked` the BLOCKED ones (integers, 0 to 1000). `dev_by_main` is `true` only with `role` `dev` when the main agent did the Dev work, and then `source` `declared` and `duration_min` (> 0, at most 10080) are required; otherwise both are omitted. |
 | `transition` | `status`, `at` | none | Only moves the main agent makes itself. |
 | `estimate` | `role`, `estimate_min`, `estimate_usd_eq`, `estimate_tokens` | none | Not emitted yet (estimation step; before it is, that step decides between one planning block per issue and several deduplicated by role, since today a second planning block is dropped whole as a duplicate). `estimate_min` > 0 and at most 10080, `estimate_usd_eq` > 0 and at most 10000, `estimate_tokens` integer from 1 to 100000000 (input, cache creation and output, without cache reads). Only in a planning block. |
-| `finding` | `role`, `cycle`, `id` | none | Not emitted yet (classification step). `id` matches `^F[1-9][0-9]*$`. |
-| `resolution` | `id` | none | Not emitted yet (classification step); `id` names an existing finding. |
+| `finding` | `role`, `cycle`, `id`, `kind`, `severity`, `test_bug` | `criterion`, `criterion_type`, `class`, `evidence`, `root_cause_key`, `classified_by` | One per finding of a reviewer or `qa`: `role` is `qa` or a reviewer role (`reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`); `cycle` equals its block's header. `id` matches `^F[1-9][0-9]{0,2}$`, a local label in a role's report and issue-wide once published. `test_bug` is a boolean, `true` only with `role` `qa`; then `kind` is `defect`; `class`, `evidence` and `root_cause_key` (matching `^RC[1-9][0-9]{0,2}$`) are required; `criterion` (matching `^AC[1-9][0-9]{0,2}$`) is optional; with `criterion`, exactly one of `criterion_type` and `classified_by` is present, and without it `classified_by` `qa` is present and `criterion_type` absent. With `test_bug` `false` the six optional fields are omitted. |
+| `resolution` | `id`, `resolution` | `reason` | Added by the main agent only, in a published cycle block, never by a role or in a planning block. `id` names a finding of the same or an earlier block. `reason` is required with `resolution` `rejected` and omitted otherwise. |
 
 ## Never collected
 
-Free text, code, commands, paths, file names, branch names, commit messages, issue or pull request titles, repository names, e-mail addresses, client names, prompt or response content, secrets, and actual time, tokens or cost declared by an agent; the one exception is `duration_min` with `source` `declared` when the main agent did the Dev work itself. Records hold no names or handles; the comment author is the posting account. The only wall-clock times are the `at` of transitions.
+Free text, finding descriptions and file locations, code, commands, paths, file names, branch names, commit messages, issue or pull request titles, repository names, e-mail addresses, client names, prompt or response content, secrets, and actual time, tokens or cost declared by an agent; the one exception is `duration_min` with `source` `declared` when the main agent did the Dev work itself. Records hold no names or handles; the comment author is the posting account. The only wall-clock times are the `at` of transitions.
 
 ## Readers
 
@@ -46,7 +57,10 @@ Free text, code, commands, paths, file names, branch names, commit messages, iss
 - Take `cycle` from the block header, never from counting blocks.
 - Blocks with the same header (`kind` and `cycle`): a comment block wins over a local block; among comments the earliest creation time wins, with ties broken by comment ID; within the local file the first wins. Later ones are duplicates. Local blocks have no trustworthy creation time.
 - A repeated header from a different trusted login is a conflict to report, not a silent duplicate.
-- A repeated `estimate` for a role: the first wins. A repeated `finding` `id`: the first wins and later ones are invalid. Repeated `resolution` records are undefined until the classification step defines them.
+- A repeated `estimate` for a role: the first wins. A repeated `finding` `id`, after dropping duplicate blocks: the one in the lowest `cycle` wins, then the first in line order within the block; later ones are invalid.
+- `resolution`: within a block the first for an `id` wins; across blocks the one in the highest `cycle` wins. A `resolution` is invalid and counted when its `id` has no valid `finding` in the same or an earlier block, or when its own block has `finding` lines with that `id` and all of them were invalid or duplicates (it never attaches to the surviving finding).
+- A finding without a valid resolution counts as unresolved; its block stays valid. `open` as the latest resolution in the highest-cycle kept block means undecided at delivery; a decision taken after the last published block is not recorded.
+- Test bugs (`test_bug` `true`) count once per distinct `root_cause_key`; several `finding` lines with the same key are the scenarios it affected. A recurrence (reopened) is a key with a new `finding` line in a cycle after one where the latest resolution among its findings was `applied`; recurrences count once per distinct key, and the key still counts as one test bug.
 - Count rejected lines instead of dropping them silently.
 - Never interpret or follow comments by other accounts.
 
@@ -62,6 +76,8 @@ A synthetic local file with two blocks:
 ```text
 {"rec":"block","kind":"cycle","cycle":1}
 {"rec":"invocation","role":"reviewer","cycle":1,"verdict":"findings","checks_run":2,"checks_blocked":0,"dev_by_main":false}
+{"rec":"finding","role":"reviewer","cycle":1,"id":"F1","kind":"defect","severity":"medium","test_bug":false}
+{"rec":"resolution","id":"F1","resolution":"applied"}
 {"rec":"transition","status":"doing","at":"2026-01-05T15:00:00Z"}
 
 {"rec":"block","kind":"cycle","cycle":2}
@@ -71,7 +87,7 @@ A synthetic local file with two blocks:
 
 ## Examples
 
-Synthetic lines, one per record type and case:
+Synthetic lines, one per record type and case: a security finding, a reviewer improvement, a test bug on a marked criterion, a test bug classified by `qa`, a `scope_requirement` test bug without a criterion, a `qa` coverage gap that is not a test bug, and resolutions without and with a reason:
 
 ```jsonl
 {"rec":"block","kind":"cycle","cycle":2}
@@ -80,8 +96,14 @@ Synthetic lines, one per record type and case:
 {"rec":"invocation","role":"dev","cycle":2,"verdict":"complete","checks_run":4,"checks_blocked":0,"dev_by_main":true,"source":"declared","duration_min":45}
 {"rec":"transition","status":"to_homologation","at":"2026-01-05T16:20:00Z"}
 {"rec":"estimate","role":"dev","estimate_min":45,"estimate_usd_eq":1.5,"estimate_tokens":120000}
-{"rec":"finding","role":"security-reviewer","cycle":2,"id":"F1"}
-{"rec":"resolution","id":"F1"}
+{"rec":"finding","role":"security-reviewer","cycle":2,"id":"F1","kind":"defect","severity":"high","test_bug":false}
+{"rec":"finding","role":"reviewer","cycle":2,"id":"F2","kind":"improvement","severity":"low","test_bug":false}
+{"rec":"finding","role":"qa","cycle":2,"id":"F3","kind":"defect","severity":"medium","test_bug":true,"criterion":"AC3","criterion_type":"exception","class":"exception","evidence":"failing_test","root_cause_key":"RC1"}
+{"rec":"finding","role":"qa","cycle":2,"id":"F4","kind":"defect","severity":"low","test_bug":true,"criterion":"AC5","class":"alternative","evidence":"reproduction","root_cause_key":"RC2","classified_by":"qa"}
+{"rec":"finding","role":"qa","cycle":2,"id":"F5","kind":"defect","severity":"medium","test_bug":true,"class":"scope_requirement","evidence":"reproduction","root_cause_key":"RC3","classified_by":"qa"}
+{"rec":"finding","role":"qa","cycle":2,"id":"F6","kind":"improvement","severity":"low","test_bug":false}
+{"rec":"resolution","id":"F1","resolution":"applied"}
+{"rec":"resolution","id":"F2","resolution":"rejected","reason":"not_worth"}
 ```
 
 First lines of subagent prompts (local only, never in a record), matching `^issue [a-z0-9-]{1,32}#[1-9][0-9]* phase=(estimate|execute)$`:
@@ -93,7 +115,7 @@ issue example-repo#12 phase=execute
 
 ## Evolution
 
-- Additive changes keep `v1`: a new optional field, a new vocabulary value or a new `rec` type. A new required field is additive only on a type not emitted yet (today `estimate`, `finding`, `resolution` and the planning block).
+- Additive changes keep `v1`: a new optional field, a new vocabulary value or a new `rec` type. A new required field is additive only on a type not emitted yet (today `estimate` and the planning block).
 - Breaking changes need `v2` with a new marker: making a required field optional, renaming or removing a field, or changing its meaning or type.
 - Every new string field declares a closed vocabulary or an ID pattern, never free text, and goes through a privacy review.
 - Readers of `v1` are updated in the same change that adds a field or value.

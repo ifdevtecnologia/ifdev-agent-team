@@ -43,3 +43,33 @@ The constraint is the always-loaded context ([development.md](../development.md#
 ## Out of scope
 
 Changes to the role definitions (#78, #79, #81), the estimation step and the Doing gate (#80), the extractor (#82) and telemetry (#83).
+
+## Amendment: finding classification (#81)
+
+- Status: Accepted (owner decision on publishing, 2026-11-28)
+- Date: 2026-11-28
+
+### Context
+
+Decision 4 defined `finding` and `resolution` without emitting them. The owner wants each finding of the reviewers and `qa` classified (defect or improvement, test bug, main, alternative, exception or scope) with its resolution, to follow quality as with a human team. `finding` and `resolution` had never been emitted, so new required fields on them stay additive under decision 8 and keep `v1`. Findings of the security and privacy reviewers are sensitive while open: with the mode `on`, every finding's role, kind, severity and classification and its resolution with the rejection reason, open and deferred ones included, become visible to anyone who can read the issue.
+
+### Options considered
+
+- **Publish and document** (chosen by the owner): findings are published like every other record; the first-use question and the documentation warn that every finding's role, kind, severity, classification and resolution with the rejection reason are published, open and deferred ones included, and recommend `local` on public repositories.
+- **Keep security and privacy findings local only:** a second destination rule per role, and the public record would undercount defects.
+- **A separate `security` field:** severity already signals it, and the field would expose the same information.
+
+### Decision
+
+1. **Records.** `finding` requires `role` (`qa` or a reviewer role), `cycle`, `id`, `kind` (`defect` or `improvement`; `kind` now has a vocabulary per record type), `severity` (`critical`, `high`, `medium`, `low`) and `test_bug`. A test bug (`test_bug` `true`, only from `qa`, always a defect) adds `class`, `evidence`, `root_cause_key` (`RC<n>`), the `criterion` (`AC<n>`; the main agent accepts it omitted only when the issue has no numbered criteria or for a `scope_requirement` caused by a missing criterion) and, with a criterion, exactly one of `criterion_type` (copied from a marked criterion) and `classified_by` `qa`; without one, `classified_by` `qa`. `resolution` requires `id` and `resolution` (`applied`, `deferred`, `rejected`, `open`), with `reason` (`wrong`, `out_of_scope`, `not_worth`) only for `rejected`. Every new field is a closed vocabulary, a boolean or an ID pattern.
+2. **Classification guide.** The rules for choosing the values (defect versus improvement with its tie-break, the test bug definition and what is not one, the ordered class tree with the scope subtypes, root cause keys) live in [`references/findings.md`](../../core/skills/process-metrics/references/findings.md), read only by the roles that report findings and by the main agent when it checks them. The always-loaded text and the role definitions do not change (0 bytes of growth).
+3. **Labels and resolutions.** Roles label their findings locally (`F1`, `F2`...), the same label in the report and in the line; the main agent renumbers them issue-wide when it publishes and adds a `resolution` for each finding of the cycle (`open` while undecided) and a new one when an earlier decision changes. Only the main agent writes resolutions, only in cycle blocks.
+4. **Readers.** A repeated finding id: the lowest cycle wins, then line order. Within a block the first resolution of an id wins; across blocks the highest cycle wins; a resolution without a valid finding in the same or an earlier block, or whose finding line in its own block was invalid, is invalid and counted; a finding without a valid resolution is unresolved. Test bugs count once per distinct root cause key; a key with a new line after its latest resolution was `applied` is a recurrence, counted once per key. Preexisting failures produce no finding.
+5. **Earlier findings.** From cycle 2 on, reviewer and `qa` prompts list the role's earlier finding ids with their resolution (for `qa` also the root cause keys); the next free ids and keys come from the same sources as `cycle`. A finding still present is cited, not recorded again; `qa` reuses a key only for a real reopen, after `applied`. A reviewer verdict mismatch is reported, the invocation published as received and the mismatched finding lines dropped. IDs, criteria and keys are bounded to three digits.
+
+### Consequences
+
+- With the mode `on`, every finding's classification and resolution, open and deferred ones included, are public on public repositories; the mitigation is the documented warning and the recommendation of `local`. Combined with the comment attribution, the records could be used to judge people; the documentation says they are not meant for that. Retention is unchanged: no automatic retention, the user decides.
+- A decision taken after the last published block is not recorded: `open` in the closing block means undecided at delivery.
+- The affected scenarios of a test bug are separate `finding` lines sharing a root cause key, since records hold no arrays.
+- Estimates and the planning block remain defined but not emitted (#80).
