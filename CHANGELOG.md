@@ -15,9 +15,16 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - `process-metrics` skill, installed for Claude Code (`~/.claude/skills/process-metrics`) and Codex
   (`~/.agents/skills/process-metrics`): on a task tracked by an issue, the main agent records role
   invocations (verdict and check counts) and its own board moves as `process-metrics v1` JSON lines
-  with only IDs, categories and numbers, never free text, paths, names or secrets. Estimate and
-  finding records are defined but not emitted yet. The schema is in the skill's
+  with only IDs, categories and numbers, never free text, paths, names or secrets. Estimate
+  records are defined but not emitted yet. The schema is in the skill's
   `references/records-v1.md`; see `docs/process-metrics.md` and decision record 0006.
+- Finding classification in `process-metrics`: each finding of the reviewers and `qa` is recorded
+  as defect or improvement with a severity; `qa` marks test bugs with the acceptance criterion,
+  the class (main, alternative, exception, scope requirement or scope implementation), the
+  evidence and a root cause key, so test bugs count once per root cause; the main agent records a
+  resolution for each finding (applied, deferred, rejected with a reason, or open). Descriptions
+  and file locations stay in the reports. The classification guide is the skill's
+  `references/findings.md`.
 
 ### Changed
 - The default flow now handles process metrics on every task with an issue. Each project chooses
@@ -27,8 +34,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `process-metrics: off`. Without the line, the main agent asks once on the first task with an issue
   and records your answer where you choose; until then nothing is published. With `on`, comments
   are attributed to the posting GitHub account and show the UTC time of each board move the agent
-  makes (and a declared duration when the main agent does the Dev work itself), visible to anyone
-  who can read the issue, including clients. The `git-workflow` rule's
+  makes (and a declared duration when the main agent does the Dev work itself) and every finding's
+  role, kind, severity and classification and its resolution with the rejection reason, open and
+  deferred ones included, visible to anyone who can read the issue, including clients;
+  on a public repository prefer `process-metrics: local`. The `git-workflow` rule's
   delivery authorization covers these comments only with the mode `on`; without that authorization
   they are proposed with the delivery.
 
