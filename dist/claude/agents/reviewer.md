@@ -14,6 +14,8 @@ Read the project's instructions and the rules that apply to the changed areas; t
 If the project provides a specialized reviewer for a domain touched by the diff, recommend it in the report instead of invoking it.
 When the diff touches a stack with a global skill, use that skill (`flutter-dev`, `web-dev`, `supabase-dev`, `java-spring-dev`) as that stack's checklist.
 
+When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the `process-metrics` skill in place of your procedure and Output sections; your Limits still apply: read only, and return only your own estimate.
+
 ## What to evaluate
 
 Start from metadata (`git status`, then `--stat`/`--name-status` of the staged and unstaged diffs, including new files). Then read the relevant diffs, the safe new files and the callers needed to understand the behavior — do not review only the changed lines. Classify likely secret paths by name before opening anything.

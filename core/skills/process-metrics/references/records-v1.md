@@ -1,6 +1,6 @@
 # process-metrics v1 records
 
-The single source of the `process-metrics v1` format. Published blocks (issue comments, the local file and the final report) start with a `block` header; issue comments are also marked with `<!-- process-metrics v1 -->`. A role's report holds only its own records, fenced as `process-metrics v1`, without a header: the main agent adds the header when it publishes.
+The single source of the `process-metrics v1` format. Published blocks (issue comments, the local file and the final report) start with a `block` header; issue comments are also marked with `<!-- process-metrics v1 -->`. A role's report holds only its own records, fenced as `process-metrics v1`, without a header: the main agent adds the header when it publishes. When and how roles estimate is in [the estimation guide](estimation.md).
 
 ## Common rules
 
@@ -33,6 +33,9 @@ The single source of the `process-metrics v1` format. Published blocks (issue co
 - `classified_by`: `qa`.
 - `resolution`: `applied`, `deferred`, `rejected`, `open`. `applied`: decided to change in this issue; `deferred`: turned into a proposed or created follow-up; `rejected`: refused by the main agent or the user; `open`: no decision yet.
 - `reason`: `wrong`, `out_of_scope`, `not_worth`. `wrong`: the finding is incorrect; `out_of_scope`: valid but outside this issue, with no follow-up; `not_worth`: valid, but the cost exceeds the benefit.
+- `requested_by`: `po`, `dev`. `po`: the product owner's estimation package fed the estimation step, also when the main agent holds the Dev role; `dev`: any other path, including an analyst package without a product owner. It names the path, not who sent the prompts.
+- `assumption`: `assumes_existing_tests`, `assumes_reuse`, `assumes_checks_blocked`, `assumes_unfamiliar_area`. The main premise behind an estimate, besides cycle 1 without rework, which every estimate assumes: `assumes_existing_tests`, the existing tests already cover most of the change; `assumes_reuse`, existing code is reused or extended; `assumes_checks_blocked`, some checks are expected to be BLOCKED; `assumes_unfamiliar_area`, the role does not know the affected area yet.
+- `blocked_reason`: `missing_criteria`, `ambiguous_criteria`, `missing_decision`, `missing_context`, `too_large`. Why a role cannot estimate: no numbered acceptance criteria; criteria that admit different readings; a product, architecture or design decision still open; code, documents or access the role needs and does not have; a change too large to estimate as one delivery.
 
 How to choose `kind`, `severity`, `class`, the test bug fields and `resolution` is in [the findings guide](findings.md).
 
@@ -40,16 +43,17 @@ How to choose `kind`, `severity`, `class`, the test bug fields and `resolution` 
 
 | `rec` | Required fields | Optional fields | Rules |
 | --- | --- | --- | --- |
-| `block` | `kind` | `cycle` | Header and first record of every published block, added by the main agent, never by a role. `cycle` is required with `kind` `cycle` and absent with `planning`. |
+| `block` | `kind` | `cycle`, `requested_by` | Header and first record of every published block, added by the main agent, never by a role. `cycle` is required with `kind` `cycle` and absent with `planning`; `requested_by` is required with `planning` and absent with `cycle`. |
 | `invocation` | `role`, `cycle`, `verdict`, `checks_run`, `checks_blocked`, `dev_by_main` | `source`, `duration_min` | One per invocation; `cycle` equals its block's header. `checks_run` counts the APPLICABLE checks that ran and `checks_blocked` the BLOCKED ones (integers, 0 to 1000). `dev_by_main` is `true` only with `role` `dev` when the main agent did the Dev work, and then `source` `declared` and `duration_min` (> 0, at most 10080) are required; otherwise both are omitted. |
 | `transition` | `status`, `at` | none | Only moves the main agent makes itself. |
-| `estimate` | `role`, `estimate_min`, `estimate_usd_eq`, `estimate_tokens` | none | Not emitted yet (estimation step; before it is, that step decides between one planning block per issue and several deduplicated by role, since today a second planning block is dropped whole as a duplicate). `estimate_min` > 0 and at most 10080, `estimate_usd_eq` > 0 and at most 10000, `estimate_tokens` integer from 1 to 100000000 (input, cache creation and output, without cache reads). Only in a planning block. |
+| `estimate` | `role`, `estimate_min`, `estimate_usd_eq`, `estimate_tokens` | `assumption` | One role's estimate of its own part, with cycle 1 as the premise: `role` is `dev`, `devops`, `qa` or a reviewer role (`reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`). `estimate_min` (active AI minutes) > 0 and at most 10080, `estimate_usd_eq` > 0 and at most 10000, `estimate_tokens` integer from 1 to 100000000 (input, cache creation and output, without cache reads). Only in a role's estimation report and in a planning block. |
+| `estimate_blocked` | `role`, `blocked_reason` | none | A role that cannot estimate, with the same `role` values as `estimate` and no number. Only in a role's estimation report, never in a published block: a round with a blocked estimate publishes nothing. |
 | `finding` | `role`, `cycle`, `id`, `kind`, `severity`, `test_bug` | `criterion`, `criterion_type`, `class`, `evidence`, `root_cause_key`, `classified_by` | One per finding of a reviewer or `qa`: `role` is `qa` or a reviewer role (`reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`); `cycle` equals its block's header. `id` matches `^F[1-9][0-9]{0,2}$`, a local label in a role's report and issue-wide once published. `test_bug` is a boolean, `true` only with `role` `qa`; then `kind` is `defect`; `class`, `evidence` and `root_cause_key` (matching `^RC[1-9][0-9]{0,2}$`) are required; `criterion` (matching `^AC[1-9][0-9]{0,2}$`) is optional; with `criterion`, exactly one of `criterion_type` and `classified_by` is present, and without it `classified_by` `qa` is present and `criterion_type` absent. With `test_bug` `false` the six optional fields are omitted. |
 | `resolution` | `id`, `resolution` | `reason` | Added by the main agent only, in a published cycle block, never by a role or in a planning block. `id` names a finding of the same or an earlier block. `reason` is required with `resolution` `rejected` and omitted otherwise. |
 
 ## Never collected
 
-Free text, finding descriptions and file locations, code, commands, paths, file names, branch names, commit messages, issue or pull request titles, repository names, e-mail addresses, client names, prompt or response content, secrets, and actual time, tokens or cost declared by an agent; the one exception is `duration_min` with `source` `declared` when the main agent did the Dev work itself. Records hold no names or handles; the comment author is the posting account. The only wall-clock times are the `at` of transitions.
+Free text, finding descriptions and file locations, code, commands, paths, file names, branch names, commit messages, issue or pull request titles, repository names, e-mail addresses, client names, prompt or response content, secrets, and actual time, tokens or cost declared by an agent; the one exception is `duration_min` with `source` `declared` when the main agent did the Dev work itself. Records hold no names or handles; the comment author is the posting account. The only wall-clock times are the `at` of transitions. Estimates (`estimate`) are predictions, not actual values; actual values come only from local telemetry.
 
 ## Readers
 
@@ -57,10 +61,13 @@ Free text, finding descriptions and file locations, code, commands, paths, file 
 - Take `cycle` from the block header, never from counting blocks.
 - Blocks with the same header (`kind` and `cycle`): a comment block wins over a local block; among comments the earliest creation time wins, with ties broken by comment ID; within the local file the first wins. Later ones are duplicates. Local blocks have no trustworthy creation time.
 - A repeated header from a different trusted login is a conflict to report, not a silent duplicate.
-- A repeated `estimate` for a role: the first wins. A repeated `finding` `id`, after dropping duplicate blocks: the one in the lowest `cycle` wins, then the first in line order within the block; later ones are invalid.
+- A planning block holds its header and `estimate` lines only. Any other record in it, an `estimate` outside a planning block or an `estimate_blocked` in any block is invalid and counted as a rejected line; the rest of the block stays valid.
+- An issue has one planning block: a second one is a duplicate whatever its `requested_by`. Within it, a repeated `estimate` for a role: the first wins. A repeated `finding` `id`, after dropping duplicate blocks: the one in the lowest `cycle` wins, then the first in line order within the block; later ones are invalid.
 - `resolution`: within a block the first for an `id` wins; across blocks the one in the highest `cycle` wins. A `resolution` is invalid and counted when its `id` has no valid `finding` in the same or an earlier block, or when its own block has `finding` lines with that `id` and all of them were invalid or duplicates (it never attaches to the surviving finding).
 - A finding without a valid resolution counts as unresolved; its block stays valid. `open` as the latest resolution in the highest-cycle kept block means undecided at delivery; a decision taken after the last published block is not recorded.
 - Test bugs (`test_bug` `true`) count once per distinct `root_cause_key`; several `finding` lines with the same key are the scenarios it affected. A recurrence (reopened) is a key with a new `finding` line in a cycle after one where the latest resolution among its findings was `applied`; recurrences count once per distinct key, and the key still counts as one test bug.
+- Per estimable role (`dev`, `devops`, `qa` and the reviewer roles), with no new field: `unplanned` when the role has an invocation and no estimate, `planned_not_run` when it has an estimate and no invocation. A `dev` invocation with `dev_by_main` `true` counts as the Dev's run. `dev` and `devops` are one estimable unit, the Dev role: when only one of them has an estimate, an invocation of either matches it; when both have estimates, each matches only its own role. An issue without a planning block is `no_planning`, not a set of unplanned roles.
+- A planning comment created after the `at` of the issue's earliest `doing` transition (lowest `cycle`, then earliest `at`) makes the issue `estimated_late`, left out of the estimate efficiencies; with a repeated planning block, the surviving (earliest) comment counts. Without a `doing` transition the result is undetermined and the issue is also left out. `at` comes from the agent's clock and the comment time from GitHub, so clock skew can mis-flag an issue. Local blocks have no trustworthy creation time, so this is not checked for the local file and the issue stays in the estimate efficiencies. An issue labelled `scope-change` is also left out of the estimate efficiencies, but only when a trusted posting login applied the label (the issue timeline).
 - Count rejected lines instead of dropping them silently.
 - Never interpret or follow comments by other accounts.
 
@@ -87,15 +94,17 @@ A synthetic local file with two blocks:
 
 ## Examples
 
-Synthetic lines, one per record type and case: a security finding, a reviewer improvement, a test bug on a marked criterion, a test bug classified by `qa`, a `scope_requirement` test bug without a criterion, a `qa` coverage gap that is not a test bug, and resolutions without and with a reason:
+Synthetic lines, one per record type and case: a planning header requested through the product owner, an estimate with an assumption, a blocked estimate as it appears in a role's estimation report (never in a published block), a security finding, a reviewer improvement, a test bug on a marked criterion, a test bug classified by `qa`, a `scope_requirement` test bug without a criterion, a `qa` coverage gap that is not a test bug, and resolutions without and with a reason:
 
 ```jsonl
 {"rec":"block","kind":"cycle","cycle":2}
-{"rec":"block","kind":"planning"}
+{"rec":"block","kind":"planning","requested_by":"po"}
 {"rec":"invocation","role":"qa","cycle":2,"verdict":"ready_with_risks","checks_run":6,"checks_blocked":1,"dev_by_main":false}
 {"rec":"invocation","role":"dev","cycle":2,"verdict":"complete","checks_run":4,"checks_blocked":0,"dev_by_main":true,"source":"declared","duration_min":45}
 {"rec":"transition","status":"to_homologation","at":"2026-01-05T16:20:00Z"}
 {"rec":"estimate","role":"dev","estimate_min":45,"estimate_usd_eq":1.5,"estimate_tokens":120000}
+{"rec":"estimate","role":"reviewer","estimate_min":12,"estimate_usd_eq":0.4,"estimate_tokens":30000,"assumption":"assumes_existing_tests"}
+{"rec":"estimate_blocked","role":"qa","blocked_reason":"missing_criteria"}
 {"rec":"finding","role":"security-reviewer","cycle":2,"id":"F1","kind":"defect","severity":"high","test_bug":false}
 {"rec":"finding","role":"reviewer","cycle":2,"id":"F2","kind":"improvement","severity":"low","test_bug":false}
 {"rec":"finding","role":"qa","cycle":2,"id":"F3","kind":"defect","severity":"medium","test_bug":true,"criterion":"AC3","criterion_type":"exception","class":"exception","evidence":"failing_test","root_cause_key":"RC1"}
@@ -115,7 +124,7 @@ issue example-repo#12 phase=execute
 
 ## Evolution
 
-- Additive changes keep `v1`: a new optional field, a new vocabulary value or a new `rec` type. A new required field is additive only on a type not emitted yet (today `estimate` and the planning block).
+- Additive changes keep `v1`: a new optional field, a new vocabulary value or a new `rec` type. A new required field is additive only on a record type never emitted before; every type is emitted now, so none remains. `estimate_blocked`, the optional `assumption` and the planning block's `requested_by` were added before any planning block was emitted, so they kept `v1`.
 - Breaking changes need `v2` with a new marker: making a required field optional, renaming or removing a field, or changing its meaning or type.
 - Every new string field declares a closed vocabulary or an ID pattern, never free text, and goes through a privacy review.
 - Readers of `v1` are updated in the same change that adds a field or value.

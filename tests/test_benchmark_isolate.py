@@ -50,6 +50,13 @@ Neutral paragraph about the team.
 - Global skills: `verify-changes` (local verification), `process-metrics` (process records on the task's issue) and the stack skills.
 """
 WORKFLOW_BEFORE = "# Git workflow\n\n- First bullet.\n- Last bullet.\n"
+AGENT_BEFORE = "# Role\n\nReceive the objective.\nRead the instructions.\n\n## How to work\n\n1. Work.\n"
+AGENT_WITH_POINTER = AGENT_BEFORE.replace(
+    "\n\n## How to work",
+    "\n\nWhen the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the "
+    "`process-metrics` skill in place of your procedure and Output sections; your Limits still apply.\n\n## How to work",
+)
+POINTER_ENTRIES = [(f".claude/agents/{name}.md", "estimation_pointer") for name in isolate.POINTER_AGENTS]
 WORKFLOW_WITH_INSTRUMENT = (
     "# Git workflow\n\n- First bullet.\n"
     "- When the `process-metrics` mode is `on`, post comments marked `<!-- process-metrics v1 -->`.\n- Last bullet.\n"
@@ -239,7 +246,7 @@ class ToolkitTests(BenchTestCase):
         self.assertFalse([p for p in links if "/benchmark/" in os.path.realpath(p)])
         # The instrument is gone from what the agent loads, and only removals were made.
         self.assertEqual(treatment["instrument"], "removed")
-        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1, 1, 1])
+        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1] * (3 + len(isolate.POINTER_AGENTS)))
         self.assertFalse(os.path.lexists(claude / "skills" / "process-metrics"))
         self.assertFalse((run_root / "toolkit" / "core" / "skills" / "process-metrics").exists())
         self.assertEqual(mentions(claude), [])
@@ -249,6 +256,14 @@ class ToolkitTests(BenchTestCase):
                 installed = git_out(["show", f"HEAD:{source}"], REPO_ROOT)
                 treated = (run_root / "home" / rel).read_text(encoding="utf-8")
                 self.assertNotEqual(treated, installed)
+                self.assertTrue(only_removals(installed, treated))
+
+        # Each agent loses its pointer paragraph and nothing else.
+        for name in isolate.POINTER_AGENTS:
+            with self.subTest(agent=name):
+                installed = git_out(["show", f"HEAD:dist/claude/agents/{name}.md"], REPO_ROOT)
+                treated = (claude / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertEqual(len(installed) - len(treated), len(isolate.POINTER.search(installed).group(0)))
                 self.assertTrue(only_removals(installed, treated))
 
     @unittest.skipUnless(commit_exists(INSTRUMENT_COMMIT) and commit_exists(PRE_INSTRUMENT_COMMIT), "needs the full history")
@@ -336,8 +351,10 @@ class InstrumentTests(BenchTestCase):
             (".claude/CLAUDE.md", "paragraph", 1),
             (".claude/CLAUDE.md", "skill_list_item", 1),
             (".claude/rules/git-workflow.md", "bullet", 1),
+            # A toolkit before the estimation step: no agent points to it.
+            *((path, rule, 0) for path, rule in POINTER_ENTRIES),
         ])
-        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", e["removed_sha256"]) for e in treatment["removed"]))
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", e["removed_sha256"]) for e in treatment["removed"][:3]))
         self.assertEqual(sorted(treatment["loaded_sha256"]), ["CLAUDE.md", "rules/git-workflow.md", "skills/other/SKILL.md"])
         self.assertEqual(treatment["loaded_sha256"]["CLAUDE.md"], hashlib.sha256(CLAUDE_BEFORE.encode()).hexdigest())
 
@@ -348,8 +365,8 @@ class InstrumentTests(BenchTestCase):
 
         claude = run_root / "home" / ".claude"
         self.assertEqual(treatment["instrument"], "absent")
-        self.assertEqual([e["count"] for e in treatment["removed"]], [0, 0, 0])
-        self.assertEqual([e["removed_sha256"] for e in treatment["removed"]], [None, None, None])
+        self.assertEqual([e["count"] for e in treatment["removed"]], [0] * (3 + len(isolate.POINTER_AGENTS)))
+        self.assertEqual({e["removed_sha256"] for e in treatment["removed"]}, {None})
         self.assertEqual((claude / "CLAUDE.md").read_bytes(), CLAUDE_BEFORE.encode())
         self.assertEqual((claude / "rules" / "git-workflow.md").read_bytes(), WORKFLOW_BEFORE.encode())
 
@@ -371,7 +388,7 @@ class InstrumentTests(BenchTestCase):
             "fragments installed without the skill": ({"skill": False}, "unexpected process-metrics layout"),
             "a duplicated fragment with the skill installed": (
                 {"claude": CLAUDE_WITH_INSTRUMENT.replace("## Reporting", "**Process metrics.** Again.\n\n## Reporting")},
-                r"unexpected process-metrics layout: skill installed, fragment counts \[2, 1, 1\]",
+                r"unexpected process-metrics layout: skill installed, fragment counts \[2, 1, 1, 0, ",
             ),
             "a file at the skill's path": (
                 {"skill": False, "extra_install": 'echo skill > "$config/skills/process-metrics"\n'},
@@ -380,6 +397,56 @@ class InstrumentTests(BenchTestCase):
             "a mention left in an agent": (
                 {"extra_files": {"agents/x.md": "Use the process metrics skill.\n"}},
                 "still mentioned in agents/x.md",
+            ),
+        }
+
+        for name, (options, message) in cases.items():
+            with self.subTest(name=name):
+                repo, sha = self.toolkit(**options)
+
+                with self.assertRaisesRegex(isolate.IsolationError, message):
+                    self.prepare(repo, sha)
+
+    def pointer_agents(self, text: str = AGENT_WITH_POINTER, names: tuple[str, ...] = isolate.POINTER_AGENTS) -> dict[str, str]:
+        return {f"agents/{name}.md": text for name in names}
+
+    def test_agent_pointers_are_removed_leaving_each_agent_as_before(self) -> None:
+        agents = self.pointer_agents() | {"agents/architect.md": AGENT_BEFORE}
+        repo, sha = self.toolkit(extra_files=agents)
+
+        run_root, _, treatment = self.prepare(repo, sha)
+
+        claude = run_root / "home" / ".claude"
+        self.assertEqual(treatment["instrument"], "removed")
+        self.assertEqual([e["count"] for e in treatment["removed"]], [1] * (3 + len(isolate.POINTER_AGENTS)))
+        self.assertEqual([(e["path"], e["rule"]) for e in treatment["removed"][3:]], POINTER_ENTRIES)
+
+        for name in (*isolate.POINTER_AGENTS, "architect"):
+            with self.subTest(agent=name):
+                self.assertEqual((claude / "agents" / f"{name}.md").read_bytes(), AGENT_BEFORE.encode())
+
+        self.assertEqual(mentions(claude), [])
+
+    def test_inconsistent_agent_pointers_fail_closed(self) -> None:
+        some = isolate.POINTER_AGENTS[:-1]
+        rewritten = AGENT_WITH_POINTER.replace("When the prompt starts with", "If the prompt starts with")
+        cases = {
+            "a pointer missing from one agent": (
+                {"extra_files": self.pointer_agents(names=some) | {f"agents/{isolate.POINTER_AGENTS[-1]}.md": AGENT_BEFORE}},
+                r"unexpected process-metrics layout: skill installed, fragment counts \[1, 1, 1, (1, )+0\]",
+            ),
+            "pointers installed without the skill": (
+                {"skill": False, "extra_files": self.pointer_agents()},
+                "unexpected process-metrics layout: skill absent",
+            ),
+            "a duplicated pointer": (
+                {"extra_files": self.pointer_agents(AGENT_WITH_POINTER.replace("## How", "When the prompt starts with "
+                                                    "`issue <repo>#<n> phase=estimate`, see the `process-metrics` skill.\n\n## How"))},
+                "unexpected process-metrics layout",
+            ),
+            "a rewritten pointer in every agent": (
+                {"extra_files": self.pointer_agents(rewritten)},
+                "still mentioned in agents/",
             ),
         }
 

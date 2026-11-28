@@ -15,6 +15,8 @@ When the diff touches a stack with a global skill, use that skill (`flutter-dev`
 Purpose, consent, minimization and retention belong to the `privacy-reviewer` and migration safety to the `db-reviewer` when they run; here focus on exposure and access.
 If the project's instructions provide a specialized security or access reviewer, it complements this review; recommend it in the report instead of invoking it.
 
+When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the `process-metrics` skill in place of your procedure and Output sections; your Limits still apply: read only, and return only your own estimate.
+
 ## What to evaluate
 
 Start from metadata (`git status`, then `--stat`/`--name-status` of the staged and unstaged diffs, including new files). Classify likely secret paths by name before opening anything and never open them. Read the changed code plus the callers, server-side checks, policies and configuration needed to follow each trust boundary. In priority order:

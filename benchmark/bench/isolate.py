@@ -36,11 +36,30 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The process-metrics instrument, removed from the run HOME of B and C. Paths are relative to the run HOME.
 INSTRUMENT_SKILL = Path(".claude/skills/process-metrics")
 INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
+# Agents whose definition points to the instrument's estimation step (#78, #79): one paragraph each, absent from
+# toolkits before that step.
+POINTER_AGENTS = (
+    "analyst",
+    "api-reviewer",
+    "db-reviewer",
+    "dev",
+    "devops",
+    "performance-reviewer",
+    "po",
+    "privacy-reviewer",
+    "qa",
+    "reviewer",
+    "security-reviewer",
+    "ux-reviewer",
+)
+POINTER_RULE = "estimation_pointer"
+POINTER = re.compile(r"^When the prompt starts with `issue <repo>#<n> phase=[a-z]+`, [^\n]*`process-metrics` skill[^\n]*\n\n", re.M)
 # (file, rule name, fragment), applied in order: the skill-list fragment of CLAUDE.md goes after its paragraph.
 INSTRUMENT_EDITS = (
     (".claude/CLAUDE.md", "paragraph", re.compile(r"^\*\*Process metrics\.\*\*[^\n]*\n\n", re.M)),
     (".claude/CLAUDE.md", "skill_list_item", re.compile(r", `process-metrics` \([^)\n]*\)")),
     (".claude/rules/git-workflow.md", "bullet", re.compile(r"^- (?:[^\n`]|`(?!process-metrics`))*`process-metrics`[^\n]*\n", re.M)),
+    *((f".claude/agents/{name}.md", POINTER_RULE, POINTER) for name in POINTER_AGENTS),
 )
 # Session data the agent writes under the config directory, not loaded toolkit content.
 UNSCANNED_CONFIG_DIRS = ("projects",)
@@ -353,6 +372,16 @@ def _loaded_files(run_root: Path, config: Path) -> dict[str, Path]:
     return dict(sorted(files.items()))
 
 
+def _unexpected_counts(removed: list[dict[str, object]], skill_removed: bool) -> bool:
+    """With the skill installed each instruction fragment is found exactly once and the agent pointers either all
+    once (a toolkit with the estimation step) or all never (an older one); without the skill nothing is found."""
+    expected = 1 if skill_removed else 0
+    fragments = [entry["count"] for entry in removed if entry["rule"] != POINTER_RULE]
+    pointers = {entry["count"] for entry in removed if entry["rule"] == POINTER_RULE}
+
+    return any(count != expected for count in fragments) or len(pointers) > 1 or not pointers <= {0, expected}
+
+
 def remove_instrument(run_root: Path) -> dict[str, object]:
     """Leaves the run HOME of B and C without the process-metrics instrument: the skill removed,
     its fragments cut from the loaded instructions and no mention left in any loaded file. Fails
@@ -363,9 +392,8 @@ def remove_instrument(run_root: Path) -> dict[str, object]:
     skill_removed = _remove_instrument_skill(run_root, home)
     removed = _remove_instrument_text(run_root, home)
     counts = [entry["count"] for entry in removed]
-    expected = 1 if skill_removed else 0
 
-    if any(count != expected for count in counts):
+    if _unexpected_counts(removed, skill_removed):
         state = "installed" if skill_removed else "absent"
         raise IsolationError(f"unexpected process-metrics layout: skill {state}, fragment counts {counts}")
 

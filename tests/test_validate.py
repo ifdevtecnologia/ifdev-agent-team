@@ -262,6 +262,7 @@ class FrontmatterTests(ValidatorTestCase):
         "core/skills/process-metrics/SKILL.md",
         "core/skills/process-metrics/references/records-v1.md",
         "core/skills/process-metrics/references/findings.md",
+        "core/skills/process-metrics/references/estimation.md",
     )
 
     def test_new_skills_are_required(self) -> None:

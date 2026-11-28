@@ -87,6 +87,7 @@ REQUIRED_FILES = (
     "core/skills/process-metrics/SKILL.md",
     "core/skills/process-metrics/references/records-v1.md",
     "core/skills/process-metrics/references/findings.md",
+    "core/skills/process-metrics/references/estimation.md",
     "targets/claude/adapter.md",
     "targets/claude/agent-footer.md",
     "targets/claude/hooks/agent-notify-hook.sh",
