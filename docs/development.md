@@ -164,7 +164,7 @@ So `core/instructions.md` and the three global rules are **always loaded** (for 
 | --- | --- |
 | `core/skills/verify-changes/SKILL.md` | `references/commit-messages.md` (when commit messages are proposed) |
 | `core/skills/work-session/SKILL.md` | `references/commit-proposal.md` (when delivery is not authorized) |
-| `core/skills/process-metrics/SKILL.md` | `references/records-v1.md` (before writing or checking a record) |
+| `core/skills/process-metrics/SKILL.md` | `references/records-v1.md` (before writing or checking a record), `references/findings.md` (when findings are reported or checked), `references/estimation.md` (in the estimation step) |
 
 A reference is binding once its phase starts. Reference directories ride on the existing skill directory links, so adding references does not change the managed paths.
 

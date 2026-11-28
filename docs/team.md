@@ -15,6 +15,7 @@ Eighteen global roles, all senior, form the team described in [`core/instruction
 - **Technical writer:** documentation that needs more than a changelog entry, before the Reviewer.
 - **Specialized reviewers** (UX, security, API, privacy, database, performance): alongside the Reviewer, only when the diff meets their criterion in `core/instructions.md`: interface changes; authentication, data access, secrets, permissions, backup or transfer configuration, or dependencies; contracts and external integrations; personal data flows; schema, migrations or access policies; hot paths, large data or performance targets.
 - **QA:** after the review, against the acceptance criteria.
+- **Estimation step:** with `process-metrics` set to `on` or `local`, after refinement and before the Dev, the executing roles estimate their own part in a read-only mode; see [process-metrics.md](process-metrics.md#estimates).
 
 ## Roles
 
@@ -49,7 +50,7 @@ The stack skills [`flutter-dev`](../core/skills/flutter-dev/SKILL.md), [`web-dev
 
 Two procedure skills complement them: [`safe-refactor`](../core/skills/safe-refactor/SKILL.md) (characterization tests first, small verified steps, refactor separate from behavior changes) for the Dev, and [`e2e-testing`](../core/skills/e2e-testing/SKILL.md) (acceptance and end-to-end tests from acceptance criteria) for QA. [`verify-changes`](../core/skills/verify-changes/SKILL.md) selects and runs the local checks, and [`work-session`](../core/skills/work-session/SKILL.md) runs a bounded objective with a plan and a resume report.
 
-[`process-metrics`](../core/skills/process-metrics/SKILL.md) records role invocations, classified findings with their resolutions and the main agent's board moves for the task's issue, as numbers and categories only (estimates are defined for a later step). Each project chooses the mode with `process-metrics: on`, `process-metrics: local` or `process-metrics: off`; without that line the main agent asks on the first task with an issue. See [process-metrics.md](process-metrics.md).
+[`process-metrics`](../core/skills/process-metrics/SKILL.md) records role invocations, classified findings with their resolutions and the main agent's board moves for the task's issue, as numbers and categories only, and with the mode `on` or `local` runs an estimation step: before the Dev, each executing role estimates its own part, and the item enters Doing only after the estimates are recorded. Each project chooses the mode with `process-metrics: on`, `process-metrics: local` or `process-metrics: off`; without that line the main agent asks on the first task with an issue. See [process-metrics.md](process-metrics.md).
 
 ## After an update
 
