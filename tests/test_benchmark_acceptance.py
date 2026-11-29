@@ -7,6 +7,7 @@ installer only ever runs against a temporary HOME.
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
@@ -246,6 +247,85 @@ class RunnerCliTests(BenchTestCase):
         self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
         self.assertEqual(resumed.stdout.count("(already finished)"), 8)
         self.assertEqual(len(self.claude_calls()), calls)
+
+
+class RoleCostTablesCliTests(BenchTestCase):
+    """Issue #90 AC20, AC23 and AC25: an executed A, B and C round writes runs.csv and role_costs.csv from the fake
+    `claude`'s synthetic transcripts, and `python3 -m bench.tables` regenerates them."""
+
+    MARKER = "FREE-TEXT-MUST-NOT-LEAK"
+
+    def setUp(self) -> None:
+        super().setUp()
+        make_task(self.tasks_dir, "T01")
+        prompts = self.tmp / "prompts"
+        prompts.mkdir()
+        (prompts / "project-claude.md").write_text("# Project\nSynthetic shared project file.\n")
+        (prompts / "prompt-template.md").write_text("Task:\n{{TASK_PROMPT}}\n")
+        (prompts / "C-light.txt").write_text("Use light mode.\n")
+        self.round_dir = self.results_dir / "tables"
+        self.round_args = [
+            "--round", "harness", "--round-id", "tables", "--tasks", "T01", "--tasks-dir", str(self.tasks_dir),
+            "--runs-dir", str(self.runs_dir), "--results-dir", str(self.results_dir), "--conditions", "A,B,C",
+            "--seed", "5", "--model", MODEL, "--effort", "high", "--run-cap-usd", "15", "--round-budget-usd", "45",
+            "--toolkit-sha", head_sha(), "--auth-env", AUTH_ENV, "--project-claude", str(prompts / "project-claude.md"),
+            "--prompt-template", str(prompts / "prompt-template.md"), "--light-line", str(prompts / "C-light.txt"),
+        ]
+
+    def tables_cli(self, *extra: str) -> subprocess.CompletedProcess:
+        return bench_cli("tables", str(self.round_dir), "--tasks-dir", str(self.tasks_dir), "--runs-dir", str(self.runs_dir),
+                         *extra)
+
+    def csv_rows(self, name: str) -> list[dict[str, str]]:
+        with open(self.round_dir / name, newline="", encoding="utf-8") as handle:
+            return list(csv.DictReader(handle))
+
+    def test_ac20_ac23_ac25_round_writes_both_tables_and_the_command_regenerates_them(self) -> None:
+        os.environ[AUTH_ENV] = AUTH_SENTINEL
+        os.environ["FAKE_CLAUDE_SCRIPT"] = SOLVE_SCRIPT
+        os.environ["FAKE_CLAUDE_MARKER"] = self.MARKER
+
+        result = bench_cli("runner", *self.round_args, "--execute")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("runs.csv: 3 rows, role_costs.csv: 6 rows", result.stdout)
+        runs = {row["run_id"]: row for row in self.csv_rows("runs.csv")}
+        self.assertEqual(sorted(runs), ["T01_A_r1", "T01_B_r1", "T01_C_r1"])
+
+        for run in runs.values():
+            self.assertEqual((run["status"], run["o1_success"], run["cost_source"], run["total_cost_usd"]),
+                             ("finished", "true", "result", "0.42"))
+            self.assertEqual((run["claude_code_version"], run["subagent_calls"], run["files_changed"]), ("0.0.0-fake", "1", "2"))
+
+        roles = [(row["run_id"], row["role"], row["source"]) for row in self.csv_rows("role_costs.csv")]
+        self.assertEqual(roles, [("T01_A_r1", "main", "transcript"), ("T01_A_r1", "other", "transcript"),
+                                 ("T01_B_r1", "main", "transcript"), ("T01_B_r1", "reviewer", "transcript"),
+                                 ("T01_C_r1", "main", "transcript"), ("T01_C_r1", "reviewer", "transcript")])
+        main = self.csv_rows("role_costs.csv")[0]
+        # The committed price table has no price for the synthetic model: tokens kept, cost empty.
+        self.assertEqual([main[key] for key in ("invocations", "input_tokens", "output_tokens", "cache_creation_tokens",
+                                                "cache_read_tokens", "cost_usd_est", "duration_ms")],
+                         ["1", "110", "70", "1000", "1000", "", "20000"])
+        written = {name: (self.round_dir / name).read_bytes() for name in ("runs.csv", "role_costs.csv")}
+
+        for data in written.values():
+            self.assertNotIn(self.MARKER.encode(), data)
+            self.assertNotIn(AUTH_SENTINEL.encode(), data)
+
+        regenerated = self.tables_cli()
+
+        self.assertEqual(regenerated.returncode, 0, regenerated.stdout + regenerated.stderr)
+        self.assertEqual({name: (self.round_dir / name).read_bytes() for name in written}, written)
+
+        prices = self.tmp / "prices.csv"
+        prices.write_text((BENCH_DIR / "prices.csv").read_text() + f"t1,{MODEL},2099-01-01,1,2,3,4,owner\n")
+        priced = self.tables_cli("--prices", str(prices))
+
+        self.assertEqual(priced.returncode, 0, priced.stdout + priced.stderr)
+        self.assertIn("price table t1", priced.stdout)
+        self.assertIn("reconciliation: 3 runs", priced.stdout)
+        self.assertEqual(self.csv_rows("role_costs.csv")[0]["cost_usd_est"], "0.00725")
+        self.assertNotIn(self.MARKER, priced.stdout + priced.stderr)
 
 
 class NotManagedTests(unittest.TestCase):

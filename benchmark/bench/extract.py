@@ -31,6 +31,8 @@ BLOCKED_MARKER = "BLOCKED"
 # toolkit treatment for conditions B and C"): the first line of a subagent prompt and a record block.
 RECORD_FIRST_LINE = re.compile(r"^issue [a-z0-9-]{1,32}#[1-9][0-9]* phase=", re.M)
 RECORD_BLOCK = "process-metrics v1"
+# Assumed: the `system`/`init` event names the Claude Code version; check in the smoke round.
+CLAUDE_CODE_VERSION = re.compile(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}(?:[-+][0-9A-Za-z.-]{1,32})?$")
 
 
 def _number(value: object) -> float | int | None:
@@ -109,11 +111,21 @@ def _instrument_markers(event: dict) -> Counter[str]:
     return markers
 
 
+def _claude_code_version(event: dict) -> str | None:
+    version = event.get("claude_code_version")
+
+    if event.get("type") != "system" or event.get("subtype") != "init" or not isinstance(version, str):
+        return None
+
+    return version if CLAUDE_CODE_VERSION.fullmatch(version) else None
+
+
 def parse_stream(path: Path, subagent_tool: str = DEFAULT_SUBAGENT_TOOL) -> dict[str, object]:
     """Parses the stream line by line; malformed lines are counted and skipped, a missing file or
     a missing `result` event is reported in the returned fields, never raised."""
     summary: dict[str, object] = {
         "has_result": False,
+        "claude_code_version": None,
         "result_subtype": None,
         "is_error": None,
         "budget_capped": False,
@@ -150,6 +162,7 @@ def parse_stream(path: Path, subagent_tool: str = DEFAULT_SUBAGENT_TOOL) -> dict
             continue
 
         calls.update(_subagent_types(event, subagent_tool))
+        summary["claude_code_version"] = _claude_code_version(event) or summary["claude_code_version"]
         markers.update(_instrument_markers(event))
 
         if event.get("type") == "result":

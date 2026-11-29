@@ -94,6 +94,23 @@ class ParseStreamTests(unittest.TestCase):
         self.assertIsNone(summary["total_cost_usd"])
         self.assertIsNone(summary["num_turns"])
 
+    def test_claude_code_version_comes_from_the_init_event_when_it_is_a_version(self) -> None:
+        def init(version: object, kind: str = "system", subtype: str = "init") -> dict:
+            return {"type": kind, "subtype": subtype, "claude_code_version": version, "cwd": FREE_TEXT}
+
+        cases = {
+            "2.1.314": [init("2.1.314"), RESULT],
+            "2.1.3-beta.1": [init("2.1.3-beta.1")],
+            None: [init(FREE_TEXT), init("2.1"), init("2.1.3\n"), init(3), init("9.9.9", kind="assistant"),
+                   init("9.9.9", subtype="other")],
+        }
+
+        for expected, events in cases.items():
+            with self.subTest(expected=expected):
+                self.assertEqual(parse_stream(self.write(*events))["claude_code_version"], expected)
+
+        self.assertIsNone(parse_stream(self.dir / "missing.jsonl")["claude_code_version"])
+
     def test_instrument_markers_are_counted_in_every_nested_string(self) -> None:
         prompt = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Agent", "input": {
             "subagent_type": "dev", "prompt": "issue example-repo#12 phase=execute\nImplement the change."}}]}}

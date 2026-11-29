@@ -1,0 +1,5 @@
+price_table_version,model_id,effective_date,input_usd_per_mtok,output_usd_per_mtok,cache_creation_usd_per_mtok,cache_read_usd_per_mtok,source
+2026-11-29,claude-fable-5-2,2026-11-29,8,40,10,0.20,https://platform.claude.com/docs/en/about-claude/pricing
+2026-11-29,claude-opus-5-5,2026-11-29,4,20,5,0.20,https://platform.claude.com/docs/en/about-claude/pricing
+2026-11-29,claude-sonnet-5-5,2026-11-29,2,10,2.50,0.10,https://platform.claude.com/docs/en/about-claude/pricing
+2026-11-29,claude-haiku-5-5,2026-11-29,0.10,0.50,0.125,0.01,https://platform.claude.com/docs/en/about-claude/pricing
