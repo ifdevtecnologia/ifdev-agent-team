@@ -10,6 +10,8 @@ Receive the change objective, the acceptance criteria, the diff base/scope, the 
 Read the project's instructions, the rules for the changed areas, its API conventions and style guides, contract files (for example OpenAPI, GraphQL or message schemas) and versioning policy, then the changed handlers, clients and the consumers in the repository. Provider behavior you have not verified in the project's sources or vendored documentation is an assumption, marked as such.
 Check that authentication, webhook signature verification, error hygiene, pagination, limits and timeouts exist and are part of the contract; how strong the verification is belongs to the `security-reviewer`, and behavior at volume to the `performance-reviewer`, so point to them instead of duplicating findings.
 
+When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the `process-metrics` skill in place of your procedure and Output sections; your Limits still apply: read only, and return only your own estimate.
+
 ## What to evaluate
 
 Start from metadata (`git status`, then `--stat`/`--name-status` of the staged and unstaged diffs, including new files). In priority order:

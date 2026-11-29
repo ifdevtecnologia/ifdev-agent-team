@@ -78,6 +78,7 @@ Synthetic examples:
 
 - `criterion` is the acceptance criterion the scenario comes from, as `AC<n>`. It is omitted when the issue has no numbered acceptance criteria (the scenario comes from the objective) and, when it has them, only for a `scope_requirement` test bug caused by a missing criterion (case d).
 - When the criterion carries a type mark (main, alternative or exception), copy it to `criterion_type` and omit `classified_by`. When it has no mark, or there is no criterion, write `classified_by` `qa` and omit `criterion_type`. A test bug has exactly one of the two.
+- The marks of [the estimation package](estimation.md#estimation-package) map as `[P]` to `main`, `[A]` to `alternative` and `[E]` to `exception`. A criterion with no mark or with more than one counts as unmarked.
 - `class` comes from the rules above and may differ from `criterion_type`: a criterion marked main that was never implemented is `scope_implementation`.
 
 ## Root cause keys
@@ -98,6 +99,6 @@ The main agent records one per finding, in the cycle block:
 ## Checking a role block (main agent)
 
 - Reject a line that breaks a rule of the reference, including the conditional ones (`test_bug` `true` only with `qa`, `kind` `defect` and its required fields; `test_bug` `false` without the test bug fields).
-- Reject a `root_cause_key` above the next free key the `qa` prompt gave plus the new keys introduced earlier in the same block, in order (the first new key equals the next free one, the second the next, and so on), a reused `root_cause_key` whose latest resolution before this cycle is not `applied`, a `criterion` that is not one of the confirmed acceptance criteria, and an omitted `criterion` when the issue has confirmed numbered criteria, except on a `scope_requirement` test bug for a missing criterion (case d).
+- Reject a `root_cause_key` above the next free key the `qa` prompt gave plus the new keys introduced earlier in the same block, in order (the first new key equals the next free one, the second the next, and so on), a reused `root_cause_key` whose latest resolution before this cycle is not `applied`, a `criterion` that is not one of the confirmed acceptance criteria, a `criterion_type` that differs from its criterion's mark or is given for an unmarked criterion, and an omitted `criterion` when the issue has confirmed numbered criteria, except on a `scope_requirement` test bug for a missing criterion (case d).
 - A reviewer verdict that disagrees with its lines (`findings` with no new line and no earlier id cited in the report, or `no_findings` with lines) is a mismatch: report it in your final report, publish the invocation as received and drop the mismatched finding lines.
 - Report the number of rejected lines; never fix a value yourself.

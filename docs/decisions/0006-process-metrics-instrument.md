@@ -42,7 +42,7 @@ The constraint is the always-loaded context ([development.md](../development.md#
 
 ## Out of scope
 
-Changes to the role definitions (#78, #79, #81), the estimation step and the Doing gate (#80), the extractor (#82) and telemetry (#83).
+Changes to the role definitions (#78, #79, #81), the estimation step and the Doing gate (#80), the extractor (#82) and telemetry (#83); #78 to #81 are covered by the amendments below.
 
 ## Amendment: finding classification (#81)
 
@@ -72,4 +72,40 @@ Decision 4 defined `finding` and `resolution` without emitting them. The owner w
 - With the mode `on`, every finding's classification and resolution, open and deferred ones included, are public on public repositories; the mitigation is the documented warning and the recommendation of `local`. Combined with the comment attribution, the records could be used to judge people; the documentation says they are not meant for that. Retention is unchanged: no automatic retention, the user decides.
 - A decision taken after the last published block is not recorded: `open` in the closing block means undecided at delivery.
 - The affected scenarios of a test bug are separate `finding` lines sharing a root cause key, since records hold no arrays.
-- Estimates and the planning block remain defined but not emitted (#80).
+- Estimates and the planning block are emitted from the estimation step on (see the amendment below).
+
+## Amendment: estimation step (#78, #79, #80)
+
+- Status: Accepted (owner decisions of 2026-11-28)
+- Date: 2026-11-28
+
+### Context
+
+The owner wants each executing role to estimate its own part, in active AI minutes, USD equivalent and tokens, from the refined story and before any implementation, so that the actual values can later be compared with the estimates role by role, and wants the board to accept an item in Doing only once the estimates are recorded. Decision 4 defined `estimate` and the planning block without emitting them, so new fields on them stay additive under decision 8 and keep `v1`. A subagent usually cannot start other subagents, so a Dev that "asks" others to estimate needs the main agent to start them.
+
+### Options considered
+
+- **The main agent starts every estimator from a list the Dev returns** (chosen, for the path without a product owner): the Dev estimates in a read-only mode and lists in its report text the roles to ask; the main agent checks the list without rewriting it and starts them, each in a fresh context. With a product owner, the main agent starts them from the package directly.
+- **The Dev starts the estimators itself:** not portable, since subagents usually cannot start subagents, and it would mix estimation into the implementation run.
+- **The main agent estimates for every role:** contradicts "no role estimates for another" and removes the independence of each estimate.
+- **Several planning blocks deduplicated by role:** readers already drop a repeated header as a duplicate; one block per issue, recorded only when complete, keeps them unchanged.
+- **A new board status for estimation:** rejected by the owner (Q8); the item stays in To Do.
+
+### Decision
+
+1. **Records.** `estimate` gains the optional `assumption` (`assumes_existing_tests`, `assumes_reuse`, `assumes_checks_blocked`, `assumes_unfamiliar_area`); its `role` is `dev`, `devops`, `qa` or a reviewer role. The new `estimate_blocked` (`role`, `blocked_reason`: `missing_criteria`, `ambiguous_criteria`, `missing_decision`, `missing_context`, `too_large`) appears only in a role's estimation report, never in a published block. The planning header requires `requested_by` (`po` whenever the product owner's package fed the step, also when the main agent holds the Dev role; `dev` otherwise); cycle headers never carry it. A planning block holds only its header and `estimate` lines, an `estimate` appears in no other block and an `estimate_blocked` in no published block; readers count anything else as a rejected line. All new string fields are closed vocabularies.
+2. **One planning block per issue**, recorded only when every requested role has an accepted estimate; never a second one, no estimate after it, and no estimate in cycles 2 and later (rework is an overrun). Readers are unchanged for duplicates (a repeated planning header is a duplicate whatever its `requested_by`; the first repeated estimate wins) and derive, without new fields, `unplanned`, `planned_not_run` (`dev` and `devops` count as one Dev unit unless both were estimated), `no_planning` and `estimated_late` (the surviving planning comment created after the earliest `doing` transition; undetermined without one, and not verifiable for the local file); an issue labelled `scope-change` by a trusted posting login leaves the estimate efficiencies.
+3. **Package, mode and step** are defined once in [`references/estimation.md`](../../core/skills/process-metrics/references/estimation.md). The `po` and the `analyst` attach the package (criteria marked `[P]`, `[A]` or `[E]`, which the findings guide maps to `main`, `alternative` and `exception`) only when their prompt has the first line. A role whose prompt starts with `issue <repo>#<n> phase=estimate` works read only, estimates only its part with cycle 1 as the premise and returns exactly one line; the role's Limits still apply; the main agent compares HEAD, the branch, the stash list, a hash of the diff against HEAD and the untracked files with their content hashes around the estimators, rejects any change and never adjusts a number. Each estimate prompt says whether a product owner ran, and only on the path without one does the Dev's role list count. When the main agent holds the Dev role it records the Dev estimate itself first, outside a fresh context; when `devops` holds the Dev role it estimates as `devops`.
+4. **Gate (Q7 a, Q8 a, B1).** Only with the mode `on` or `local`: with no mode chosen the question comes first, and without an answer nobody estimates and the report says so. A blocked or missing estimate keeps the item in To Do and sends the story back to refinement, after which every role estimates again; with the user unavailable the work is reported PARTIAL or BLOCKED. An issue the agent creates for the task starts in To Do. Without delivery authorization the planning block is proposed with the delivery, and implementation may start once every estimate was accepted in the session. An explicit user restriction in the session skips the step.
+5. **Always-loaded text.** One clause appended to the **Process metrics.** paragraph of `core/instructions.md` (the estimation step runs before the Dev with the mode `on` or `local`) and an extension of the existing `process-metrics` bullet of `core/rules/git-workflow.md` (the authorization covers planning and cycle records; with `on` or `local` a created issue starts in To Do and no item moves to Doing before the planning block is recorded). No new sentence, bullet or status. Measured with `scripts/context_budget.py`: **+240 bytes (~+60 estimated tokens)** for each target (`claude` 40018 to 40258 bytes, `codex` 40255 to 40495 bytes) [V]; the paragraph is 419 bytes.
+6. **Role definitions.** One pointer paragraph in each estimator (`dev`, `devops`, `reviewer`, `qa` and the six specialized reviewers; `dev` and `devops` also list the roles to estimate when no product owner ran) and in `po` and `analyst` (the package). The benchmark harness removes these paragraphs from conditions B and C with one exact-count rule per agent ([ADR 0001 amendment](0001-benchmark-protocol.md#amendment-toolkit-treatment-for-conditions-b-and-c-96)).
+
+### Consequences
+
+- With the mode `on`, each role's estimates, `requested_by` and assumptions become visible to anyone who can read the issue; blocked reasons are never published. The first-use question and the documentation say so. A `scope-change` label the user approves is visible in any mode, `local` included.
+- Combined with the comment attribution, estimate-versus-actual comparisons could be used to judge people; the documentation says they are not meant for that. Retention is unchanged.
+- The read-only check does not cover ignored files or files outside the repository; there the role's read-only instruction and Limits are the control.
+- External `v1` readers must accept `requested_by`, `assumption` and `estimate_blocked` before the estimation step posts with the mode `on`.
+- `estimated_late` cannot be proven for the local file or for a planning block proposed without delivery authorization.
+- Each estimator is an extra subagent run per issue before implementation; documentation-only or trivial changes skip `qa`'s estimate.
+- The Codex agent copies change: users rerun the installer.

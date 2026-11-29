@@ -65,7 +65,36 @@ PROCESS_METRICS_SENTENCE = (
     " and board moves; the project's instructions choose its mode with `process-metrics: on`, `local` or `off`, and"
     " without that line the skill asks the user first."
     " If the skill is not installed, say so in the report and continue without it."
+    " With the mode `on` or `local`, its estimation step runs before the Dev."
 )
+# Issues #78 to #80: a pointer paragraph to the process-metrics skill before the first section of these agents.
+ESTIMATOR_POINTER = (
+    "When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the"
+    " `process-metrics` skill in place of your procedure and Output sections; your Limits still apply: read only, and"
+    " return only your own estimate."
+)
+DEV_POINTER = (
+    ESTIMATOR_POINTER + " When no product owner ran, also list the roles you ask to estimate, for the main agent to"
+    " start them; implement only from a later `phase=execute` prompt."
+)
+PACKAGE_POINTER = (
+    "When the prompt starts with `issue <repo>#<n> phase=execute`, give each story selected for implementation the"
+    " estimation package of the `process-metrics` skill, never minutes, cost or tokens."
+)
+POINTERS = {
+    "analyst": (PACKAGE_POINTER, "How to work"),
+    "api-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    "db-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    "dev": (DEV_POINTER, "How to work"),
+    "devops": (DEV_POINTER, "How to work"),
+    "performance-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    "po": (PACKAGE_POINTER, "How to work"),
+    "privacy-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    "qa": (ESTIMATOR_POINTER, "What to do"),
+    "reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    "security-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    "ux-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+}
 # One-off sentences, applied before NEUTRAL_WORDING; each must occur exactly once in its file.
 ONE_OFF_WORDING = {
     "CLAUDE.md": (
@@ -97,6 +126,11 @@ ONE_OFF_WORDING = {
         ),
     ),
 }
+for _agent, (_pointer, _heading) in POINTERS.items():
+    ONE_OFF_WORDING[f"agents/{_agent}.md"] = (
+        *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
+        (f"\n\n## {_heading}\n", f"\n\n{_pointer}\n\n## {_heading}\n"),
+    )
 
 
 class GoldenTest(unittest.TestCase):

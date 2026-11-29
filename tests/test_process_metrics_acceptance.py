@@ -18,7 +18,7 @@ from test_install import REPO_ROOT, InstallerTestCase, snapshot
 CLAUDE_SKILL = ".claude/skills/process-metrics"
 CODEX_SKILL = ".agents/skills/process-metrics"
 SOURCE = "core/skills/process-metrics"
-SKILL_FILES = ("SKILL.md", "references/records-v1.md", "references/findings.md")
+SKILL_FILES = ("SKILL.md", "references/records-v1.md", "references/findings.md", "references/estimation.md")
 FRONTMATTER = re.compile(r"\A---\n(?P<body>.*?)\n---\n", re.DOTALL)
 MODES = ("process-metrics: on", "process-metrics: local", "process-metrics: off")
 

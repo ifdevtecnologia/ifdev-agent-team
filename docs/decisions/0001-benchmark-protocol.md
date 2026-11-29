@@ -219,8 +219,8 @@ The export is trusted: it comes from a pinned commit of this repository, and its
 After `install.sh`, the harness (`remove_instrument` in `benchmark/bench/isolate.py`):
 
 1. removes `home/.claude/skills/process-metrics` (a link into `toolkit/` or a directory in the run `HOME`; a link anywhere else fails the run). For a link it also removes the skill's source from `toolkit/`, so the skill cannot be loaded from the export by path through the mounted `RUN_ROOT`; other mentions that are never loaded, such as the docs, stay in the export;
-2. cuts three fragments, each by an exact pattern, only from regular files with a single link inside `RUN_ROOT`, written to a new file renamed over the old name: the **Process metrics.** paragraph with its following blank line and the `process-metrics` entry of the skill list in `CLAUDE.md`, and the `process-metrics` bullet of the `git-workflow` rule. Applied to the commit that added the instrument, the result equals the text before it byte for byte;
-3. fails closed: with the skill installed each fragment must be found exactly once, without it none may be found, and no regular file reachable under `home/.claude` (links followed, `projects/` skipped) may mention `process-metrics` or `process metrics`;
+2. cuts the instrument's fragments, each by an exact pattern, only from regular files with a single link inside `RUN_ROOT`, written to a new file renamed over the old name: the **Process metrics.** paragraph with its following blank line and the `process-metrics` entry of the skill list in `CLAUDE.md`, and the `process-metrics` bullet of the `git-workflow` rule; and, from the estimation step (#78 to #80) on, the pointer paragraph with its following blank line in each agent definition that names the skill. Applied to the commit that added the instrument, the result equals the text before it byte for byte;
+3. fails closed: with the skill installed each instruction fragment must be found exactly once and the agent pointers either once in every listed agent or in none (an older toolkit), without it none may be found, and no regular file reachable under `home/.claude` (links followed, `projects/` skipped) may mention `process-metrics` or `process metrics`;
 4. records the treatment in `meta.json` (`toolkit_treatment`): what was removed, with digests, and the SHA-256 of every loaded file, so B and C can be shown to load the same files for the same toolkit SHA. A records `null`.
 
 The extractor counts the instrument's traces in each run's stream (`instrument_markers`: subagent prompts starting with `issue <repo>#<n> phase=`, `process-metrics v1` blocks and any mention); `instrument_leak` is true when any count is above zero, and the runner reports it and exits non-zero. The smoke round checks these counts in every run.
@@ -228,6 +228,6 @@ The extractor counts the instrument's traces in each run's stream (`instrument_m
 ### Consequences
 
 - B and C install the released toolkit unchanged, and the only content removed is the instrument's.
-- A toolkit change that adds a mention of the instrument to a loaded file, or rewrites one of the three fragments, makes the harness refuse to start B and C, and the harness test that installs the real `HEAD` fails. That change must update the patterns in the same pull request.
+- A toolkit change that adds a mention of the instrument to a loaded file, or rewrites one of the fragments, makes the harness refuse to start B and C, and the harness test that installs the real `HEAD` fails. That change must update the patterns in the same pull request.
 - Older toolkit SHAs without the instrument run unchanged (`instrument: absent`).
 - A leaked run stays `finished`; excluding it from the analysis is a rule for the report (#30).

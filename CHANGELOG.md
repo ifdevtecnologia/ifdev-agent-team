@@ -15,9 +15,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - `process-metrics` skill, installed for Claude Code (`~/.claude/skills/process-metrics`) and Codex
   (`~/.agents/skills/process-metrics`): on a task tracked by an issue, the main agent records role
   invocations (verdict and check counts) and its own board moves as `process-metrics v1` JSON lines
-  with only IDs, categories and numbers, never free text, paths, names or secrets. Estimate
-  records are defined but not emitted yet. The schema is in the skill's
-  `references/records-v1.md`; see `docs/process-metrics.md` and decision record 0006.
+  with only IDs, categories and numbers, never free text, paths, names or secrets. The schema is
+  in the skill's `references/records-v1.md`; see `docs/process-metrics.md` and decision record 0006.
 - Finding classification in `process-metrics`: each finding of the reviewers and `qa` is recorded
   as defect or improvement with a severity; `qa` marks test bugs with the acceptance criterion,
   the class (main, alternative, exception, scope requirement or scope implementation), the
@@ -40,6 +39,19 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   on a public repository prefer `process-metrics: local`. The `git-workflow` rule's
   delivery authorization covers these comments only with the mode `on`; without that authorization
   they are proposed with the delivery.
+- Estimation step in `process-metrics`: with the mode `on` or `local`, each executing role (`dev`
+  or `devops`, `reviewer`, the expected specialized reviewers and `qa`) estimates its own part, in
+  active AI minutes, USD equivalent and tokens, in a read-only estimation mode and its own fresh
+  context, after refinement and before any implementation. The `po` and the `analyst` give each
+  story selected for implementation an estimation package (criteria marked `[P]`, `[A]` or `[E]`,
+  expected specialized reviewers with the reason, whether `qa` applies, dependencies and what is
+  out of scope); without a product owner the Dev lists the roles to ask. The item stays in To Do
+  until every estimate is accepted and one planning block per issue is recorded; a blocked
+  estimate sends the story back to refinement, and an issue the agent creates starts in To Do.
+  With `on`, each role's estimates, who requested them and their assumptions are visible on the
+  issue; blocked reasons are never published. The `dev`, `devops`, `reviewer`, `qa`, specialized
+  reviewer, `po` and `analyst` definitions point to the skill's `references/estimation.md`. With
+  `process-metrics: off`, the flow and the board stay as before.
 
 ### Upgrade
 1. `git pull`, then rerun `./scripts/install.sh` (it is idempotent) to link the new
@@ -49,6 +61,11 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    `process-metrics: off`, alone on its line, to the project's root `AGENTS.md` (Codex does not read
    a line that is only in `CLAUDE.md`). For `local`, set `PROCESS_METRICS_DIR` to an absolute
    directory outside every repository.
+3. The estimation step changes twelve agent definitions: rerun `./scripts/install.sh` so the Codex
+   agent copies in `~/.codex/agents/` are updated (the Claude Code agents are links and follow the
+   checkout). If you read `process-metrics v1` comments with your own tools, make them accept the
+   planning block's `requested_by`, the estimate's `assumption` and the `estimate_blocked` record
+   before the estimation step posts with `process-metrics: on`.
 
 ## 0.2.0 - 2026-11-12
 

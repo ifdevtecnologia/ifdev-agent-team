@@ -25,6 +25,10 @@ from benchmark_support import (
     make_task,
 )
 
+sys.path.insert(0, str(BENCH_DIR))
+
+from bench.isolate import POINTER_AGENTS  # noqa: E402
+
 MODEL = "claude-test-model-1-0"
 ZERO_MARKERS = {"first_lines": 0, "record_blocks": 0, "mentions": 0}
 # Lists every file under the HOME's config that mentions the instrument, following the installer's links.
@@ -152,6 +156,7 @@ class InstrumentAcceptanceTests(BenchTestCase):
                     (".claude/CLAUDE.md", "paragraph", 1),
                     (".claude/CLAUDE.md", "skill_list_item", 1),
                     (".claude/rules/git-workflow.md", "bullet", 1),
+                    *((f".claude/agents/{name}.md", "estimation_pointer", 1) for name in POINTER_AGENTS),
                 ])
                 self.assertIn("CLAUDE.md", treatment["loaded_sha256"])
                 self.assertNotIn("skills/process-metrics/SKILL.md", treatment["loaded_sha256"])

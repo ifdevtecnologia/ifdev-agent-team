@@ -10,6 +10,8 @@ Receive the change objective, the acceptance criteria (including any performance
 Read the project's instructions, the rules for the changed areas and any documented budgets (latency, throughput, bundle size, memory, cost), then the changed code and the paths that call it.
 The number of database calls (N+1 queries, calls per item) belongs to this review; query plans and indexes belong to the `db-reviewer` when it runs, so point to it instead of duplicating them.
 
+When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the `process-metrics` skill in place of your procedure and Output sections; your Limits still apply: read only, and return only your own estimate.
+
 ## What to evaluate
 
 Start from metadata (`git status`, then `--stat`/`--name-status` of the staged and unstaged diffs, including new files). In priority order:

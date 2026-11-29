@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL = "core/skills/process-metrics/SKILL.md"
 REFERENCE = "core/skills/process-metrics/references/records-v1.md"
 GUIDE = "core/skills/process-metrics/references/findings.md"
+ESTIMATION = "core/skills/process-metrics/references/estimation.md"
 DOC = "docs/process-metrics.md"
 MARKER = "<!-- process-metrics v1 -->"
 MODES = ("process-metrics: on", "process-metrics: local", "process-metrics: off")
@@ -25,12 +26,14 @@ INSTRUCTIONS_SENTENCE = (
     "**Process metrics.** On a task tracked by an issue, follow the `process-metrics` skill, which records role runs "
     "and board moves; the project's instructions choose its mode with `process-metrics: on`, `local` or `off`, and "
     "without that line the skill asks the user first. If the skill is not installed, say so in the report and "
-    "continue without it."
+    "continue without it. With the mode `on` or `local`, its estimation step runs before the Dev."
 )
 GIT_WORKFLOW_BULLET = (
-    "- When the `process-metrics` mode is `on`, the delivery authorization also covers posting its records as new "
-    "comments in the skill's exact layout, marked `<!-- process-metrics v1 -->`, on the task's issue only, never "
-    "editing or deleting earlier ones; without that authorization, propose them with the delivery."
+    "- When the `process-metrics` mode is `on`, the delivery authorization also covers posting its planning and cycle "
+    "records as new comments in the skill's exact layout, marked `<!-- process-metrics v1 -->`, on the task's issue "
+    "only, never editing or deleting earlier ones; without that authorization, propose them with the delivery. With "
+    "the mode `on` or `local`, an issue the agent creates starts in To Do, and no item moves to Doing before the "
+    "skill's planning block is recorded."
 )
 
 ROLES = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")} | {"main", "other"}
@@ -57,6 +60,10 @@ REVIEWERS = {
     "performance-reviewer",
 }
 FINDING_ROLES = REVIEWERS | {"qa"}
+# Roles that estimate their own part in the estimation step (issues #78 to #80).
+ESTIMATORS = REVIEWERS | {"dev", "devops", "qa"}
+# The Dev role, held by dev or devops: one estimable unit.
+DEV_UNIT = {"dev", "devops"}
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 FINDING_ID = re.compile(r"^F[1-9][0-9]{0,2}$")
 CRITERION = re.compile(r"^AC[1-9][0-9]{0,2}$")
@@ -71,17 +78,21 @@ VOCABULARIES = {
     "classified_by": {"qa"},
     "resolution": {"applied", "deferred", "rejected", "open"},
     "reason": {"wrong", "out_of_scope", "not_worth"},
+    "requested_by": {"po", "dev"},
+    "assumption": {"assumes_existing_tests", "assumes_reuse", "assumes_checks_blocked", "assumes_unfamiliar_area"},
+    "blocked_reason": {"missing_criteria", "ambiguous_criteria", "missing_decision", "missing_context", "too_large"},
 }
 TEST_BUG_FIELDS = {"criterion", "criterion_type", "class", "evidence", "root_cause_key", "classified_by"}
 # Required and optional keys per record type, besides `rec`; checked against the reference's table.
 SCHEMA = {
-    "block": ({"kind"}, {"cycle"}),
+    "block": ({"kind"}, {"cycle", "requested_by"}),
     "invocation": (
         {"role", "cycle", "verdict", "checks_run", "checks_blocked", "dev_by_main"},
         {"source", "duration_min"},
     ),
     "transition": ({"status", "at"}, set()),
-    "estimate": ({"role", "estimate_min", "estimate_usd_eq", "estimate_tokens"}, set()),
+    "estimate": ({"role", "estimate_min", "estimate_usd_eq", "estimate_tokens"}, {"assumption"}),
+    "estimate_blocked": ({"role", "blocked_reason"}, set()),
     "finding": ({"role", "cycle", "id", "kind", "severity", "test_bug"}, TEST_BUG_FIELDS),
     "resolution": ({"id", "resolution"}, {"reason"}),
 }
@@ -96,7 +107,7 @@ NUMBERS = {
     "estimate_usd_eq": (False, 0, 10000),
 }
 FENCE = re.compile(r"^```(?P<info>[^\n`]*)\n(?P<body>.*?)^```$", re.MULTILINE | re.DOTALL)
-TABLE_ROW = re.compile(r"^\| `(?P<rec>[a-z]+)` \| (?P<required>[^|]*) \| (?P<optional>[^|]*) \|", re.MULTILINE)
+TABLE_ROW = re.compile(r"^\| `(?P<rec>[a-z_]+)` \| (?P<required>[^|]*) \| (?P<optional>[^|]*) \|", re.MULTILINE)
 
 
 def read(rel: str) -> str:
@@ -186,6 +197,8 @@ def record_errors(record: dict) -> list[str]:
         errors += block_errors(record)
     elif rec == "invocation":
         errors += invocation_errors(record)
+    elif rec in {"estimate", "estimate_blocked"}:
+        errors += [] if record.get("role") in ESTIMATORS else [f"role {record.get('role')!r} does not estimate"]
     elif rec == "finding":
         errors += finding_errors(record)
     elif rec == "resolution":
@@ -222,13 +235,21 @@ def value_errors(record: dict) -> list[str]:
 
 
 def block_errors(record: dict) -> list[str]:
+    errors = []
+
     if record.get("kind") == "cycle" and "cycle" not in record:
-        return ["a cycle block needs its cycle"]
+        errors.append("a cycle block needs its cycle")
+
+    if record.get("kind") == "cycle" and "requested_by" in record:
+        errors.append("requested_by applies only to a planning block")
 
     if record.get("kind") == "planning" and "cycle" in record:
-        return ["a planning block has no cycle"]
+        errors.append("a planning block has no cycle")
 
-    return []
+    if record.get("kind") == "planning" and "requested_by" not in record:
+        errors.append("a planning block needs requested_by")
+
+    return errors
 
 
 def invocation_errors(record: dict) -> list[str]:
@@ -293,9 +314,19 @@ def resolution_errors(record: dict) -> list[str]:
     return []
 
 
+def misplaced(header: dict, record: dict) -> bool:
+    """A planning block holds only estimates, an estimate appears only in a planning block, and a blocked estimate
+    never appears in a published block."""
+    if record.get("rec") == "estimate_blocked":
+        return True
+
+    return (header.get("kind") == "planning") != (record.get("rec") == "estimate")
+
+
 def block_layout_errors(lines: list[str]) -> list[str]:
-    """A published block starts with its header, every invocation and finding carries the header's cycle, and
-    resolutions appear only in a cycle block. A finding without a resolution leaves the block valid."""
+    """A published block starts with its header, every invocation and finding carries the header's cycle, a
+    planning block holds only estimates and a cycle block none, and resolutions appear only in a cycle block. A
+    finding without a resolution leaves the block valid."""
     records = [parse_line(line)[0] or {} for line in lines]
 
     if not records or records[0].get("rec") != "block":
@@ -308,12 +339,99 @@ def block_layout_errors(lines: list[str]) -> list[str]:
         for record in body
         if record.get("rec") in {"invocation", "finding"} and record.get("cycle") != header.get("cycle")
     ]
+    errors += [
+        f"a {record.get('rec')} in a {header.get('kind')} block"
+        for record in body
+        if record.get("rec") != "block" and misplaced(header, record)
+    ]
     resolved = {record.get("id") for record in body if record.get("rec") == "resolution"}
 
     if resolved and header.get("kind") != "cycle":
         errors.append("a resolution outside a cycle block")
 
     return errors
+
+
+def estimation_report_errors(lines: list[str], started_role: str) -> list[str]:
+    """The main agent's checks of an estimation report: exactly one line, an `estimate` or an `estimate_blocked`,
+    by the role it started; never a header, an invocation or a finding."""
+    parsed = [parse_line(line) for line in lines]
+
+    if len(parsed) != 1:
+        return [f"an estimation report holds exactly one line, not {len(parsed)}"]
+
+    record, errors = parsed[0]
+    record = record or {}
+
+    if record.get("rec") not in {"estimate", "estimate_blocked"}:
+        return errors + [f"an estimation report never holds a {record.get('rec')}"]
+
+    if record.get("role") != started_role:
+        errors = errors + [f"role {record.get('role')!r} differs from the started role {started_role!r}"]
+
+    return errors
+
+
+def planning_block(requested_by: str, estimates: list[str]) -> list[str]:
+    """The planning block the main agent records once every requested role has an accepted estimate."""
+    header = json.dumps({"rec": "block", "kind": "planning", "requested_by": requested_by}, separators=(",", ":"))
+
+    return [header, *estimates]
+
+
+def planning_status(kept: dict) -> dict[str, str] | str:
+    """Reconstructed blocks -> {role: "unplanned" | "planned_not_run"} for the estimable roles that differ, or
+    "no_planning" when the issue has no planning block. A dev invocation with dev_by_main counts as the Dev's run, and
+    dev and devops are one unit: when only one of them has an estimate, an invocation of either matches it."""
+    if ("planning", None) not in kept:
+        return "no_planning"
+
+    estimated = set(planned_estimates(kept))
+    ran = {
+        record["role"]
+        for records in cycle_blocks(kept)
+        for record in records
+        if record["rec"] == "invocation" and record["role"] in ESTIMATORS
+    }
+    dev_estimates = estimated & DEV_UNIT
+
+    if len(dev_estimates) == 1 and ran & DEV_UNIT:
+        ran = (ran - DEV_UNIT) | dev_estimates
+    status = dict.fromkeys(sorted(ran - estimated), "unplanned")
+    status.update(dict.fromkeys(sorted(estimated - ran), "planned_not_run"))
+
+    return status
+
+
+def planned_estimates(kept: dict) -> dict[str, dict]:
+    """The planning block's estimates by role: a repeated estimate for a role keeps the first."""
+    found: dict[str, dict] = {}
+
+    for record in kept.get(("planning", None), []):
+        found.setdefault(record["role"], record)
+
+    return found
+
+
+def earliest_doing(kept: dict) -> str | None:
+    """The `at` of the issue's earliest doing transition: lowest cycle, then earliest `at`; None without one."""
+    for records in cycle_blocks(kept):
+        moments = sorted(record["at"] for record in records if record["rec"] == "transition" and record["status"] == "doing")
+
+        if moments:
+            return moments[0]
+
+    return None
+
+
+def estimated_late(planning_created_at: str | None, doing_at: str | None) -> bool | None:
+    """True when the surviving planning comment was created after the earliest doing transition; None when it cannot
+    be told. A local block has no trustworthy creation time: it is not checked and the issue stays in the estimate
+    efficiencies. Without a doing transition the issue stays out of them."""
+    if planning_created_at is None or doing_at is None:
+        return None
+
+    return planning_created_at > doing_at
 
 
 def unpublished_resolutions(lines: list[str]) -> list[str]:
@@ -428,7 +546,9 @@ def unique_blocks(blocks: list[list[str]], counts: dict[str, int]) -> dict[tuple
             counts["duplicates"] += 1
             continue
 
-        unique[key] = (body, rejected_ids)
+        placed = [record for record in body if not misplaced(header, record)]
+        counts["rejected"] += len(body) - len(placed)
+        unique[key] = (placed, rejected_ids)
 
     return unique
 
@@ -1028,7 +1148,7 @@ class PublishedBlockTest(unittest.TestCase):
         self.assertNotEqual(block_layout_errors([self.HEADER, other, self.OPEN]), [])
 
     def test_no_resolution_or_finding_in_a_planning_block(self) -> None:
-        planning = '{"rec":"block","kind":"planning"}'
+        planning = '{"rec":"block","kind":"planning","requested_by":"dev"}'
         self.assertNotEqual(block_layout_errors([planning, self.OPEN]), [])
         self.assertNotEqual(block_layout_errors([planning, self.FINDING, self.OPEN]), [])
 
@@ -1212,12 +1332,264 @@ class FindingsGuideTest(unittest.TestCase):
         self.assertIn("(findings.md)", read(REFERENCE))
 
 
+class EstimateRulesTest(unittest.TestCase):
+    """Estimates, blocked estimates and the planning block (issues #78 to #80): AC1 to AC4 and AC9."""
+
+    ESTIMATE = {"rec": "estimate", "role": "dev", "estimate_min": 30, "estimate_usd_eq": 1.2, "estimate_tokens": 80000}
+    BLOCKED = {"rec": "estimate_blocked", "role": "qa", "blocked_reason": "missing_criteria"}
+    PLANNING = {"rec": "block", "kind": "planning", "requested_by": "po"}
+
+    def test_every_estimator_may_estimate_or_block_with_any_category(self) -> None:
+        for role in sorted(ESTIMATORS):
+            with self.subTest(role=role):
+                self.assertEqual(record_errors({**self.ESTIMATE, "role": role}), [])
+                self.assertEqual(record_errors({**self.BLOCKED, "role": role}), [])
+
+        for assumption in sorted(VOCABULARIES["assumption"]):
+            with self.subTest(assumption=assumption):
+                self.assertEqual(record_errors({**self.ESTIMATE, "assumption": assumption}), [])
+
+        for reason in sorted(VOCABULARIES["blocked_reason"]):
+            with self.subTest(reason=reason):
+                self.assertEqual(record_errors({**self.BLOCKED, "blocked_reason": reason}), [])
+
+    def test_roles_outside_the_estimators_never_estimate(self) -> None:
+        for role in sorted(ROLES - ESTIMATORS):
+            with self.subTest(role=role):
+                self.assertNotEqual(record_errors({**self.ESTIMATE, "role": role}), [])
+                self.assertNotEqual(record_errors({**self.BLOCKED, "role": role}), [])
+
+    def test_rejects_invalid_estimates(self) -> None:
+        cases = {
+            "rework premise is not a category": {"assumption": "assumes_no_rework"},
+            "free text assumption": {"assumption": "tests exist"},
+            "boolean assumption": {"assumption": True},
+            "blocked reason on an estimate": {"blocked_reason": "too_large"},
+            "cycle on an estimate": {"cycle": 1},
+            "decimal tokens": {"estimate_tokens": 10.5},
+        }
+
+        for name, changes in cases.items():
+            with self.subTest(case=name):
+                self.assertNotEqual(record_errors({**self.ESTIMATE, **changes}), [])
+
+    def test_rejects_invalid_blocked_estimates(self) -> None:
+        cases = {
+            "unknown reason": {"blocked_reason": "no_time"},
+            "free text reason": {"blocked_reason": "criteria unclear"},
+            "a number next to the block": {"estimate_min": 10},
+            "an assumption next to the block": {"assumption": "assumes_reuse"},
+            "cycle": {"cycle": 1},
+        }
+
+        for name, changes in cases.items():
+            with self.subTest(case=name):
+                self.assertNotEqual(record_errors({**self.BLOCKED, **changes}), [])
+
+        self.assertNotEqual(record_errors({"rec": "estimate_blocked", "role": "qa"}), [])
+
+    def test_requested_by_is_required_on_planning_and_forbidden_on_cycle_headers(self) -> None:
+        for requested_by in sorted(VOCABULARIES["requested_by"]):
+            with self.subTest(requested_by=requested_by):
+                self.assertEqual(record_errors({**self.PLANNING, "requested_by": requested_by}), [])
+
+        cases = (
+            {"rec": "block", "kind": "planning"},
+            {**self.PLANNING, "requested_by": "analyst"},
+            {**self.PLANNING, "requested_by": "main"},
+            {"rec": "block", "kind": "cycle", "cycle": 1, "requested_by": "dev"},
+        )
+
+        for record in cases:
+            with self.subTest(record=record):
+                self.assertNotEqual(record_errors(record), [])
+
+    def test_a_planning_block_holds_only_estimates_and_a_cycle_block_none(self) -> None:
+        estimate = json.dumps(self.ESTIMATE)
+        self.assertEqual(block_layout_errors(planning_block("dev", [estimate])), [])
+        others = {
+            "invocation": json.dumps(RecordRulesTest.VALID),
+            "finding": json.dumps(FindingRulesTest.REVIEW),
+            "resolution": '{"rec":"resolution","id":"F1","resolution":"open"}',
+            "transition": '{"rec":"transition","status":"doing","at":"2026-01-05T15:00:00Z"}',
+            "estimate_blocked": json.dumps(self.BLOCKED),
+        }
+
+        for name, other in others.items():
+            with self.subTest(record=name):
+                self.assertNotEqual(block_layout_errors(planning_block("po", [estimate, other])), [])
+
+        self.assertNotEqual(block_layout_errors(['{"rec":"block","kind":"cycle","cycle":1}', estimate]), [])
+
+
+class EstimationReportTest(unittest.TestCase):
+    """AC11 and AC13: an estimation report ends with exactly one line of the started role."""
+
+    ESTIMATE = '{"rec":"estimate","role":"reviewer","estimate_min":10,"estimate_usd_eq":0.3,"estimate_tokens":20000}'
+    BLOCKED = '{"rec":"estimate_blocked","role":"reviewer","blocked_reason":"ambiguous_criteria"}'
+
+    def test_one_estimate_or_one_blocked_line_of_the_started_role_passes(self) -> None:
+        self.assertEqual(estimation_report_errors([self.ESTIMATE], "reviewer"), [])
+        self.assertEqual(estimation_report_errors([self.BLOCKED], "reviewer"), [])
+
+    def test_the_main_agent_rejects_other_reports(self) -> None:
+        invocation = (
+            '{"rec":"invocation","role":"reviewer","cycle":1,"verdict":"no_findings","checks_run":0,'
+            '"checks_blocked":0,"dev_by_main":false}'
+        )
+        cases = {
+            "no line": [],
+            "two estimates": [self.ESTIMATE, self.ESTIMATE],
+            "estimate and blocked": [self.ESTIMATE, self.BLOCKED],
+            "invocation": [invocation],
+            "finding": [json.dumps({**FindingRulesTest.REVIEW})],
+            "header": ['{"rec":"block","kind":"planning","requested_by":"dev"}'],
+            "another role's estimate": [self.ESTIMATE.replace('"reviewer"', '"qa"')],
+            "analyst estimate": [self.ESTIMATE.replace('"reviewer"', '"analyst"')],
+            "out of bounds": [self.ESTIMATE.replace('"estimate_min":10', '"estimate_min":0')],
+        }
+
+        for name, lines in cases.items():
+            with self.subTest(case=name):
+                self.assertNotEqual(estimation_report_errors(lines, "reviewer"), [])
+
+
+class PlanningReaderTest(unittest.TestCase):
+    """AC4 to AC8: one planning block, first estimate wins, derived planning status and late estimates."""
+
+    def estimate(self, role: str, minutes: int = 20) -> str:
+        return json.dumps(
+            {"rec": "estimate", "role": role, "estimate_min": minutes, "estimate_usd_eq": 1, "estimate_tokens": 9000}
+        )
+
+    def invocation(self, role: str, verdict: str, dev_by_main: bool = False) -> str:
+        fields = {
+            "rec": "invocation",
+            "role": role,
+            "cycle": 1,
+            "verdict": verdict,
+            "checks_run": 1,
+            "checks_blocked": 0,
+            "dev_by_main": dev_by_main,
+        }
+
+        if dev_by_main:
+            fields |= {"source": "declared", "duration_min": 30}
+
+        return json.dumps(fields)
+
+    def test_a_second_planning_block_is_a_duplicate_and_the_first_estimate_wins(self) -> None:
+        first = planning_block("po", [self.estimate("dev", 20), self.estimate("dev", 99)])
+        second = planning_block("dev", [self.estimate("qa")])
+
+        kept, counts = reconstruct([first, second])
+
+        self.assertEqual(counts["duplicates"], 1)
+        self.assertEqual({role: record["estimate_min"] for role, record in planned_estimates(kept).items()}, {"dev": 20})
+
+    def test_misplaced_records_are_rejected_and_the_rest_of_the_block_is_kept(self) -> None:
+        planning = planning_block("dev", [self.estimate("dev"), EstimationReportTest.BLOCKED])
+        cycle = ['{"rec":"block","kind":"cycle","cycle":1}', self.estimate("qa"), self.invocation("dev", "complete")]
+
+        kept, counts = reconstruct([planning, cycle])
+
+        self.assertEqual(counts["rejected"], 2)
+        self.assertEqual(set(planned_estimates(kept)), {"dev"})
+        self.assertEqual([record["rec"] for record in kept[("cycle", 1)]], ["invocation"])
+
+    def test_unplanned_planned_not_run_and_the_main_agent_dev_run(self) -> None:
+        planning = planning_block("dev", [self.estimate(role) for role in ("dev", "reviewer", "security-reviewer")])
+        cycle = [
+            '{"rec":"block","kind":"cycle","cycle":1}',
+            self.invocation("dev", "complete", dev_by_main=True),
+            self.invocation("reviewer", "no_findings"),
+            self.invocation("db-reviewer", "no_findings"),
+            self.invocation("architect", "none"),
+        ]
+
+        kept, _ = reconstruct([planning, cycle])
+
+        self.assertEqual(planning_status(kept), {"db-reviewer": "unplanned", "security-reviewer": "planned_not_run"})
+
+    def test_a_devops_estimate_stands_for_the_dev_role(self) -> None:
+        planning = planning_block("dev", [self.estimate("devops")])
+        cycle = ['{"rec":"block","kind":"cycle","cycle":1}', self.invocation("devops", "complete")]
+
+        kept, _ = reconstruct([planning, cycle])
+
+        self.assertEqual(planning_status(kept), {})
+
+    def test_an_issue_without_planning_is_no_planning_not_all_unplanned(self) -> None:
+        cycle = ['{"rec":"block","kind":"cycle","cycle":1}', self.invocation("dev", "complete")]
+
+        kept, _ = reconstruct([cycle])
+
+        self.assertEqual(planning_status(kept), "no_planning")
+
+    def test_dev_and_devops_are_one_unit_unless_both_estimated(self) -> None:
+        header = '{"rec":"block","kind":"cycle","cycle":1}'
+        cases = {
+            "devops estimate, dev invocation": (["devops"], [self.invocation("dev", "complete")], {}),
+            "devops estimate, main agent as dev": (
+                ["devops"], [self.invocation("dev", "complete", dev_by_main=True)], {},
+            ),
+            "dev estimate, devops invocation": (["dev"], [self.invocation("devops", "complete")], {}),
+            "both estimated, only dev ran": (
+                ["dev", "devops"], [self.invocation("dev", "complete")], {"devops": "planned_not_run"},
+            ),
+        }
+
+        for name, (roles, invocations, expected) in cases.items():
+            with self.subTest(case=name):
+                kept, _ = reconstruct([planning_block("dev", [self.estimate(role) for role in roles]),
+                                       [header, *invocations]])
+                self.assertEqual(planning_status(kept), expected)
+
+    def test_estimated_late_uses_the_earliest_doing_transition(self) -> None:
+        def doing(cycle: int, at: str) -> list[str]:
+            return [
+                json.dumps({"rec": "block", "kind": "cycle", "cycle": cycle}),
+                json.dumps({"rec": "transition", "status": "doing", "at": at}),
+            ]
+
+        kept, _ = reconstruct([doing(2, "2026-01-05T12:00:00Z"), doing(1, "2026-01-05T15:00:00Z")])
+        self.assertEqual(earliest_doing(kept), "2026-01-05T15:00:00Z")
+        self.assertTrue(estimated_late("2026-01-05T15:30:00Z", earliest_doing(kept)))
+
+        same_cycle = doing(1, "2026-01-05T15:00:00Z") + ['{"rec":"transition","status":"doing","at":"2026-01-05T09:00:00Z"}']
+        kept, _ = reconstruct([same_cycle])
+        self.assertEqual(earliest_doing(kept), "2026-01-05T09:00:00Z")
+
+        kept, _ = reconstruct([['{"rec":"block","kind":"cycle","cycle":1}', self.invocation("dev", "complete")]])
+        self.assertIsNone(earliest_doing(kept))
+        self.assertIsNone(estimated_late("2026-01-05T15:30:00Z", earliest_doing(kept)))
+
+    def test_a_blocked_estimate_in_any_published_block_is_rejected(self) -> None:
+        for header in ('{"rec":"block","kind":"cycle","cycle":1}', '{"rec":"block","kind":"planning","requested_by":"po"}'):
+            with self.subTest(header=header):
+                _, counts = reconstruct([[header, EstimationReportTest.BLOCKED]])
+                self.assertEqual(counts["rejected"], 1)
+                self.assertNotEqual(block_layout_errors([header, EstimationReportTest.BLOCKED]), [])
+
+    def test_a_second_planning_block_is_a_duplicate_whatever_its_requested_by(self) -> None:
+        kept, counts = reconstruct([planning_block("po", [self.estimate("dev")]),
+                                    planning_block("dev", [self.estimate("qa")])])
+        self.assertEqual(counts["duplicates"], 1)
+        self.assertEqual(set(planned_estimates(kept)), {"dev"})
+
+    def test_estimated_late_compares_the_comment_with_the_doing_transition(self) -> None:
+        self.assertTrue(estimated_late("2026-01-05T15:01:00Z", "2026-01-05T15:00:00Z"))
+        self.assertFalse(estimated_late("2026-01-05T14:59:00Z", "2026-01-05T15:00:00Z"))
+        # A local block has no trustworthy creation time.
+        self.assertIsNone(estimated_late(None, "2026-01-05T15:00:00Z"))
+
+
 class ReaderSequenceTest(unittest.TestCase):
     """A synthetic issue history: planning, cycles 1 and 2, then a duplicate cycle 1 block."""
 
     BLOCKS = [
         [
-            '{"rec":"block","kind":"planning"}',
+            '{"rec":"block","kind":"planning","requested_by":"dev"}',
             '{"rec":"estimate","role":"dev","estimate_min":30,"estimate_usd_eq":1,"estimate_tokens":50000}',
         ],
         [
@@ -1366,7 +1738,7 @@ class ConsistencyTest(unittest.TestCase):
                 "every finding's role, kind, severity, classification and resolution with its rejection reason, open "
                 "and deferred ones included, visible to anyone who can read the issue, so on a public repository "
                 "`local` is recommended",
-                "`estimate` and the planning block are defined in the reference but not emitted",
+                "follows [the estimation mode](references/estimation.md#estimation-mode) instead",
             ),
             REFERENCE: (
                 "A repeated `finding` `id`, after dropping duplicate blocks: the one in the lowest `cycle` wins, then "
@@ -1382,7 +1754,7 @@ class ConsistencyTest(unittest.TestCase):
                 "`out_of_scope`: valid but outside this issue, with no follow-up",
                 "count once per distinct `root_cause_key`",
                 "a decision taken after the last published block is not recorded",
-                "today `estimate` and the planning block",
+                "every type is emitted now, so none remains",
             ),
             DOC: (
                 "prefer `local` there",
@@ -1402,6 +1774,15 @@ class ConsistencyTest(unittest.TestCase):
 
         self.assertNotIn("Not emitted yet (classification step)", read(REFERENCE))
         self.assertNotIn("findings are defined for later steps", read(SKILL) + read("docs/team.md"))
+
+    def test_no_text_says_estimates_are_not_emitted_yet(self) -> None:
+        """AC10: the estimation step emits estimates; no source or doc keeps the old wording."""
+        stale = ("not emitted", "reserved for the estimation step", "not used yet", "defined for a later step")
+
+        for rel in (SKILL, REFERENCE, DOC, "docs/team.md", "docs/benchmark/measurement-plan.md"):
+            for phrase in stale:
+                with self.subTest(file=rel, phrase=phrase):
+                    self.assertNotIn(phrase, " ".join(read(rel).split()))
 
     def test_changelog_and_decision_record_describe_finding_classification(self) -> None:
         unreleased = read("CHANGELOG.md").split("## Unreleased", 1)[1].split("\n## ", 1)[0]
