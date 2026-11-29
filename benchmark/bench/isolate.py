@@ -53,7 +53,11 @@ POINTER_AGENTS = (
     "ux-reviewer",
 )
 POINTER_RULE = "estimation_pointer"
-POINTER = re.compile(r"^When the prompt starts with `issue <repo>#<n> phase=[a-z]+`, [^\n]*`process-metrics` skill[^\n]*\n\n", re.M)
+POINTER = re.compile(
+    r"^When the prompt starts with `issue <repo>#<n> phase=[a-z]+`, (?:[^\n`]|`(?!process-metrics`))*`process-metrics` skill"
+    r"[^\n]*\n\n",
+    re.M,
+)
 # (file, rule name, fragment), applied in order: the skill-list fragment of CLAUDE.md goes after its paragraph.
 INSTRUMENT_EDITS = (
     (".claude/CLAUDE.md", "paragraph", re.compile(r"^\*\*Process metrics\.\*\*[^\n]*\n\n", re.M)),
