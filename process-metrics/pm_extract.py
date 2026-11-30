@@ -82,8 +82,12 @@ def _summary(rows: dict[str, list], issues: list[Issue]) -> list[str]:
     ]
 
 
+# A literal: `python -OO` strips docstrings.
+DESCRIPTION = "Extracts process-metrics v1 records into issues.csv, role_effort.csv and findings.csv."
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="pm_extract.py", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="pm_extract.py", description=DESCRIPTION)
     parser.add_argument("--export", type=Path, action="append", required=True, help="GitHub export (repeatable)")
     parser.add_argument("--config", type=Path, required=True, help="the owner's config")
     parser.add_argument("--out", type=Path, required=True, help="output directory")
