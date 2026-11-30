@@ -29,6 +29,8 @@ The harness is generic Python 3.9+ code that uses only the standard library and 
 3. **One cache-creation price** per model: the transcripts' 5-minute and 1-hour cache writes are summed and priced at the 5-minute rate, Claude Code's default. The 1-hour rate and tiered prices (Haiku above 100,000 prompt tokens) are not modelled; the ±5% reconciliation shows whether that matters [A].
 4. **Role source.** `role_costs.csv` writes `transcript` or `none`; `stream` stays reserved until the smoke round shows whether the stream carries the subagents' usage.
 
+5. **Location of the extractor (#82, confirmed 2026-11-30):** the top-level `process-metrics/` directory of option A, never a managed item and left out of the benchmark's toolkit export. It is flat (the name is not a valid package name), its modules are named `pm_*` so that they never collide with `bench` or the standard library, and only `pm_shared.py` adds `benchmark/` to `sys.path`. It reuses `taxonomy` and `csvio`; a test limits its imports to the standard library, its own modules and the shared modules.
+
 ## Consequences
 
 - **Gains.** One implementation of the taxonomy, prices, transcript reading, active time and CSV rules for the benchmark and the instrument; the import test keeps the shared modules free of harness dependencies.
