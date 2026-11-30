@@ -360,7 +360,10 @@ class SkillAndAlwaysLoadedTest(unittest.TestCase):
             "each matches only its own role",
             "earliest `doing` transition (lowest `cycle`, then earliest `at`)",
             "the surviving (earliest) comment counts",
-            "Without a `doing` transition the result is undetermined",
+            "Without a `Doing` event or a `doing` transition the result is undetermined",
+            "earliest `Doing` event of the board in the issue timeline",
+            "Only when there is no such event, it is the `at`",
+            "one whose planning comment was edited",
             "clock skew can mis-flag an issue",
             "only when a trusted posting login applied the label",
         ):

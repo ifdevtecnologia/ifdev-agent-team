@@ -109,3 +109,31 @@ The owner wants each executing role to estimate its own part, in active AI minut
 - `estimated_late` cannot be proven for the local file or for a planning block proposed without delivery authorization.
 - Each estimator is an extra subagent run per issue before implementation; documentation-only or trivial changes skip `qa`'s estimate.
 - The Codex agent copies change: users rerun the installer.
+
+## Amendment: Doing time from the board (#82)
+
+- Status: Accepted (owner decision of 2026-11-30)
+- Date: 2026-11-30
+
+### Context
+
+`estimated_late` compared the planning comment with the `at` of the agent's `doing` transition: two clocks, and one value written by the agent being measured. The issue timeline also has the board's own status changes, with GitHub's time, and the extractor (`process-metrics/`, [decision record 0007](0007-shared-measurement-code.md)) reads them in the same export as the comments.
+
+### Options considered
+
+- **The board's earliest `Doing` event, and the earliest transition only without one** (chosen): does not depend on what the agent writes and removes the clock skew, and still works for an issue whose board events are not available (for example a local file with no exported issue).
+- **The transition only:** the previous rule, agent-written and exposed to clock skew.
+- **The board only:** would leave every issue without board events undetermined.
+
+### Decision
+
+1. The first move to Doing is the earliest `Doing` event of the project the owner configured; without a configured project, board events count only when every one of the issue names the same project. Only without such an event, the earliest `doing` transition counts (lowest `cycle`, then earliest `at`). A return to Doing or a reopened issue never moves it.
+2. A planning comment created in the same second is not late. An edited planning comment no longer proves when its content was written: the result is undetermined and the issue leaves the estimate efficiencies.
+3. A `scope-change` label counts by its last event by a trusted login; events by other accounts are ignored, and of an addition and a removal in the same second the addition counts.
+4. The record format is unchanged, so it stays `v1`: a reader-rule change without a format change only needs a changelog note.
+5. The board is identified by its node id, unique on GitHub, since a project number repeats across owners.
+
+### Consequences
+
+- External `v1` readers that compute `estimated_late` should adopt the rule; with the transition only, an issue can be flagged differently.
+- A board whose status is not named `Doing` (or was renamed) has no such event and falls back to the transition. What GitHub keeps of old events after a project or option is deleted or renamed is not verified.
