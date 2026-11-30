@@ -183,7 +183,8 @@ class ToolkitTests(BenchTestCase):
         repo = self.tmp / "toolkit-src"
         for rel in ("scripts/install.sh", "benchmark/bench/runner.py", "docs/benchmark/plan.md", "docs/guide.md", "core/x.md",
                     "tests/test_benchmark_runner.py", "docs/decisions/0001-benchmark-protocol.md", "docs/decisions/0002-other.md",
-                    "docs/decisions/0007-shared-measurement-code.md"):
+                    "docs/decisions/0007-shared-measurement-code.md", "process-metrics/pm_extract.py",
+                    "core/skills/process-metrics/SKILL.md"):
             (repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (repo / rel).write_text("x\n")
 
@@ -227,6 +228,9 @@ class ToolkitTests(BenchTestCase):
         self.assertFalse((toolkit / "benchmark").exists())
         self.assertFalse((toolkit / "docs" / "benchmark").exists())
         self.assertFalse((toolkit / "tests").exists())
+        self.assertFalse((toolkit / "process-metrics").exists())
+        # Only the top-level extractor is left out; the skill is installed and treated afterwards.
+        self.assertTrue((toolkit / "core" / "skills" / "process-metrics" / "SKILL.md").is_file())
         self.assertFalse((toolkit / "docs" / "decisions" / "0001-benchmark-protocol.md").exists())
         self.assertFalse((toolkit / "docs" / "decisions" / "0007-shared-measurement-code.md").exists())
         self.assertTrue((toolkit / "docs" / "decisions" / "0002-other.md").is_file())

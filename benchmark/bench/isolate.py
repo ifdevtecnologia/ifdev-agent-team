@@ -26,13 +26,14 @@ from bench.gitops import SYNTHETIC_EMAIL, SYNTHETIC_NAME, copy_tree, git, isolat
 from bench.taskspec import Task
 
 RUN_SUBDIRS = ("home", "work", "toolkit", "out")
-# Never exported into toolkit/: conditions B and C must not see the harness (code, tests, protocol and
-# the decision on its measurement code) that A does not see.
+# Never exported into toolkit/: conditions B and C must not see the harness (code, tests, protocol, the
+# decision on its measurement code and the extractor built on it) that A does not see.
 EXCLUDED_FROM_TOOLKIT = (
     "benchmark",
     "docs/benchmark",
     "docs/decisions/0001-benchmark-protocol.md",
     "docs/decisions/0007-shared-measurement-code.md",
+    "process-metrics",
     "tests",
 )
 CONDITIONS_WITH_TOOLKIT = ("B", "C")

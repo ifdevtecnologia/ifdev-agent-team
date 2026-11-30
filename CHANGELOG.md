@@ -24,8 +24,20 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   resolution for each finding (applied, deferred, rejected with a reason, or open). Descriptions
   and file locations stay in the reports. The classification guide is the skill's
   `references/findings.md`.
+- Extractor of `process-metrics v1` records (`process-metrics/pm_extract.py`, run from a checkout,
+  never installed): turns a GitHub export and the local record files into `issues.csv`,
+  `role_effort.csv` and `findings.csv`, with the planning status, the estimates per role, the
+  findings with their resolutions and how many record lines were valid. It reads only the files you
+  give it, uses no network, counts only comments by the logins you trust and writes only aliases,
+  IDs, closed categories, timestamps and numbers. The documented export blanks ordinary comments
+  before they reach the disk (except in a page with GraphQL errors, which fails and is removed). See `docs/process-metrics.md`.
 
 ### Changed
+- `process-metrics` reader rule: the first move to Doing is the board's earliest `Doing` event in
+  the issue timeline, and the agent's `doing` transition counts only without one; a planning
+  comment that was edited no longer proves that the estimates came first. The last `scope-change`
+  label event by a trusted login decides (in the same second, the addition). The record format is
+  unchanged.
 - The default flow now handles process metrics on every task with an issue. Each project chooses
   the mode with a line in its instructions: `process-metrics: on` (records posted as new issue
   comments marked `<!-- process-metrics v1 -->`, append-only), `process-metrics: local` (a local
@@ -65,7 +77,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    agent copies in `~/.codex/agents/` are updated (the Claude Code agents are links and follow the
    checkout). If you read `process-metrics v1` comments with your own tools, make them accept the
    planning block's `requested_by`, the estimate's `assumption` and the `estimate_blocked` record
-   before the estimation step posts with `process-metrics: on`.
+   before the estimation step posts with `process-metrics: on`, and take the first move to Doing
+   from the board's events, as the updated reader rule says.
 
 ## 0.2.0 - 2026-11-12
 

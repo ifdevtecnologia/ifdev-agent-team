@@ -3,6 +3,7 @@
 source =
     scripts
     benchmark
+    process-metrics
 branch = true
 # Paths relative to the repository root, so coverage.xml matches the paths Sonar analyzes.
 relative_files = true

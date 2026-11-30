@@ -61,9 +61,9 @@ With the mode `on` or `local`, each executing role estimates its own part of the
 - **The package.** With the instrument active, the `po` (or the `analyst`) gives each story selected for implementation an estimation package: the story, acceptance criteria marked `[P]` (main path), `[A]` (alternative) or `[E]` (exception), the specialized reviewers expected with the reason, whether `qa` applies, dependencies and what is out of scope. It never carries estimates. `qa` copies the marks into its test bugs.
 - **The step.** After refinement and before the Dev, the main agent starts each estimator in its own fresh context in a read-only estimation mode: the holder of the Dev role (`dev`, or `devops`), `reviewer`, the expected specialized reviewers and `qa`. Without a product owner, the Dev first estimates and lists the roles to ask; when the main agent holds the Dev role, it records the Dev estimate itself. Each role returns one `estimate` (active AI minutes, USD equivalent and tokens, with cycle 1 as the premise and an optional `assumption` category) or an `estimate_blocked` with a reason.
 - **The gate.** The item stays in To Do until every requested role has an accepted estimate; a blocked or missing estimate sends the story back to refinement, and every role estimates again. Then the main agent records one planning block per issue (`requested_by` `po` or `dev`) and only then moves the item to Doing. An issue the agent creates for the task starts in To Do. There is no new board status.
-- **After Doing.** No new estimates: rework shows as an overrun. A specialized reviewer that joins later runs without an estimate (`unplanned`); an estimated one that never runs is `planned_not_run`. A criterion added, removed or rewritten with another meaning after Doing is a scope change: the agent proposes the `scope-change` label (visible on the issue in any mode; with `local` it says so), applies it only with your agreement, creates the label only if you also agree to that, and the issue leaves the estimate efficiencies when a trusted posting account applied the label.
+- **After Doing.** No new estimates: rework shows as an overrun. A specialized reviewer that joins later runs without an estimate (`unplanned`); an estimated one that never runs is `planned_not_run`. A criterion added, removed or rewritten with another meaning after Doing is a scope change: the agent proposes the `scope-change` label (visible on the issue in any mode; with `local` it says so), applies it only with your agreement, creates the label only if you also agree to that, and the issue leaves the estimate efficiencies when a trusted posting account applied the label: the last `scope-change` label event by a trusted account decides, events by other accounts are ignored, and of an addition and a removal in the same second the addition counts.
 
-A planning comment created after the first move to Doing marks the issue `estimated_late`; without a move to Doing the result is undetermined, and clock skew between the agent and GitHub can mis-flag an issue. This cannot be checked for the local file, nor when the planning block was only proposed because delivery was not authorized. Issues that had already left To Do when the mode was turned on get no retroactive estimate. An explicit "do not estimate" from you in a session skips the step.
+A planning comment created after the first move to Doing marks the issue `estimated_late`; without a move to Doing, or when the planning comment was edited, the result is undetermined. The move is the earliest `Doing` event of the board in the issue timeline; only without one, the agent's earliest `doing` transition counts, and then clock skew between the agent and GitHub can mis-flag an issue. This cannot be checked for the local file, nor when the planning block was only proposed because delivery was not authorized. Issues that had already left To Do when the mode was turned on get no retroactive estimate. An explicit "do not estimate" from you in a session skips the step.
 
 ## Never collected
 
@@ -81,11 +81,97 @@ Records are never written inside the repository or committed. Without permission
 
 The main agent never copies role output into a comment: it parses each line, rejects anything outside the reference, and re-serializes the accepted fields. It reads only marker comments posted by its own account, to find the next cycle number, and ignores other comments.
 
+## Extracting records
+
+`process-metrics/pm_extract.py` turns the records into three CSV files. It runs from a checkout of this repository with Python 3.9+ and no other dependency, is never installed, uses no network and reads only the files you pass. Keep the export, the config and the output outside every Git repository; the extractor refuses paths inside one, and an input or output that is a link.
+
+You need the GitHub CLI (`gh`), authenticated with access to the repository's issues and the `read:project` scope (`gh auth refresh -s read:project`). Without access to a board its events come without a project and never count; the summary shows how many (`board_events_unknown_project`). `gh`'s built-in `--jq` needs no `jq` installation.
+
+**1. Config**, a JSON file of yours, for example `$HOME/.config/process-metrics/config.json` (directory 0700, file 0600):
+
+```json
+{"trusted_logins":["octo-user"],"repos":{"example-owner/example-repo":{"alias":"p1","kind":"own","project":"PVT_exampleId","skip_issues":[]}}}
+```
+
+- `trusted_logins`: the accounts that post your records. Only their comments and labels count, and an empty list is an error.
+- `alias`: stands for the repository in the output (`^[a-z0-9][a-z0-9-]{0,31}$`, unique). Pick a meaningless one, such as `p1`; one equal to the sanitized name of a configured repository or owner, or to a trusted login, is refused.
+- `kind`: `own` or `client`.
+- `project` (optional): the node id of the board whose events count, from `gh project list --owner OWNER --format json` (the `id` field, `PVT_...`). Project numbers are not used: two owners can have the same one. Without it, an issue's board events count only when all of them come from one project.
+- `skip_issues` (optional): numbers of issues that are not read and get no row, also when they have a local file. The summary counts them (`issues_skipped`).
+
+The config is the key that links the aliases back to repositories and accounts: keep it private and never next to the CSV files.
+
+**2. Export and extract** every repository of the config in one run. Replace the repositories in the `for` list and the checkout path (bash or zsh); the output goes to a directory of its own, and the exports are removed whether or not the extraction works:
+
+```bash
+(
+  umask 077
+  work="$(mktemp -d)" || exit 1
+  trap 'find "$work" -type f -name "export-*.jsonl" -delete; rmdir "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
+  set --
+  n=0
+  for repository in "OWNER/REPO" "OWNER/OTHER-REPO"; do
+    n=$((n + 1))
+    set -- "$@" --export "$work/export-$n.jsonl"
+    gh api graphql --paginate -f o="${repository%/*}" -f r="${repository#*/}" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){nameWithOwner issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number closedAt stateReason comments(first:100){pageInfo{hasNextPage} nodes{databaseId createdAt lastEditedAt author{__typename login} body}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage} nodes{__typename ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}} ... on LabeledEvent{createdAt label{name} actor{__typename login}} ... on UnlabeledEvent{createdAt label{name} actor{__typename login}}}}}}}}' --jq '(.data.repository.issues.nodes[]?.comments.nodes[]? | select((.body | type) == "string" and (.body | startswith("<!-- process-metrics v1 -->") | not)) | .body) |= ""' > "$work/export-$n.jsonl" || exit 1
+  done
+  python3 "/path/to/ifdev-agent-team/process-metrics/pm_extract.py" "$@" --config "$HOME/.config/process-metrics/config.json" --out "$HOME/process-metrics-csv" --local-dir "$PROCESS_METRICS_DIR"
+)
+```
+
+Each run replaces the three CSV files in `--out`, so a run with one repository drops the rows of the others: pass one `--export` per repository in the same run, or use another `--out`.
+
+The export is one JSON page per line. It asks for no title and no issue body, and the `--jq` filter blanks the body of every comment that does not start with the records' marker, so ordinary comments do not reach the disk. It still holds the logins of commenters, label names and the bodies of marker comments by anyone. When GitHub answers with GraphQL errors, `gh` may print that page unfiltered; the command then fails and the file is removed. Treat the export as confidential and do not keep copies. Set `TMPDIR` if your temporary directory is inside a repository or synced.
+
+`--local-dir` is optional; omit it when you have no local files. Use it with the exports of all of its repositories: an issue of a repository without an export still gets rows, with its board, labels and closing unknown, and the summary counts those repositories (`local_repositories_without_export`). `--local-dir` must hold only files of repositories in the config, so it mixes every repository in it into the run: keep a separate `PROCESS_METRICS_DIR` and run (config and `--out`) for each client.
+
+Every input is checked before anything is written. The same inputs give byte-identical files, with mode 0600. Exit status:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Files written; rejected record lines are counted in the summary and do not change the status. |
+| 2 | Wrong usage or an input problem; nothing written (or, with `out: not_writable`, not every file). |
+| 3 | Internal error, shown by its type only. |
+
+An input error names only the file role, an ordinal and a category, such as `export 1: issue 3: nested_page_incomplete`. The issue ordinal follows the order of the issues in the export, not their numbers, and the local file ordinal follows the sorted paths. Common cases:
+
+- `nested_page_incomplete`: the issue has more than 100 comments or events, and reading part of them would give wrong results. A smaller page does not help: list the affected issues with the command below, add their numbers to `skip_issues` (they leave the dataset) and run again.
+- `incomplete_pages` or `graphql_errors`: the export stopped before the end; export again.
+- `unmapped_repository` or `unconfigured_repository`: an export or a local file of a repository that is not in the config.
+
+This command writes no file and prints only the numbers of the issues that cause `nested_page_incomplete`:
+
+```bash
+gh api graphql --paginate -f o="OWNER" -f r="REPO" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number comments(first:100){pageInfo{hasNextPage}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage}}}}}}' --jq '.data.repository.issues.nodes[] | select(.comments.pageInfo.hasNextPage or .timelineItems.pageInfo.hasNextPage) | .number'
+```
+
+| File | One row per |
+| --- | --- |
+| `issues.csv` | exported issue, or issue that has only a local file |
+| `role_effort.csv` | `repo_alias`, `issue_number`, `role`, `cycle` and `phase` (this is its key) |
+| `findings.csv` | valid finding |
+
+How to read them:
+
+- An **empty cell is unknown**, never zero. The quality counts and `invocations` of `issues.csv` are empty for an issue without a cycle block; `scope_change` is empty for one that is not in the export.
+- `first_doing_source` and `last_to_homologation_source` say whether the board or the agent's transition (`board`, `transition`) gave the time.
+- `estimate_before_doing` is empty without planning, for a local or edited planning block and without a move to Doing. `eff_eligible` is true only for a planned issue without a known scope change whose estimates came first, or whose planning block is local (its time cannot be checked).
+- `closed_reason` is `completed`, `not_planned` or `duplicate`, and empty for an open issue or when GitHub gives none.
+- `cycles` is the highest cycle header, not the number of blocks. `records_rejected` also counts repeated findings, orphan resolutions and every line of a block without a valid header; duplicate blocks are counted only in `blocks_duplicate`.
+- `coverage` is valid lines ÷ (valid + rejected lines) of the kept blocks, headers excluded; a block without a valid header is not kept, so it lowers no coverage. Invocations that published no block are not visible here.
+- `comments_edited` counts the trusted marker comments that were edited, the malformed ones included.
+- In `role_effort.csv`, `estimate_*` and `eff_*` are on one row per estimated role: its first cycle or, for an estimated role without a run of its own, one row with an empty `cycle`. That row is the role's estimate row: telemetry (#83) updates it, `planned` included, and never adds a second one. When a `dev` estimate is matched by a `devops` run (or the reverse), its `planned` is `planned`; otherwise it is `planned_not_run`.
+- Actual cost, tokens and active time come later, from local telemetry: those columns are empty, except `active_min` with `source` `declared` when the main agent did all the Dev work of the row, and the resulting `eff_time`.
+
+The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps are enough to find the repository, and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; a public report (#84) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
+
 ## Deleting records
 
 There is no automatic retention; you decide. In normal operation the agent never edits or deletes earlier comments, but you can ask it to, or do it yourself:
 
 - **Comments:** delete the comments that start with `<!-- process-metrics v1 -->` on the issue (GitHub web interface, or the GitHub API for issue comments).
+- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. Delete the CSV files when you no longer need them, and the config with them.
 - **Local file:** delete `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`, or the whole directory.
 
 Deleting a comment does not recall what already left GitHub: notification e-mails sent to the issue's subscribers, webhook deliveries and, on public repositories, public event archives and mirrors.

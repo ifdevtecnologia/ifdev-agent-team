@@ -3,9 +3,9 @@
 # The scripts support Python 3.9+, so pyupgrade fixes must not use newer syntax.
 target-version = "py39"
 line-length = 120
-# scripts/ and tests/ are flat module directories (no packages) and benchmark/ holds the `bench`
-# package: treat their modules as first-party.
-src = ["scripts", "scripts/lib", "tests", "benchmark"]
+# scripts/, tests/ and process-metrics/ are flat module directories (no packages) and benchmark/ holds
+# the `bench` package: treat their modules as first-party.
+src = ["scripts", "scripts/lib", "tests", "benchmark", "process-metrics"]
 
 [lint]
 # pycodestyle errors, Pyflakes, import order, bugbear and pyupgrade.
