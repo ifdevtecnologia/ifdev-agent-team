@@ -14,8 +14,10 @@ only counts, file roles, ordinals and categories, never content. See docs/proces
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 from pm_files import InputError, check_directory, check_output_directory
 from pm_inputs import LOCAL_DIR, Issue, load_config, load_export, load_local, merge_issues
@@ -97,8 +99,19 @@ def _summary(rows: dict[str, list], issues: list[Issue]) -> list[str]:
 DESCRIPTION = "Extracts process-metrics v1 records into issues.csv, role_effort.csv, findings.csv and invocations.csv."
 
 
+class _Parser(argparse.ArgumentParser):
+    """Reports a usage error without the arguments, which may hold a path: argparse repeats them."""
+
+    def error(self, message: str) -> NoReturn:
+        words = set(re.findall(r"[\w-]+", message))
+        named = [option for option in re.findall(r"--[a-z-]+", self.format_help()) if option in words]
+        options = f" ({', '.join(dict.fromkeys(named))})" if named else ""
+        self.print_usage(sys.stderr)
+        self.exit(INPUT_ERROR, f"error: arguments: missing_or_invalid{options}\n")
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="pm_extract.py", description=DESCRIPTION)
+    parser = _Parser(prog="pm_extract.py", description=DESCRIPTION)
     parser.add_argument("--export", type=Path, action="append", required=True, help="GitHub export (repeatable)")
     parser.add_argument("--config", type=Path, required=True, help="the owner's config")
     parser.add_argument("--out", type=Path, required=True, help="output directory")

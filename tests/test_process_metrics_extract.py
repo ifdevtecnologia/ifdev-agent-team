@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import itertools
 import json
 import os
@@ -818,6 +820,46 @@ class DeterminismTests(ExtractorTestCase):
             self.run_main("--out", self.out)
 
         self.assertEqual(raised.exception.code, 2)
+
+    def test_usage_errors_show_option_names_and_never_a_value(self) -> None:
+        value = "zz-sentinel"
+        paths = ["--export", value, "--config", value, "--out", value]
+        options = "--export|--config|--out|--local-dir|--transcripts|--previous|--idle-cap-seconds|--price-table-version"
+        cases = {
+            "unrecognized arguments": ([*paths, value, f"/{value}/b"], ""),
+            "unknown option": ([*paths, f"--{value}", f"--x={value}"], ""),
+            "ambiguous option": ([*paths, f"--pr={value}"], " (--previous, --price-table-version)"),
+            "value for a flag": ([*paths, f"--help={value}"], " (--help)"),
+            "option without its value": ([*paths, "--previous"], " (--previous)"),
+            "abbreviation without its value": ([*paths, value, "--idle"], " (--idle-cap-seconds)"),
+            "missing options": (["--out", value], " (--export, --config)"),
+            "missing options and a stray value": (["--out", value, value], " (--export, --config)"),
+            "a value named like an option": ([*paths, "--", f"--out{value}"], ""),
+            "line breaks": ([*paths, f"a\n{value}\r"], ""),
+        }
+
+        for name, (argv, named) in cases.items():
+            with self.subTest(case=name):
+                out, err = io.StringIO(), io.StringIO()
+
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+                    pm_extract.main(argv)
+
+                self.assertEqual((raised.exception.code, out.getvalue()), (2, ""))
+                usage, _, error = err.getvalue().rpartition("error: ")
+                self.assertEqual(error, f"arguments: missing_or_invalid{named}\n")
+                self.assertTrue(usage.startswith("usage: pm_extract.py "))
+                self.assertRegex(usage, options)
+                self.assertNotIn(value, err.getvalue())
+
+    def test_help_is_shown_as_before(self) -> None:
+        out = io.StringIO()
+
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as raised:
+            pm_extract.main(["--help"])
+
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn(pm_extract.DESCRIPTION.split()[0], out.getvalue())
 
 
 class StoryTests(ExtractorTestCase):
