@@ -9,6 +9,8 @@ from pathlib import Path
 
 from pm_records import strict_json
 
+INVALID_JSON = "invalid_json"
+
 
 class InputError(Exception):
     """A problem that stops the run; its text holds only a place (file role, ordinals) and a category."""
@@ -30,12 +32,15 @@ def _mode(path: Path) -> int | None:
         return None
 
 
-def check_directory(path: Path, place: str) -> None:
+def require_directory(path: Path, place: str) -> None:
     mode = _mode(path)
 
     if mode is None or not stat.S_ISDIR(mode):
         raise InputError(place, "missing_or_not_a_directory")
 
+
+def check_directory(path: Path, place: str) -> None:
+    require_directory(path, place)
     check_outside_git(path, place)
 
 
@@ -73,29 +78,30 @@ def read_bytes(path: Path, place: str) -> bytes:
         return stream.read()
 
 
-def read_json(path: Path, place: str) -> object:
-    return _parse_all([_read_text(path, place)], place)[0]
-
-
-def read_json_lines(path: Path, place: str) -> list[object]:
-    """One JSON value per line; blank lines are ignored."""
-    return _parse_all([line for line in _read_text(path, place).split("\n") if line.strip()], place)
-
-
-def _read_text(path: Path, place: str) -> str:
+def read_text(path: Path, place: str, category: str) -> str:
+    """The UTF-8 text of a file outside every Git repository; <category> is the error of any other bytes."""
     check_outside_git(path, place)
 
     try:
         return read_bytes(path, place).decode("utf-8")
     except ValueError:
-        raise InputError(place, "invalid_json") from None
+        raise InputError(place, category) from None
+
+
+def read_json(path: Path, place: str) -> object:
+    return _parse_all([read_text(path, place, INVALID_JSON)], place)[0]
+
+
+def read_json_lines(path: Path, place: str) -> list[object]:
+    """One JSON value per line; blank lines are ignored."""
+    return _parse_all([line for line in read_text(path, place, INVALID_JSON).split("\n") if line.strip()], place)
 
 
 def _parse_all(texts: list[str], place: str) -> list[object]:
     try:
         return [strict_json(text) for text in texts]
     except ValueError:
-        raise InputError(place, "invalid_json") from None
+        raise InputError(place, INVALID_JSON) from None
 
 
 def list_directory(path: Path, place: str) -> list[os.DirEntry]:

@@ -10,6 +10,10 @@ line (`type`, `timestamp`, `permissionDecision.source`, `message.id`, `message.m
 token counts of `message.usage`); nothing else is kept, logged or copied, and from a subagent's
 meta file only `agentType` is read. Files are opened without following links, only when they are
 regular files inside the expected root, and read line by line.
+
+Opt-in, off in the benchmark: with a pattern for the line that opens an invocation, `isMeta`, `origin.kind`
+and the first line of a user message (the first two of a resume follow-up) are read too, and only the
+pattern's groups are kept.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ import os
 import re
 import stat
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import BinaryIO
 
@@ -29,8 +33,10 @@ from bench.taxonomy import role_of
 DEFAULT_IDLE_CAP_MS = 300_000
 # Problems recorded for a transcript or meta file; the file (or the bad line) is skipped.
 # `not_read` is set by a caller that chose not to read the transcripts (for example while their writer may still run).
-PROBLEMS = ("missing", "symlink", "not_regular", "outside_root", "not_read", "truncated", "malformed", "meta_missing")
-UNREADABLE = ("missing", "symlink", "not_regular", "outside_root", "not_read")
+# `too_large` needs a caller that gave a limit.
+PROBLEMS = ("missing", "symlink", "not_regular", "outside_root", "not_read", "too_large", "truncated", "malformed",
+            "meta_missing")
+UNREADABLE = ("missing", "symlink", "not_regular", "outside_root", "not_read", "too_large")
 MESSAGE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,127}$")
 SESSION_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -45,6 +51,10 @@ JSON_ERRORS = (ValueError, RecursionError)
 # Largest token count accepted for one message; a line with a count outside 0..MAX_TOKENS is malformed.
 MAX_TOKENS = 10**12
 TIMED_TYPES = ("assistant", "user")
+# The origin of the message that resumes a subagent. Its first line is the harness's own text, so the
+# opening line may come second.
+FOLLOW_UP_ORIGIN = "coordinator"
+FOLLOW_UP_LINES = 2
 
 
 class TokenCountError(ValueError):
@@ -69,9 +79,12 @@ class TokenCounts:
 
 @dataclass(frozen=True)
 class MessageUsage:
+    """<segment> is where the message first appeared (see Transcript.openings)."""
+
     message_id: str
     model: str | None
     tokens: TokenCounts
+    segment: int = 0
 
 
 @dataclass(frozen=True)
@@ -80,13 +93,29 @@ class Event:
 
     at_ms: int
     ends_human_wait: bool = False
+    segment: int = 0
+
+
+@dataclass(frozen=True)
+class TimeSplit:
+    """Where the intervals between consecutive events went, in milliseconds."""
+
+    active: int = 0
+    human_wait: int = 0
+    idle: int = 0
 
 
 @dataclass(frozen=True)
 class Transcript:
+    """<openings> holds the pattern's groups of each line that opened an invocation: segment 0 is what comes
+    before the first one, segment n what follows the nth. <gaps> counts the timed lines without a usable time
+    and the usage without a usable message id."""
+
     messages: tuple[MessageUsage, ...] = ()
     events: tuple[Event, ...] = ()
     problems: tuple[str, ...] = ()
+    openings: tuple[tuple[str, ...], ...] = ()
+    gaps: int = 0
 
     @property
     def readable(self) -> bool:
@@ -246,53 +275,131 @@ def _bounded_lines(stream: BinaryIO) -> Iterator[bytes | None]:
         yield None
 
 
-def read_transcript(path: Path, root: Path) -> Transcript:
+def _opening(event: dict, pattern: re.Pattern, is_first: bool) -> tuple[str, ...] | None:
+    """The groups of the line of a user message that opens an invocation: the first line of the transcript's
+    first user message, or one of the first two lines of a resume follow-up."""
+    origin, message = event.get("origin"), event.get("message")
+    is_follow_up = event.get("isMeta") is True and isinstance(origin, dict) and origin.get("kind") == FOLLOW_UP_ORIGIN
+    content = message.get("content") if isinstance(message, dict) else None
+
+    if not isinstance(content, str) or not (is_first or is_follow_up):
+        return None
+
+    limit = 1 if is_first else FOLLOW_UP_LINES
+    matches = (pattern.fullmatch(line) for line in content.split("\n", limit)[:limit])
+    match = next(filter(None, matches), None)
+
+    return match.groups() if match else None
+
+
+@dataclass
+class _Collector:
+    """What the lines of one transcript add up to; without <pattern> everything is in segment 0. A skipped line
+    may have been the first user message, so no later one takes its place."""
+
+    pattern: re.Pattern | None
+    messages: dict[str, MessageUsage] = field(default_factory=dict)
+    events: list[Event] = field(default_factory=list)
+    problems: set[str] = field(default_factory=set)
+    openings: list[tuple[str, ...]] = field(default_factory=list)
+    gaps: int = 0
+    first_user_passed: bool = False
+
+    def add_line(self, raw: bytes | None) -> None:
+        if raw is None:
+            self._skip("malformed")
+
+            return
+
+        if not raw.strip():
+            return
+
+        try:
+            event = json.loads(raw.decode("utf-8", errors="replace"))
+        except JSON_ERRORS:
+            self._skip("malformed" if raw.endswith(b"\n") else "truncated")
+
+            return
+
+        if not isinstance(event, dict):
+            self._skip("malformed")
+
+            return
+
+        self._add_event(event)
+
+    def _skip(self, problem: str) -> None:
+        self.problems.add(problem)
+        self.first_user_passed = True
+
+    def _add_event(self, event: dict) -> None:
+        try:
+            usage = _usage_of(event)
+        except TokenCountError:
+            self.problems.add("malformed")
+
+            return
+
+        self._add_opening(event)
+
+        if usage is not None:
+            first = self.messages.get(usage.message_id)
+            segment = first.segment if first else len(self.openings)
+            self.messages[usage.message_id] = replace(usage, segment=segment)
+
+        timed = _event_of(event)
+
+        if timed is not None:
+            self.events.append(replace(timed, segment=len(self.openings)))
+
+        self.gaps += _has_gap(event, usage, timed)
+
+    def _add_opening(self, event: dict) -> None:
+        if self.pattern is None or event.get("type") != "user":
+            return
+
+        groups = _opening(event, self.pattern, is_first=not self.first_user_passed)
+        self.first_user_passed = True
+
+        if groups is not None:
+            self.openings.append(groups)
+
+    def transcript(self) -> Transcript:
+        return Transcript(tuple(self.messages.values()), tuple(self.events), tuple(sorted(self.problems)),
+                          tuple(self.openings), self.gaps)
+
+
+def _has_gap(event: dict, usage: MessageUsage | None, timed: Event | None) -> bool:
+    if event.get("type") not in TIMED_TYPES:
+        return False
+
+    message = event.get("message")
+    has_usage = event.get("type") == "assistant" and isinstance(message, dict) and isinstance(message.get("usage"), dict)
+
+    return timed is None or (has_usage and usage is None)
+
+
+def read_transcript(path: Path, root: Path, opening: re.Pattern | None = None, max_bytes: int | None = None) -> Transcript:
     """Messages deduplicated by `message.id` (the last line of each id wins, since one response is
     split into one line per content block that repeats the usage) and timed events. <root> is the
-    resolved directory the file must be inside. Malformed lines are skipped and recorded."""
+    resolved directory the file must be inside. Malformed lines are skipped and recorded. With
+    <opening>, the lines that fully match it split the transcript into segments; a file larger than
+    <max_bytes> is not read."""
     stream, problem = _open_safely(path, root)
 
     if stream is None:
         return Transcript(problems=(problem,))
 
-    messages: dict[str, MessageUsage] = {}
-    events: list[Event] = []
-    problems: list[str] = []
+    collector = _Collector(opening)
 
     with stream:
+        if max_bytes is not None and os.fstat(stream.fileno()).st_size > max_bytes:
+            return Transcript(problems=("too_large",))
+
         for raw in _bounded_lines(stream):
-            if raw is None:
-                problems.append("malformed")
-                continue
+            collector.add_line(raw)
 
-            if not raw.strip():
-                continue
-
-            try:
-                event = json.loads(raw.decode("utf-8", errors="replace"))
-            except JSON_ERRORS:
-                problems.append("malformed" if raw.endswith(b"\n") else "truncated")
-                continue
-
-            if not isinstance(event, dict):
-                problems.append("malformed")
-                continue
-
-            try:
-                usage = _usage_of(event)
-            except TokenCountError:
-                problems.append("malformed")
-                continue
-
-            if usage is not None:
-                messages[usage.message_id] = usage
-
-            timed = _event_of(event)
-
-            if timed is not None:
-                events.append(timed)
-
-    return Transcript(tuple(messages.values()), tuple(events), tuple(sorted(set(problems))))
+    return collector.transcript()
 
 
 def read_subagent_role(meta_path: Path, root: Path) -> tuple[str, str | None]:
@@ -317,20 +424,31 @@ def read_subagent_role(meta_path: Path, root: Path) -> tuple[str, str | None]:
     return role_of(meta.get("agentType")), None
 
 
-def active_ms(events: Sequence[Event], idle_cap_ms: int = DEFAULT_IDLE_CAP_MS, honor_human_wait: bool = True) -> int:
-    """Sum of the intervals between consecutive events, leaving out the intervals longer than
-    <idle_cap_ms> and, with <honor_human_wait>, those that end in a tool result a person approved
-    (issue #76). The benchmark has no person in the loop and passes False."""
+def split_ms(events: Sequence[Event], idle_cap_ms: int = DEFAULT_IDLE_CAP_MS, honor_human_wait: bool = True) -> TimeSplit:
+    """The intervals between consecutive events as active time, human wait and idle time: with
+    <honor_human_wait>, a whole interval that ends in a tool result a person approved is human wait; any
+    other whole interval longer than <idle_cap_ms> is idle."""
     ordered = sorted(events, key=lambda event: event.at_ms)
-    total = 0
+    active = human_wait = idle = 0
 
     for previous, current in zip(ordered, ordered[1:]):
         interval = current.at_ms - previous.at_ms
 
-        if interval <= idle_cap_ms and not (honor_human_wait and current.ends_human_wait):
-            total += interval
+        if honor_human_wait and current.ends_human_wait:
+            human_wait += interval
+        elif interval > idle_cap_ms:
+            idle += interval
+        else:
+            active += interval
 
-    return total
+    return TimeSplit(active, human_wait, idle)
+
+
+def active_ms(events: Sequence[Event], idle_cap_ms: int = DEFAULT_IDLE_CAP_MS, honor_human_wait: bool = True) -> int:
+    """Sum of the intervals between consecutive events, leaving out the intervals longer than
+    <idle_cap_ms> and, with <honor_human_wait>, those that end in a tool result a person approved
+    (issue #76). The benchmark has no person in the loop and passes False."""
+    return split_ms(events, idle_cap_ms, honor_human_wait).active
 
 
 def _real_dir(directory: Path, root: Path) -> bool:

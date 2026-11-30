@@ -22,18 +22,22 @@ from process_metrics_support import (
     MARKER,
     REPO,
     REPO_ROOT,
+    SESSION,
     at,
     board,
     body,
     comment,
     header,
     issue,
+    issue_line,
     json_lines,
     page,
+    reply,
+    said,
 )
 
 MODULES = sorted(EXTRACTOR_DIR.glob("*.py"))
-SHARED = {"bench.csvio", "bench.taxonomy"}
+SHARED = {"bench.csvio", "bench.prices", "bench.taxonomy", "bench.transcripts"}
 FORBIDDEN_IMPORTS = {"socket", "ssl", "urllib", "http", "ftplib", "smtplib", "asyncio", "subprocess", "multiprocessing",
                      "ctypes", "webbrowser", "importlib", "time", "random", "locale"}
 FORBIDDEN_CALLS = {"system", "popen", "fork", "execv", "execve", "spawnv", "posix_spawn", "eval", "exec", "__import__",
@@ -88,7 +92,7 @@ class CodeBoundaryTests(unittest.TestCase):
         doc = read("docs/process-metrics.md")
 
         for text in ("gh api graphql --paginate", "read:project", "gh project list --owner", "PROJECT_V2_ITEM_STATUS_CHANGED_EVENT",
-                     "unconfigured_repository", "not meant for evaluating people", "pseudonymous, not anonymous"):
+                     "unconfigured_repository", "--previous", "--idle-cap-seconds", "API-equivalent USD", "not meant for evaluating people", "pseudonymous, not anonymous"):
             self.assertIn(text, doc)
 
         query = re.search(r"-f query='([^']*)'", doc).group(1)
@@ -115,21 +119,32 @@ class DocumentedCommandTests(unittest.TestCase):
         self.assertRegex(self.command, r"^\(\n  umask 077\n  work=\"\$\(mktemp -d\)\"")
         self.assertNotRegex(self.command, r"> *[^\" ]")
 
-        for option in ("--export", "--config", "--out", "--local-dir"):
-            self.assertRegex(self.command, rf'{option} "(\$HOME|\$work|\$PROCESS_METRICS_DIR|/)')
+        for option in ("--export", "--config", "--out", "--local-dir", "--transcripts", "--previous"):
+            self.assertRegex(self.command, rf'{option} "(\$HOME|\$work|\$config|\$out|\$PROCESS_METRICS_DIR|/)')
+
+        # One place each, so that another project cannot get this one's config or earlier rows.
+        for text in ('  config="$HOME/.config/process-metrics/config.json"\n', '  out="$HOME/process-metrics-csv"\n'):
+            self.assertEqual(self.command.count(text), 1)
+            self.assertEqual(self.command.count(text.split('"')[1]), 1)
+
+        self.assertIn('--previous "$out/invocations.csv"', self.command)
 
         self.assertNotIn("--slurp", self.command)
 
     def run_documented(
-        self, pages: dict[str, list[dict]], gh_end: str = "", shell: str = "bash"
+        self, pages: dict[str, list[dict]], gh_end: str = "", shell: str = "bash", files: dict[str, str] | None = None
     ) -> tuple[subprocess.CompletedProcess, Path]:
         """The documented block with a fake gh that ends with <gh_end>; returns the result and the temporary HOME.
-        <pages> is keyed by repository name."""
+        <pages> is keyed by repository name and <files> by path in that HOME."""
         home = Path(tempfile.mkdtemp(prefix="process-metrics-doc-"))
         self.addCleanup(shutil.rmtree, home)
 
-        for name in ("bin", "tmp", "local", ".config/process-metrics"):
+        for name in ("bin", "tmp", "local", ".config/process-metrics", ".claude/projects/-a", ".claude/projects/-b"):
             (home / name).mkdir(parents=True)
+
+        for path, content in (files or {}).items():
+            (home / path).parent.mkdir(parents=True, exist_ok=True)
+            (home / path).write_text(content)
 
         config = copy.deepcopy(CONFIG)
         config["repos"]["example-owner/other-repo"] = {"alias": "p2", "kind": "own"}
@@ -148,6 +163,7 @@ class DocumentedCommandTests(unittest.TestCase):
         gh.chmod(0o755)
         command = self.command.replace("/path/to/ifdev-agent-team", str(REPO_ROOT))
         command = command.replace("OWNER/REPO", REPO).replace("OWNER/OTHER-REPO", "example-owner/other-repo")
+        command = command.replace("PROJECT-SLUG", "-a").replace("WORKTREE-SLUG", "-b")
         env = {**os.environ, "HOME": str(home), "TMPDIR": str(home / "tmp"), "PROCESS_METRICS_DIR": str(home / "local"),
                "PATH": f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}"}
         result = subprocess.run([shell, "-c", command], cwd=REPO_ROOT, env=env, capture_output=True, text=True,
@@ -167,10 +183,26 @@ class DocumentedCommandTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 out = home / "process-metrics-csv"
-                self.assertEqual(len(list(out.iterdir())), 3)
+                self.assertEqual(len(list(out.iterdir())), 4)
                 self.assertEqual(out.stat().st_mode & 0o777, 0o700)
                 rows = (out / "issues.csv").read_text().splitlines()[1:]
                 self.assertEqual([row.split(",")[:2] for row in rows], [["p1", "1"], ["p2", "2"]])
+
+    def test_the_first_run_has_no_previous_file_and_the_next_one_keeps_its_rows(self) -> None:
+        pages = {"example-repo": [page([issue(1)])], "other-repo": [page([], repo="example-owner/other-repo")]}
+        events = (said(at("10:00"), issue_line()), reply("m1", at("10:01")))
+        transcript = {f".claude/projects/-b/{SESSION}/subagents/agent-a1.jsonl": "".join(f"{json.dumps(e)}\n" for e in events)}
+
+        for shell in filter(shutil.which, ("bash", "zsh")):
+            with self.subTest(shell=shell):
+                result, home = self.run_documented(pages, shell=shell, files=transcript)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                first = (home / "process-metrics-csv/invocations.csv").read_text()
+                self.assertIn(",linked,", first)
+                result, home = self.run_documented(pages, shell=shell, files={"process-metrics-csv/invocations.csv": first})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("previous_rows_kept: 1\n", result.stdout)
+                self.assertEqual((home / "process-metrics-csv/invocations.csv").read_text(), first)
 
     def test_a_failure_or_a_signal_also_removes_the_exports_and_writes_nothing(self) -> None:
         complete = [page([issue(1)])]
@@ -293,6 +325,8 @@ class WiringTests(unittest.TestCase):
         self.assertIn("## Extracting records", read("docs/process-metrics.md"))
         self.assertIn("process-metrics/pm_extract.py", read("CHANGELOG.md").split("## 0.2.0", 1)[0])
         self.assertIn("## Amendment: Doing time from the board (#82)", read("docs/decisions/0006-process-metrics-instrument.md"))
+        self.assertIn("## Amendment: telemetry of real sessions (#83)",
+                      read("docs/decisions/0007-shared-measurement-code.md"))
         self.assertIn("**Location of the extractor (#82, confirmed 2026-11-30):**",
                       read("docs/decisions/0007-shared-measurement-code.md"))
 

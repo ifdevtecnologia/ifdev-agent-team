@@ -83,7 +83,7 @@ The main agent never copies role output into a comment: it parses each line, rej
 
 ## Extracting records
 
-`process-metrics/pm_extract.py` turns the records into three CSV files. It runs from a checkout of this repository with Python 3.9+ and no other dependency, is never installed, uses no network and reads only the files you pass. Keep the export, the config and the output outside every Git repository; the extractor refuses paths inside one, and an input or output that is a link.
+`process-metrics/pm_extract.py` turns the records, and optionally your local Claude Code transcripts, into four CSV files. It runs from a checkout of this repository with Python 3.9+ and no other dependency, is never installed, uses no network and reads only the files you pass. Keep the export, the config and the output outside every Git repository; the extractor refuses paths inside one, and an input or output that is a link.
 
 You need the GitHub CLI (`gh`), authenticated with access to the repository's issues and the `read:project` scope (`gh auth refresh -s read:project`). Without access to a board its events come without a project and never count; the summary shows how many (`board_events_unknown_project`). `gh`'s built-in `--jq` needs no `jq` installation.
 
@@ -94,14 +94,16 @@ You need the GitHub CLI (`gh`), authenticated with access to the repository's is
 ```
 
 - `trusted_logins`: the accounts that post your records. Only their comments and labels count, and an empty list is an error.
-- `alias`: stands for the repository in the output (`^[a-z0-9][a-z0-9-]{0,31}$`, unique). Pick a meaningless one, such as `p1`; one equal to the sanitized name of a configured repository or owner, or to a trusted login, is refused.
+- `alias`: stands for the repository in the output (`^[a-z0-9][a-z0-9-]{0,31}$`, unique). Make it unique across all your configs and never reuse it for another repository, not even after removing the first: `--previous` knows a repository only by its alias, and a reused one would mix two projects without an error. Pick a meaningless one, such as `p1`; one equal to the sanitized name of a configured repository or owner, or to a trusted login, is refused.
 - `kind`: `own` or `client`.
 - `project` (optional): the node id of the board whose events count, from `gh project list --owner OWNER --format json` (the `id` field, `PVT_...`). Project numbers are not used: two owners can have the same one. Without it, an issue's board events count only when all of them come from one project.
 - `skip_issues` (optional): numbers of issues that are not read and get no row, also when they have a local file. The summary counts them (`issues_skipped`).
 
 The config is the key that links the aliases back to repositories and accounts: keep it private and never next to the CSV files.
 
-**2. Export and extract** every repository of the config in one run. Replace the repositories in the `for` list and the checkout path (bash or zsh); the output goes to a directory of its own, and the exports are removed whether or not the extraction works:
+A subagent prompt names a repository without its owner, so two configured repositories whose sanitized names are equal (two owners' `api`, or `my.app` and `my-app`) leave the transcripts of both unlinked (`ambiguous_repository`): put them in separate runs, each with its own config.
+
+**2. Export and extract** every repository of the config in one run. Replace the repositories in the first `for` list, the project directories in the second one (see [Local telemetry](#local-telemetry); remove that loop if you do not want it) and the checkout path (bash or zsh). For another config, such as a client's, change `config` and `out` together, with its repositories, project directories and `PROCESS_METRICS_DIR`: the earlier `invocations.csv` is taken from `out`. The output goes to a directory of its own, and the exports are removed whether or not the extraction works:
 
 ```bash
 (
@@ -109,6 +111,8 @@ The config is the key that links the aliases back to repositories and accounts: 
   work="$(mktemp -d)" || exit 1
   trap 'find "$work" -type f -name "export-*.jsonl" -delete; rmdir "$work"' EXIT
   trap 'exit 1' HUP INT TERM
+  config="$HOME/.config/process-metrics/config.json"
+  out="$HOME/process-metrics-csv"
   set --
   n=0
   for repository in "OWNER/REPO" "OWNER/OTHER-REPO"; do
@@ -116,11 +120,17 @@ The config is the key that links the aliases back to repositories and accounts: 
     set -- "$@" --export "$work/export-$n.jsonl"
     gh api graphql --paginate -f o="${repository%/*}" -f r="${repository#*/}" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){nameWithOwner issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number closedAt stateReason comments(first:100){pageInfo{hasNextPage} nodes{databaseId createdAt lastEditedAt author{__typename login} body}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage} nodes{__typename ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}} ... on LabeledEvent{createdAt label{name} actor{__typename login}} ... on UnlabeledEvent{createdAt label{name} actor{__typename login}}}}}}}}' --jq '(.data.repository.issues.nodes[]?.comments.nodes[]? | select((.body | type) == "string" and (.body | startswith("<!-- process-metrics v1 -->") | not)) | .body) |= ""' > "$work/export-$n.jsonl" || exit 1
   done
-  python3 "/path/to/ifdev-agent-team/process-metrics/pm_extract.py" "$@" --config "$HOME/.config/process-metrics/config.json" --out "$HOME/process-metrics-csv" --local-dir "$PROCESS_METRICS_DIR"
+  for slug in "PROJECT-SLUG" "WORKTREE-SLUG"; do
+    set -- "$@" --transcripts "$HOME/.claude/projects/$slug"
+  done
+  if [ -f "$out/invocations.csv" ]; then
+    set -- "$@" --previous "$out/invocations.csv"
+  fi
+  python3 "/path/to/ifdev-agent-team/process-metrics/pm_extract.py" "$@" --config "$config" --out "$out" --local-dir "$PROCESS_METRICS_DIR"
 )
 ```
 
-Each run replaces the three CSV files in `--out`, so a run with one repository drops the rows of the others: pass one `--export` per repository in the same run, or use another `--out`.
+Each run replaces the four CSV files in `--out`, so a run with one repository drops the rows of the others: pass one `--export` per repository in the same run, or use another `--out`. That includes the measured rows whose transcripts are gone: a run on the same `--out` without `--previous` loses them, and one without `--transcripts` and `--previous` leaves `invocations.csv` with its header only. Keep a private copy of `invocations.csv` if you cannot afford to lose it, and remember it when you delete data (see [Deleting records](#deleting-records)).
 
 The export is one JSON page per line. It asks for no title and no issue body, and the `--jq` filter blanks the body of every comment that does not start with the records' marker, so ordinary comments do not reach the disk. It still holds the logins of commenters, label names and the bodies of marker comments by anyone. When GitHub answers with GraphQL errors, `gh` may print that page unfiltered; the command then fails and the file is removed. Treat the export as confidential and do not keep copies. Set `TMPDIR` if your temporary directory is inside a repository or synced.
 
@@ -151,6 +161,7 @@ gh api graphql --paginate -f o="OWNER" -f r="REPO" -f query='query($o:String!,$r
 | `issues.csv` | exported issue, or issue that has only a local file |
 | `role_effort.csv` | `repo_alias`, `issue_number`, `role`, `cycle` and `phase` (this is its key) |
 | `findings.csv` | valid finding |
+| `invocations.csv` | invocation found in the local transcripts (header only without `--transcripts` and `--previous`) |
 
 How to read them:
 
@@ -161,28 +172,78 @@ How to read them:
 - `cycles` is the highest cycle header, not the number of blocks. `records_rejected` also counts repeated findings, orphan resolutions and every line of a block without a valid header; duplicate blocks are counted only in `blocks_duplicate`.
 - `coverage` is valid lines ÷ (valid + rejected lines) of the kept blocks, headers excluded; a block without a valid header is not kept, so it lowers no coverage. Invocations that published no block are not visible here.
 - `comments_edited` counts the trusted marker comments that were edited, the malformed ones included.
-- In `role_effort.csv`, `estimate_*` and `eff_*` are on one row per estimated role: its first cycle or, for an estimated role without a run of its own, one row with an empty `cycle`. That row is the role's estimate row: telemetry (#83) updates it, `planned` included, and never adds a second one. When a `dev` estimate is matched by a `devops` run (or the reverse), its `planned` is `planned`; otherwise it is `planned_not_run`.
-- Actual cost, tokens and active time come later, from local telemetry: those columns are empty, except `active_min` with `source` `declared` when the main agent did all the Dev work of the row, and the resulting `eff_time`.
+- In `role_effort.csv`, `estimate_*` and `eff_*` are on one `execution` row per estimated role, its estimate row: the role's first cycle known from the records or the transcripts or, when no cycle is known, its row with an empty `cycle`. So a transcript can move the estimate to an earlier cycle and turn `planned_not_run` into `planned`, and an estimator that ran only in a transcript is `unplanned`, but a role never has two estimate rows. When a `dev` estimate is matched by a `devops` run (or the reverse), its `planned` is `planned`.
+- A row with an empty `cycle` holds executions whose cycle cannot be told, an estimated role without a run, or, with `phase` `estimation`, the actuals of the estimation step. There is one `estimation` row per role, without estimates, and no efficiency counts it.
+- `source` says where a row's actuals come from: `transcript`; `declared`, only `active_min`, when the main agent did all the Dev work of the row; or `none`. A row with both kinds is `transcript`, sums only the subagents and has `invocations_by_main` above 0. Without `--transcripts` and `--previous`, only the declared values exist and `invocations_transcript` is empty.
+- `invocations` counts the records and `invocations_transcript` the measured invocations; partial sums are shown as they are, so compare the two.
+- `eff_time`, `eff_cost` and `eff_tokens` are all the execution actuals of the role (of `dev` and `devops` together, when they are one unit) in every cycle ÷ its estimate, of eligible issues only. They are empty when there are fewer transcripts than records of subagents, when a transcript is `incomplete` or when a value is unknown. With Dev work by the main agent, `eff_time` adds its declared time, and `eff_cost` and `eff_tokens` are empty.
+- `eff_tokens` uses input, cache creation and output tokens, as the estimates do; `tokens_total` also has the cache reads, so never divide it by `estimate_tokens`. `eff_time` × `estimate_min` is the total of the measured and the declared minutes: when the main agent did part of the work, it is more than the sum of the `active_min` of the role's rows, which leave the declared part out of `transcript` rows. `eff_cost` may be biased upward: the actual cost includes cache reads, and the estimates do not say whether theirs does.
+- `invocations_missing` in the summary is the shortfall of transcripts per issue and role, while the efficiencies compare `dev` and `devops` together when they are one unit: a `dev` record whose only transcript is of a `devops` counts as missing and still has its efficiencies.
 
-The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps are enough to find the repository, and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; a public report (#84) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
+### Local telemetry
+
+With `--transcripts`, the extractor measures the subagents of Claude Code from the transcripts that it keeps on your machine: active time, tokens and **API-equivalent USD** (the tokens at the prices of `benchmark/prices.csv`, not what a subscription charges). Nothing is discovered and nothing leaves the machine: only the directories you name are read.
+
+- **Finding the directory.** Claude Code has one directory per project in `$HOME/.claude/projects` (or in `$CLAUDE_CONFIG_DIR/projects`), named after the absolute path with every character other than letters and digits replaced by `-`: `/work/my.app` is `-work-my-app`. Each worktree and each subdirectory where you started a session has its own: list the names there and pass `--transcripts` once for each one of the repositories of the config. A client's directories go in that client's own run. A directory that is missing, a link or repeated stops the run.
+- **When.** Run while no session of these projects is active: a transcript that is still being written cannot be told from a finished one.
+- **What is read.** Every `<session>/subagents/agent-*.jsonl` and its `.meta.json`; never the main agent's transcript or other files. Each line is parsed whole in memory, and only these fields of it are used: `type`, `timestamp`, `permissionDecision.source`, `message.id`, `message.model`, the token counts of `message.usage` and, for user messages, `isMeta`, `origin.kind` and the first line of the first prompt (the first two of a resume), of which only `issue <repo>#<n> phase=...` is kept. From the meta file only `agentType` is used. A skipped line may have been the first prompt, so after one only a resume links the transcript. Links, special files, files over 1 GiB and unreadable files are skipped and counted.
+- **First run and `--previous`.** Claude Code deletes old transcripts (after about 30 days by default; its `cleanupPeriodDays` setting). `--previous FILE` names the `invocations.csv` of your last extraction and keeps its linked rows whose transcript is gone, with their stored numbers; a transcript that still exists replaces its row, or removes it when it is now a copy (see the limitations). On the first run there is no file yet, so there is no `--previous`: the command above adds it from the second run on, taking the file of the same `--out` before it is replaced. Run at least once a month. It belongs to the same config: never pass the file of another one. It must be a regular file outside every Git repository, as the extractor wrote it; a missing or changed file is an error, so nothing is lost silently. Unlinked rows are not kept, and rows of an issue now in `skip_issues` are dropped and counted.
+- **`--idle-cap-seconds`** (300 by default): a longer interval between two lines is idle time as a whole. An interval of any length that ends in a tool use you approved by hand is human wait. Both are left out of `active_min` and shown in `idle_min` and `human_wait_min`.
+- **`--price-table-version`**: a version of the price table (default: the latest).
+
+`process-metrics: off`, or a session where you asked for no metrics, does **not** exclude a transcript: a directory you name is read whole. A prompt sent without the line adds only unlinked rows (`no_line`), as do your own experiments and other work in the same directory. Prompts sent before you turned the mode off or asked for no metrics, or while no mode was chosen, carry it and are linked. To leave work out, add its issue to `skip_issues` or do not pass its directory. Unlinked rows must never feed a public number.
+
+Each transcript gives one invocation, plus one per resume whose message carries the line again. Columns of `invocations.csv`:
+
+| Column | Meaning |
+| --- | --- |
+| `link` | `linked`; `issue_not_loaded` (an issue in no export or local file); or, without an issue, `no_line`, `unconfigured_repository` or `ambiguous_repository` |
+| `role`, `phase` | the subagent type (`other` outside the team's roles); `estimation` or `execution`, empty without an issue |
+| `cycle` | of an execution: the first cycle whose last recorded board move is after the start; empty when the blocks do not tell |
+| `started_at`, `ended_at` | UTC, empty without an issue; the start has milliseconds, since it tells the rows of `--previous` apart, and the end is cut to the second |
+| `active_min`, `human_wait_min`, `idle_min`, `idle_cap_s` | the time and the cap used |
+| `tokens_*`, `cost_usd_eq`, `price_table_version` | tokens by type and API-equivalent USD; the cost is empty when a model has no price |
+| `model_id`, `models` | the only model when the price table has it, otherwise `other`, and empty with several; how many models used tokens |
+| `tool`, `toolkit_sha` | `claude-code`; empty for now |
+| `incomplete` | the transcript has malformed or truncated lines, or lines that lost their time or message id, or some of its messages are counted in another transcript |
+
+Using `invocations.csv` with the other files:
+
+- Join only `linked` rows: to `role_effort.csv` on `repo_alias`, `issue_number`, `role`, `cycle` and `phase` (an empty cycle equals an empty cycle), many to one, and to `issues.csv` on `repo_alias` and `issue_number`. An `issue_not_loaded` row has no match. Do not add up the two files: `role_effort.csv` already sums these rows.
+- With `--previous`, a file can mix `price_table_version` and `idle_cap_s` values: kept rows have the ones of their own run, and `role_effort.csv` sums them without showing it. Before comparing costs or times, check that each column has one value, or group by it. To measure again with one version and cap, the transcripts must still exist.
+
+The summary counts what was read, skipped, unlinked, unpriced, incomplete and missing. Many `invocations_no_line` after an update of Claude Code usually mean that its undocumented format changed, the wrapper line of resumed subagents included.
+
+Limitations:
+
+- The main agent is not measured, so totals leave out the orchestration and the Dev work it did itself. Codex transcripts are not read: those roles stay `none` and count in `invocations_missing`.
+- A role that waits for a nested subagent overlaps it: active minutes are effort, not wall clock. A nested subagent belongs to an issue only through its own line.
+- A forked subagent has no line of its own and stays unlinked until a resume carries one. A message copied to several transcripts counts once: first in the invocations with a line, in path order, and only then in those without one, so a fork never takes a message of a linked invocation that still exists. An invocation whose messages are all copies has no row and is counted (`invocations_repeated_across_transcripts`). One with some copies is `incomplete` and keeps its whole time, so its `active_min` may overlap another row's; it counts in `invocations_transcript`, so `invocations_missing` may be understated, but the efficiencies of its role stay empty. Between two copies that both carry the line, the first by path counts, whichever is the original. When the transcript that counts a message is deleted, a surviving copy may count it again next to the kept row, since no message id is stored. An invocation without any message cannot be told from a copy and counts.
+- Roles that run before the first cycle (`analyst`, `architect`) count in cycle 1. A cycle without a board move in its block leaves later starts without a cycle. A wrong issue number in a prompt attributes the work to the wrong issue and cannot be detected.
+- Deleting a subagent's `.meta.json` turns its role into `other`, so with `--previous` both rows stay.
+- One cache-write price (5 minutes) and no tiered prices, as in the benchmark.
+- Renaming an alias in the config makes `--previous` fail until you rename it in that file too.
+
+The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps (the starts in `invocations.csv` to the millisecond) are enough to find the repository, and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; a public report (#84) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
 
 ## Deleting records
 
 There is no automatic retention; you decide. In normal operation the agent never edits or deletes earlier comments, but you can ask it to, or do it yourself:
 
 - **Comments:** delete the comments that start with `<!-- process-metrics v1 -->` on the issue (GitHub web interface, or the GitHub API for issue comments).
-- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. Delete the CSV files when you no longer need them, and the config with them.
+- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. The extractor never copies or deletes a transcript. Delete the CSV files when you no longer need them, and the config with them.
+- **Measured rows:** `--previous` keeps them without a time limit, and deleting a transcript, a comment or an issue does not remove them. Add the issue to `skip_issues` and extract again: that is the durable way, since it also drops rows that come back from a transcript or a private copy. Lines deleted from `invocations.csv` by hand (in a text editor; a spreadsheet rewrites the cells, and the file is then refused) come back from both. Delete or clean every private copy too. `issue_not_loaded` rows are kept as well, so an issue removed from the export still has its rows. After removing a repository from the config, the extraction stops with `unconfigured_alias` until you delete its lines from the file.
 - **Local file:** delete `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`, or the whole directory.
 
 Deleting a comment does not recall what already left GitHub: notification e-mails sent to the issue's subscribers, webhook deliveries and, on public repositories, public event archives and mirrors.
 
 ## Subagent prompts
 
-With the mode `on` or `local`, or not chosen yet, every subagent prompt tied to the issue starts with exactly `issue <repo>#<n> phase=execute`, for example `issue example-repo#12 phase=execute`, or with `issue <repo>#<n> phase=estimate` in the estimation step. The line stays in the local prompt and transcript and never enters a record. Roles that receive it end their report with their own `process-metrics v1` block, with a `finding` line for each listed finding; a role without it, including a Dev working for a supervisor, emits none and its report is unchanged.
+With the mode `on` or `local`, or not chosen yet, every subagent prompt tied to the issue starts with exactly `issue <repo>#<n> phase=execute`, for example `issue example-repo#12 phase=execute`, or with `issue <repo>#<n> phase=estimate` in the estimation step. The line stays in the local prompt and transcript and never enters a record; the extractor reads it there, only when you pass the directory with `--transcripts`, and writes the alias instead of the repository. Roles that receive it end their report with their own `process-metrics v1` block, with a `finding` line for each listed finding; a role without it, including a Dev working for a supervisor, emits none and its report is unchanged.
 
 ## Aggregates
 
-Public aggregates (posts, reports, talks) use data only from your own projects. Client projects stay out of any public number, even when their issues hold records.
+Public aggregates (posts, reports, talks) use data only from your own projects. Client projects stay out of any public number, even when their issues hold records, and so do the unlinked rows of `invocations.csv`, whose project is unknown.
 
 ## Benchmark
 

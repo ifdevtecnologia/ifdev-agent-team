@@ -113,6 +113,39 @@ def json_lines(content: object) -> str:
     return content if isinstance(content, str) else "".join(f"{json.dumps(item)}\n" for item in content)
 
 
+# Local transcripts
+
+
+SESSION = "11111111-2222-3333-4444-555555555555"
+MODEL = "claude-opus-5-5"
+WRAPPER = "SYNTHETIC wrapper line of the harness:"
+
+
+def issue_line(number: int = 1, phase: str = "execute", repo: str = "example-repo") -> str:
+    return f"issue {repo}#{number} phase={phase}"
+
+
+def said(moment: str | None, content: object, **fields: object) -> dict:
+    """A user line of a transcript; a tool result has a list as its content."""
+    timed = {} if moment is None else {"timestamp": moment}
+
+    return {"type": "user", **timed, "message": {"role": "user", "content": content}, **fields}
+
+
+def follow_up(moment: str | None, content: object, **fields: object) -> dict:
+    """The message that resumes a subagent."""
+    return said(moment, content, **{"isMeta": True, "origin": {"kind": "coordinator"}, **fields})
+
+
+def reply(message_id: str, moment: str | None, tokens: tuple = (10, 20, 30, 40), model: object = MODEL) -> dict:
+    """An assistant line; <tokens> are input, output, cache creation and cache read."""
+    names = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    timed = {} if moment is None else {"timestamp": moment}
+
+    return {"type": "assistant", **timed, "message": {"id": message_id, "model": model, "role": "assistant",
+                                                      "content": [], "usage": dict(zip(names, tokens))}}
+
+
 class ExtractorTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="process-metrics-test-"))
@@ -153,6 +186,37 @@ class ExtractorTestCase(unittest.TestCase):
 
     def extract(self, *issues: dict, config: object = CONFIG, local_dir: Path | None = None) -> None:
         self.assertEqual(self.run_pages([page(list(issues))], config=config, local_dir=local_dir), 0, self.stderr)
+
+    def transcript(self, name: str, *events: object, role: object = "dev", session: str = SESSION,
+                   project: str = "-work") -> Path:
+        """Writes a transcript and its meta file (none when <role> is None); returns the transcript's path."""
+        directory = f"projects/{project}/{session}/subagents"
+
+        if role is not None:
+            self.write(f"{directory}/agent-{name}.meta.json", {"agentType": role})
+
+        lines = (event if isinstance(event, str) else json.dumps(event) for event in events)
+
+        return self.write(f"{directory}/agent-{name}.jsonl", "".join(f"{text}\n" for text in lines))
+
+    def telemetry_argv(self, *issues: dict, projects: tuple = ("-work",), config: object = CONFIG,
+                       previous: Path | None = None, repo: str = REPO) -> list[object]:
+        argv: list[object] = ["--config", self.write("config.json", config), "--out", self.out,
+                              "--export", self.write("export-1.jsonl", json_lines([page(list(issues), repo=repo)]))]
+
+        for project in projects:
+            argv += ["--transcripts", self.tmp / "projects" / project]
+
+        return argv + (["--previous", previous] if previous else [])
+
+    def measure(self, *issues: dict, extra: tuple = (), **kwargs: object) -> None:
+        self.assertEqual(self.run_main(*self.telemetry_argv(*issues, **kwargs), *extra), 0, self.stderr)
+
+    def counted(self, name: str) -> int:
+        """The value of one line of the summary."""
+        (value,) = [text.split(": ")[1] for text in self.stdout.splitlines() if text.startswith(f"{name}: ")]
+
+        return int(value)
 
     def rows(self, name: str) -> list[dict[str, str]]:
         with (self.out / f"{name}.csv").open(encoding="utf-8", newline="") as stream:

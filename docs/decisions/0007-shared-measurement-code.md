@@ -31,6 +31,18 @@ The harness is generic Python 3.9+ code that uses only the standard library and 
 
 5. **Location of the extractor (#82, confirmed 2026-11-30):** the top-level `process-metrics/` directory of option A, never a managed item and left out of the benchmark's toolkit export. It is flat (the name is not a valid package name), its modules are named `pm_*` so that they never collide with `bench` or the standard library, and only `pm_shared.py` adds `benchmark/` to `sys.path`. It reuses `taxonomy` and `csvio`; a test limits its imports to the standard library, its own modules and the shared modules.
 
+## Amendment: telemetry of real sessions (#83)
+
+Confirmed 2026-11-30.
+
+1. **Same run.** Telemetry is an option of the extractor (`--transcripts`, repeatable), not a second command: the extractor already has the issues, cycles and estimates, so `role_effort.csv` is computed once. It adds one file, `invocations.csv`, with one row per measured invocation.
+2. **Reuse.** `pm_shared.py` also imports `transcripts` and `prices`. `transcripts.read_transcript` gains two opt-in parameters, off in the benchmark, whose outputs stay identical: a pattern for the line that opens an invocation, which splits a transcript into segments, and a file size limit. Reading content is limited to the first line of the first user message and the first two lines of a resume follow-up (`isMeta` true and `origin.kind` `coordinator`); only the pattern's groups are kept, and after a skipped line, which may have been the first message, only a follow-up opens an invocation. `split_ms` gives the active, human-wait and idle time, and `active_ms` is its active part. `csvio.parse_rows` reads CSV text that the caller opened.
+3. **Directories.** The owner names each project directory and nothing is discovered. Transcript directories are exempt from the outside-Git check, since the owner cannot move them and nothing is written there.
+4. **Format evidence.** A count-only check of 250 real transcripts (#83) [V]: the first user message is a string in all but the forked subagents, and a resume follow-up has one constant line of the harness before the prompt. Both are undocumented and may change; the summary's `invocations_no_line` shows it.
+5. **Retention.** `--previous` carries the rows whose transcripts are gone, as numbers, since Claude Code deletes old transcripts.
+6. **Copies.** A message counts once: in the invocations with a line, in path order, and then in those without one, so an unlinked fork never takes the place of the linked measurement. An invocation whose messages were all counted is a copy without a row, counted in the summary; one that lost some is incomplete. The efficiencies therefore never use a message twice within a run. Partial rows may still overlap in `active_min` and `invocations_transcript`, and `invocations_missing` may be understated.
+7. **Evolution.** `invocations.csv` is also an input (`--previous`), so a change of its columns must keep reading the headers of every earlier version, with the new cells empty or derived and a test per header, never by guessing. Rows of `benchmark/prices.csv` are append-only: a version or model that an earlier file may name is never edited or removed.
+
 ## Consequences
 
 - **Gains.** One implementation of the taxonomy, prices, transcript reading, active time and CSV rules for the benchmark and the instrument; the import test keeps the shared modules free of harness dependencies.
