@@ -38,9 +38,11 @@ from process_metrics_support import (
     transition,
 )
 
-import pm_extract
-import pm_tables
-from pm_shared import CsvValueError, render_csv
+sys.path.insert(0, str(EXTRACTOR_DIR))
+
+import pm_extract  # noqa: E402
+import pm_tables  # noqa: E402
+from pm_shared import CsvValueError, render_csv  # noqa: E402
 
 PLAN = comment(planning("dev", "reviewer"), at("09:00"), 1)
 DOING = board("Doing", at("10:00"))

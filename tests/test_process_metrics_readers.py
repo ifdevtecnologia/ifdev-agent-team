@@ -6,14 +6,17 @@ the content tests state them) and the extractor (the first real reader) cannot d
 from __future__ import annotations
 
 import re
+import sys
 import unittest
 from unittest import mock
 
 import test_process_metrics as helpers
-from process_metrics_support import MARKER, REPO_ROOT, at, header, planning
+from process_metrics_support import EXTRACTOR_DIR, MARKER, REPO_ROOT, at, header, planning
 
-import pm_reader
-import pm_records
+sys.path.insert(0, str(EXTRACTOR_DIR))
+
+import pm_reader  # noqa: E402
+import pm_records  # noqa: E402
 
 REFERENCE = (REPO_ROOT / "core/skills/process-metrics/references/records-v1.md").read_text(encoding="utf-8")
 
