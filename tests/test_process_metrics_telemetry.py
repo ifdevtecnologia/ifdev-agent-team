@@ -97,7 +97,8 @@ class InputTests(TelemetryTestCase):
         with mock.patch("os.open", spy):
             self.assertEqual(len(self.measured(projects=("-work", "-work-tree"))), 3)
 
-        transcripts = [path for path in opened if "/projects/" in path]
+        root = f"{(self.tmp / 'projects').resolve()}/"
+        transcripts = [path for path in opened if path.startswith(root)]
         self.assertEqual(len(transcripts), 6)
         self.assertTrue(all("/subagents/agent-a1." in path for path in transcripts))
         self.assertEqual(self.counted("transcripts_read"), 3)
