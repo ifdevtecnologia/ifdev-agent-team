@@ -41,6 +41,7 @@ from process_metrics_support import (
 sys.path.insert(0, str(EXTRACTOR_DIR))
 
 import pm_extract  # noqa: E402
+import pm_runs  # noqa: E402
 import pm_tables  # noqa: E402
 from pm_shared import CsvValueError, render_csv  # noqa: E402
 
@@ -53,14 +54,17 @@ HEADERS = {
               "last_to_homologation_source,closed_at,closed_reason,cycles,findings,defects,"
               "improvements,test_bugs,recurrences,unresolved_findings,invocations,records_valid,records_rejected,"
               "blocks_duplicate,blocks_conflict,comments_malformed,comments_edited,coverage",
-    "role_effort": "repo_alias,issue_number,role,cycle,phase,planned,invocations,invocations_by_main,estimate_min,"
-                   "estimate_usd_eq,estimate_tokens,active_min,cost_usd_eq,tokens_input,tokens_output,"
+    "role_effort": "repo_alias,issue_number,role,cycle,phase,planned,invocations,invocations_by_main,"
+                   "invocations_transcript,estimate_min,estimate_usd_eq,estimate_tokens,active_min,cost_usd_eq,tokens_input,tokens_output,"
                    "tokens_cache_creation,tokens_cache_read,tokens_total,eff_time,eff_cost,eff_tokens,source",
     "findings": "repo_alias,issue_number,cycle,finding_id,role,kind,severity,test_bug,criterion,criterion_type,class,"
                 "evidence,root_cause_key,classified_by,recurrence,resolution,reason",
+    "invocations": "repo_alias,issue_number,role,phase,cycle,link,started_at,ended_at,active_min,human_wait_min,"
+                   "idle_min,idle_cap_s,tokens_input,tokens_output,tokens_cache_creation,tokens_cache_read,"
+                   "tokens_total,cost_usd_eq,price_table_version,model_id,models,tool,toolkit_sha,incomplete",
 }
 PENDING_COLUMNS = ("cost_usd_eq", "tokens_input", "tokens_output", "tokens_cache_creation", "tokens_cache_read",
-                   "tokens_total", "eff_cost", "eff_tokens")
+                   "tokens_total", "eff_cost", "eff_tokens", "invocations_transcript")
 
 
 def cycle(number: int, *lines: str) -> list[str]:
@@ -184,9 +188,10 @@ class LocalTests(ExtractorTestCase):
         self.local(1, planning("dev"))
         self.write("local/.DS_Store", "ignored")
         self.assertEqual(self.run_pages([page([])], local_dir=self.tmp / "local"), 0, self.stderr)
-        self.out.joinpath("issues.csv").unlink()
-        self.out.joinpath("role_effort.csv").unlink()
-        self.out.joinpath("findings.csv").unlink()
+
+        for path in self.out.iterdir():
+            path.unlink()
+
         path = self.local(1, planning("dev"), repo="example-owner/other")
         self.assert_refused(self.run_pages([page([])], local_dir=path), "unconfigured_repository")
         (self.tmp / "local/example-owner/other/1.jsonl").unlink()
@@ -562,7 +567,7 @@ class PrivacyTests(ExtractorTestCase):
                 self.assert_refused(self.run_pages([page([])], config=config), "alias_reveals_a_name")
 
     def test_ac24_every_text_column_is_closed_and_never_starts_a_formula(self) -> None:
-        for columns in (pm_tables.ISSUE_COLUMNS, pm_tables.ROLE_COLUMNS, pm_tables.FINDING_COLUMNS):
+        for columns in (pm_tables.ISSUE_COLUMNS, pm_tables.ROLE_COLUMNS, pm_tables.FINDING_COLUMNS, pm_runs.COLUMNS):
             for column in columns:
                 for first in "=+-@\t\r":
                     self.assertFalse(any(value.startswith(first) for value in column.vocab), column.name)
@@ -706,7 +711,7 @@ class RefusalTests(ExtractorTestCase):
         (self.tmp / "linked").symlink_to(self.tmp / "disk")
         self.out = self.tmp / "linked" / "new"
         self.extract(issue(1))
-        self.assertEqual(len(list((self.tmp / "disk" / "new").iterdir())), 3)
+        self.assertEqual(len(list((self.tmp / "disk" / "new").iterdir())), 4)
         (self.tmp / "broken").symlink_to(self.tmp / "absent")
         self.out = self.tmp / "broken" / "new"
         self.assert_refused(self.run_pages([page([])]), "missing_or_not_a_directory")
@@ -792,7 +797,7 @@ class DeterminismTests(ExtractorTestCase):
             self.assertEqual({stat.S_IMODE(path.stat().st_mode) for path in out.iterdir()}, {0o600})
 
         self.assertEqual(results[0], results[1])
-        self.assertEqual(sorted(results[0]), ["findings.csv", "issues.csv", "role_effort.csv"])
+        self.assertEqual(sorted(results[0]), ["findings.csv", "invocations.csv", "issues.csv", "role_effort.csv"])
 
     def test_ac27_zero_issues_gives_header_only_files(self) -> None:
         self.extract()

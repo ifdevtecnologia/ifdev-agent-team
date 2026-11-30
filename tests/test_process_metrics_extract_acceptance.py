@@ -695,8 +695,8 @@ class DeterminismTests(CommandTestCase):
         self.assertEqual(self.run_pages(full_export()), 0)
         (self.out / "issues.csv").chmod(0o644)
         self.assertEqual(self.run_pages([page([])]), 0)
-        self.assertEqual(sorted(self.files()), sorted(NAMES))
-        self.assertEqual([len(content.splitlines()) for content in self.files().values()], [1, 1, 1])
+        self.assertEqual(sorted(self.files()), sorted((*NAMES, "invocations.csv")))
+        self.assertEqual([len(content.splitlines()) for content in self.files().values()], [1, 1, 1, 1])
         self.assertEqual({path.stat().st_mode & 0o777 for path in self.out.iterdir()}, {0o600})
 
     def test_ac27_the_summary_holds_only_names_and_numbers(self) -> None:

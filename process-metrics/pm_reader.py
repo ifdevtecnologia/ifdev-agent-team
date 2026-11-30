@@ -5,7 +5,7 @@ The rules are the "Readers" section of core/skills/process-metrics/references/re
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -326,6 +326,37 @@ def _transition_at(cycles: Iterable[KeptBlock], status: str, choose) -> Moment:
             return Moment(choose(moments), TRANSITION)
 
     return Moment()
+
+
+def cycle_ends(issue: IssueRecords) -> dict[int, str | None]:
+    """{cycle header: the latest transition of its block}; None for a block without one."""
+    return {
+        kept.header["cycle"]: max((record["at"] for record in kept.records if record["rec"] == TRANSITION), default=None)
+        for kept in issue.cycles
+    }
+
+
+def cycle_at(ends: Mapping[int, str | None], moment: str | None) -> int | None:
+    """The first cycle that ends after <moment>, given in seconds as the records are; None when the blocks do not
+    tell. An issue whose only block is a first cycle without a transition has only that cycle."""
+    if ends == {1: None}:
+        return 1
+
+    known = [end for _, end in sorted(ends.items()) if end is not None]
+
+    if moment is None or known != sorted(set(known)):
+        return None
+
+    for cycle in range(1, len(ends) + 1):
+        end = ends.get(cycle)
+
+        if end is None:
+            return None
+
+        if moment < end:
+            return cycle
+
+    return None
 
 
 def estimated_before(planning_created_at: str | None, doing_at: str | None) -> bool | None:

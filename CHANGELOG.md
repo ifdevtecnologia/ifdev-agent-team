@@ -31,8 +31,21 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   give it, uses no network, counts only comments by the logins you trust and writes only aliases,
   IDs, closed categories, timestamps and numbers. The documented export blanks ordinary comments
   before they reach the disk (except in a page with GraphQL errors, which fails and is removed). See `docs/process-metrics.md`.
+- Local telemetry in the `process-metrics` extractor (`--transcripts`, repeatable): measures each
+  Claude Code subagent invocation from the local transcripts of the project directories you name
+  (active time, tokens and API-equivalent USD), links it to its issue, role, phase and cycle by the
+  first line of its prompt, and fills the actuals and `eff_time`, `eff_cost` and `eff_tokens` of
+  `role_effort.csv`, with the estimation step apart. A new file, `invocations.csv`, has one row per
+  invocation, with numbers and closed categories only; nothing else of a transcript is kept, and
+  nothing leaves the machine. `--previous` keeps the rows whose transcripts Claude Code deleted,
+  `--idle-cap-seconds` sets the idle cap and `--price-table-version` the prices. A copied transcript
+  counts once. The main agent and Codex are not measured.
 
 ### Changed
+- `role_effort.csv` of the `process-metrics` extractor has a new column, `invocations_transcript`,
+  and a role's estimate is on its first cycle known from the records or the transcripts. Reader
+  rule: with local telemetry, an execution found only in a transcript counts for `unplanned` and
+  `planned_not_run`. The record format is unchanged.
 - `process-metrics` reader rule: the first move to Doing is the board's earliest `Doing` event in
   the issue timeline, and the agent's `doing` transition counts only without one; a planning
   comment that was edited no longer proves that the estimates came first. The last `scope-change`

@@ -1,8 +1,9 @@
-"""The columns and rows of issues.csv, role_effort.csv and findings.csv (issue #82).
+"""The columns and rows of issues.csv, role_effort.csv and findings.csv (issue #82) and the rows of
+invocations.csv (issue #83).
 
-An empty cell is an unknown value, never zero. Real cost, tokens and the active time of every
-invocation but the main agent's declared Dev work come later, from local telemetry (#83): their
-columns exist and stay empty.
+An empty cell is an unknown value, never zero. Cost, tokens and the active time of every invocation
+but the main agent's declared Dev work come from the runs of the local transcripts; without them
+their columns stay empty.
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
+from typing import NamedTuple
 
 from pm_inputs import ALIAS, CLOSED_REASONS, KINDS, Issue
 from pm_reader import (
@@ -22,6 +25,8 @@ from pm_reader import (
     UNPLANNED,
     IssueRecords,
     board_events,
+    cycle_at,
+    cycle_ends,
     estimated_before,
     estimates,
     final_resolutions,
@@ -35,12 +40,24 @@ from pm_reader import (
     scope_changed,
 )
 from pm_records import FINDING_KINDS, FINDING_ROLES, PATTERNS, TIMESTAMP, VOCABULARIES, Record
-from pm_shared import ROLES, Column
+from pm_runs import (
+    COLUMNS,
+    ESTIMATION,
+    EXECUTION,
+    INVOCATIONS_FILE,
+    LINKED,
+    NOT_LOADED,
+    Run,
+    run_row,
+    sort_key,
+    token_cells,
+)
+from pm_shared import ROLES, Column, TokenCounts
 
 ISSUES_FILE = "issues.csv"
 ROLE_EFFORT_FILE = "role_effort.csv"
 FINDINGS_FILE = "findings.csv"
-EXECUTION = "execution"
+TRANSCRIPT = "transcript"
 DECLARED = "declared"
 NONE = "none"
 MIXED = "mixed"
@@ -85,15 +102,15 @@ ROLE_COLUMNS = (
     *KEY_COLUMNS,
     _vocab("role", ROLES, nullable=False),
     Column("cycle", "int"),
-    _vocab("phase", ("estimation", EXECUTION), nullable=False),
+    _vocab("phase", (ESTIMATION, EXECUTION), nullable=False),
     _vocab("planned", (PLANNED, UNPLANNED, PLANNED_NOT_RUN)),
-    *_many("int", "invocations", "invocations_by_main"),
+    *_many("int", "invocations", "invocations_by_main", "invocations_transcript"),
     *_many("float", "estimate_min", "estimate_usd_eq"),
     Column("estimate_tokens", "int"),
     *_many("float", "active_min", "cost_usd_eq"),
     *_many("int", "tokens_input", "tokens_output", "tokens_cache_creation", "tokens_cache_read", "tokens_total"),
     *_many("float", "eff_time", "eff_cost", "eff_tokens"),
-    _vocab("source", ("transcript", DECLARED, NONE), nullable=False),
+    _vocab("source", (TRANSCRIPT, DECLARED, NONE), nullable=False),
 )
 FINDING_COLUMNS = (
     *KEY_COLUMNS,
@@ -118,6 +135,14 @@ FINDING_FIELDS = ("role", "kind", "severity", "test_bug", "criterion", "criterio
 ESTIMATE_FIELDS = ("estimate_min", "estimate_usd_eq", "estimate_tokens")
 
 Row = dict[str, object]
+
+
+class EffortKey(NamedTuple):
+    """The key of a role_effort.csv row within its issue; cycle 0 stands for the empty cycle."""
+
+    role: str
+    cycle: int
+    phase: str
 
 
 def _key(issue: Issue) -> Row:
@@ -219,71 +244,114 @@ def efficiency(estimate: float, actuals: Sequence[float | None]) -> float | None
     return ratio if math.isfinite(ratio) else None
 
 
-def _active_min(invocations: Sequence[Record]) -> float | None:
-    """The declared duration, known only when the main agent did all of the work itself."""
+def _effort_cells(invocations: Sequence[Record], runs: Sequence[Run]) -> Row:
+    """The actuals of one row: the sums of its runs; without any, the declared duration, known only when the
+    main agent did all of the work itself."""
+    if runs:
+        costs = [run.cost_usd_eq for run in runs]
+
+        return {
+            "active_min": math.fsum(run.active_min for run in runs),
+            "cost_usd_eq": None if None in costs else math.fsum(costs),
+            **token_cells(sum((run.tokens for run in runs), TokenCounts())),
+            "source": TRANSCRIPT,
+        }
+
     if not invocations or not all(record["dev_by_main"] for record in invocations):
-        return None
+        return {"source": NONE}
 
-    return math.fsum(record["duration_min"] for record in invocations)
+    return {"active_min": math.fsum(record["duration_min"] for record in invocations), "source": DECLARED}
 
 
-def _execution_row(issue: Issue, role: str, cycle: int | None, planned: str | None, invocations: Sequence[Record]) -> Row:
-    active_min = _active_min(invocations)
-
+def _effort_row(issue: Issue, key: EffortKey, invocations: Sequence[Record], runs: Sequence[Run] | None) -> Row:
+    """<runs> is None without telemetry, when how many there are is unknown."""
     return {
         **_key(issue),
-        "role": role,
-        "cycle": cycle,
-        "phase": EXECUTION,
-        "planned": planned,
+        "role": key.role,
+        "cycle": key.cycle or None,
+        "phase": key.phase,
         "invocations": len(invocations),
         "invocations_by_main": sum(1 for record in invocations if record["dev_by_main"]),
-        "active_min": active_min,
-        "source": NONE if active_min is None else DECLARED,
+        "invocations_transcript": None if runs is None else len(runs),
+        **_effort_cells(invocations, runs or ()),
     }
 
 
-def _run_rows(issue: Issue, records: IssueRecords, estimated: Iterable[str]) -> dict[tuple[str, int], Row]:
-    """{(role, cycle): row} of every role and cycle with a valid invocation."""
-    groups: dict[tuple[str, int], list[Record]] = {}
+def _effort_rows(issue: Issue, records: IssueRecords, runs: Sequence[Run] | None) -> dict[EffortKey, Row]:
+    """The row of every role, cycle and phase with a valid invocation record or a run."""
+    recorded: dict[EffortKey, list[Record]] = {}
+    measured: dict[EffortKey, list[Run]] = {}
 
     for record in records.of_type("invocation"):
-        groups.setdefault((record["role"], record["cycle"]), []).append(record)
+        recorded.setdefault(EffortKey(record["role"], record["cycle"], EXECUTION), []).append(record)
 
-    rows = {}
+    for run in runs or ():
+        measured.setdefault(EffortKey(run.role, run.cycle or 0, str(run.phase)), []).append(run)
 
-    for (role, cycle), group in groups.items():
-        planned = planned_value(role, estimated) if records.planning is not None else None
-        rows[role, cycle] = _execution_row(issue, role, cycle, planned, group)
-
-    return rows
-
-
-def _eff_time(role: str, records: IssueRecords, estimated: Mapping[str, Record]) -> float | None:
-    matching = matching_roles(role, estimated)
-    actuals = [record.get("duration_min") for record in records.of_type("invocation") if record["role"] in matching]
-
-    return efficiency(estimated[role]["estimate_min"], actuals)
+    return {
+        key: _effort_row(issue, key, recorded.get(key, ()), None if runs is None else measured.get(key, ()))
+        for key in {**recorded, **measured}
+    }
 
 
-def role_rows(issue: Issue, records: IssueRecords, eff_eligible: bool) -> list[Row]:
-    """One execution row per role and cycle that ran, and one without a cycle per estimated role that did not;
-    each estimate and its efficiency are on the role's first row only."""
+def _estimate_tokens(tokens: TokenCounts) -> int:
+    """Tokens as the estimates count them: without cache reads."""
+    return tokens.input + tokens.cache_creation + tokens.output
+
+
+def _efficiencies(role: str, estimate: Record, records: IssueRecords, runs: Sequence[Run], matching: frozenset) -> Row:
+    """Every execution of the matching roles over <role>'s estimate; empty when a recorded one has no run or a run
+    is incomplete. The main agent's own Dev work has a declared time, but neither cost nor tokens."""
+    recorded = [record for record in records.of_type("invocation") if record["role"] in matching]
+    by_main = [record for record in recorded if record["dev_by_main"]]
+    mine = [run for run in runs if run.phase == EXECUTION and run.role in matching]
+
+    if len(mine) < len(recorded) - len(by_main) or any(run.incomplete for run in mine):
+        return {}
+
+    times = [run.active_min for run in mine] + [record["duration_min"] for record in by_main]
+    cells = {"eff_time": efficiency(estimate["estimate_min"], times)}
+
+    if by_main:
+        return cells
+
+    return {
+        **cells,
+        "eff_cost": efficiency(estimate["estimate_usd_eq"], [run.cost_usd_eq for run in mine]),
+        "eff_tokens": efficiency(estimate["estimate_tokens"], [_estimate_tokens(run.tokens) for run in mine]),
+    }
+
+
+def role_rows(issue: Issue, records: IssueRecords, eff_eligible: bool, runs: Sequence[Run] | None = None) -> list[Row]:
+    """One row per role, cycle and phase that ran, and one without a cycle per estimated role that did not; each
+    estimate and its efficiencies are on the role's first known cycle only. Estimation rows hold actuals only."""
     estimated = estimates(records)
-    rows = _run_rows(issue, records, estimated)
-    idle = not_run(estimated, {role for role, _ in rows})
+    rows = _effort_rows(issue, records, runs)
+    ran = {key.role for key in rows if key.phase == EXECUTION}
+    idle = not_run(estimated, ran)
+
+    for key, row in rows.items():
+        if key.phase == EXECUTION and records.planning is not None:
+            row["planned"] = planned_value(key.role, estimated)
 
     for role, estimate in estimated.items():
-        # Cycle 0 stands for the empty cycle of an estimated role with no invocation of its own.
-        first = min((key for key in rows if key[0] == role), default=(role, 0))
+        known = [key for key in rows if key.role == role and key.phase == EXECUTION and key.cycle]
+        first = min(known, default=EffortKey(role, 0, EXECUTION))
 
         if first not in rows:
-            rows[first] = _execution_row(issue, role, None, PLANNED_NOT_RUN if role in idle else PLANNED, ())
+            rows[first] = _effort_row(issue, first, (), None if runs is None else ())
+            rows[first]["planned"] = PLANNED_NOT_RUN if role in idle else PLANNED
 
         rows[first].update((name, estimate[name]) for name in ESTIMATE_FIELDS)
-        rows[first]["eff_time"] = _eff_time(role, records, estimated) if eff_eligible else None
+
+        if eff_eligible:
+            rows[first].update(_efficiencies(role, estimate, records, runs or (), matching_roles(role, estimated)))
 
     return [rows[key] for key in sorted(rows)]
+
+
+def _placed(run: Run, ends: Mapping[int, str | None]) -> Run:
+    return replace(run, cycle=cycle_at(ends, run.started_second)) if run.phase == EXECUTION else run
 
 
 def finding_rows(issue: Issue, records: IssueRecords) -> list[Row]:
@@ -306,21 +374,36 @@ def finding_rows(issue: Issue, records: IssueRecords) -> list[Row]:
     return sorted(rows, key=lambda row: (row["cycle"], int(row["finding_id"][1:])))
 
 
-def build_tables(issues: Iterable[Issue]) -> dict[str, tuple[tuple[Column, ...], list[Row]]]:
-    """{file name: (columns, rows)}, in the order of <issues>; skipped issues have no row."""
+def build_tables(
+    issues: Iterable[Issue], runs: Sequence[Run] | None = None
+) -> dict[str, tuple[tuple[Column, ...], list[Row]]]:
+    """{file name: (columns, rows)}, in the order of <issues>; skipped issues have no row. <runs> is None without
+    telemetry."""
     issue_rows: list[Row] = []
     roles: list[Row] = []
     findings: list[Row] = []
+    run_rows: list[Row] = []
+    runs_of: dict[tuple, list[Run]] = {}
+
+    for run in runs or ():
+        runs_of.setdefault((run.repo_alias, run.issue_number), []).append(run)
 
     for issue in (issue for issue in issues if not issue.skipped):
         records = read_blocks(issue.blocks)
+        ends = cycle_ends(records)
+        mine = [_placed(run, ends) for run in runs_of.pop((issue.repo.alias, issue.number), ())]
         row = issue_row(issue, records)
         issue_rows.append(row)
-        roles += role_rows(issue, records, bool(row["eff_eligible"]))
+        roles += role_rows(issue, records, bool(row["eff_eligible"]), None if runs is None else mine)
         findings += finding_rows(issue, records)
+        run_rows += [run_row(run) for run in mine]
+
+    for run in (run for group in runs_of.values() for run in group):
+        run_rows.append(run_row(replace(run, link=NOT_LOADED) if run.link == LINKED else run))
 
     return {
         ISSUES_FILE: (ISSUE_COLUMNS, issue_rows),
         ROLE_EFFORT_FILE: (ROLE_COLUMNS, roles),
         FINDINGS_FILE: (FINDING_COLUMNS, findings),
+        INVOCATIONS_FILE: (COLUMNS, sorted(run_rows, key=sort_key)),
     }

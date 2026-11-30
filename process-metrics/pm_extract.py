@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Extracts `process-metrics v1` records into issues.csv, role_effort.csv and findings.csv.
+"""Extracts `process-metrics v1` records into issues.csv, role_effort.csv and findings.csv and, from local
+Claude Code transcripts, the measured invocations into invocations.csv.
 
     python3 process-metrics/pm_extract.py --export F [--export F ...] --config C --out DIR [--local-dir D]
+        [--transcripts DIR ...] [--previous F] [--idle-cap-seconds N] [--price-table-version V]
 
-Reads only the given files and never uses the network. Every input must be outside any Git
-repository and not a link. All inputs are checked and the three files rendered before anything is
-written; the same inputs give byte-identical files. The output and the errors hold only counts,
-file roles, ordinals and categories, never content. See docs/process-metrics.md.
+Reads only the given files and never uses the network. Every input must not be a link and, but for the
+transcripts, must be outside any Git repository. All inputs are checked and the four files rendered
+before anything is written; the same inputs give byte-identical files. The output and the errors hold
+only counts, file roles, ordinals and categories, never content. See docs/process-metrics.md.
 """
 
 from __future__ import annotations
@@ -17,17 +19,21 @@ from pathlib import Path
 
 from pm_files import InputError, check_directory, check_output_directory
 from pm_inputs import LOCAL_DIR, Issue, load_config, load_export, load_local, merge_issues
+from pm_runs import INVOCATIONS_FILE
 from pm_shared import CsvValueError, render_csv, write_atomic
 from pm_tables import FINDINGS_FILE, ISSUES_FILE, ROLE_EFFORT_FILE, build_tables
+from pm_telemetry import DEFAULT_IDLE_CAP_SECONDS, Options, load_telemetry, summary_lines
 
 OUT = "out"
-FILES = (ISSUES_FILE, ROLE_EFFORT_FILE, FINDINGS_FILE)
+FILES = (ISSUES_FILE, ROLE_EFFORT_FILE, FINDINGS_FILE, INVOCATIONS_FILE)
 INPUT_ERROR = 2
 INTERNAL_ERROR = 3
 
 
-def extract(exports: list[Path], config_path: Path, out: Path, local_dir: Path | None) -> list[str]:
-    """Writes the three files and returns the summary lines."""
+def extract(
+    exports: list[Path], config_path: Path, out: Path, local_dir: Path | None, options: Options
+) -> list[str]:
+    """Writes the four files and returns the summary lines."""
     check_output_directory(out, FILES, OUT)
 
     if local_dir is not None:
@@ -46,7 +52,8 @@ def extract(exports: list[Path], config_path: Path, out: Path, local_dir: Path |
     local = load_local(local_dir, config) if local_dir is not None else []
     without_export = {issue.repo for issue in local} - exported
     issues = merge_issues(loaded, local)
-    tables = build_tables(issues)
+    telemetry = load_telemetry(options, config)
+    tables = build_tables(issues, None if telemetry is None else telemetry.runs)
     rendered = {}
 
     for name in FILES:
@@ -65,9 +72,13 @@ def extract(exports: list[Path], config_path: Path, out: Path, local_dir: Path |
     except OSError:
         raise InputError(OUT, "not_writable") from None
 
-    return _summary({name: rows for name, (_, rows) in tables.items()}, issues) + [
-        f"local_repositories_without_export: {len(without_export)}"
-    ]
+    rows = {name: rows for name, (_, rows) in tables.items()}
+    lines = _summary(rows, issues) + [f"local_repositories_without_export: {len(without_export)}"]
+
+    if telemetry is None:
+        return lines
+
+    return lines + summary_lines(telemetry.counts, rows[INVOCATIONS_FILE], rows[ROLE_EFFORT_FILE])
 
 
 def _summary(rows: dict[str, list], issues: list[Issue]) -> list[str]:
@@ -83,7 +94,7 @@ def _summary(rows: dict[str, list], issues: list[Issue]) -> list[str]:
 
 
 # A literal: `python -OO` strips docstrings.
-DESCRIPTION = "Extracts process-metrics v1 records into issues.csv, role_effort.csv and findings.csv."
+DESCRIPTION = "Extracts process-metrics v1 records into issues.csv, role_effort.csv, findings.csv and invocations.csv."
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -92,6 +103,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--config", type=Path, required=True, help="the owner's config")
     parser.add_argument("--out", type=Path, required=True, help="output directory")
     parser.add_argument("--local-dir", type=Path, help="the PROCESS_METRICS_DIR of the local record files")
+    parser.add_argument("--transcripts", type=Path, action="append", default=[],
+                        help="a Claude Code project directory with subagent transcripts (repeatable)")
+    parser.add_argument("--previous", type=Path, help="an earlier invocations.csv, for transcripts that are gone")
+    parser.add_argument("--idle-cap-seconds", default=DEFAULT_IDLE_CAP_SECONDS,
+                        help="longer intervals are idle time (default: %(default)s)")
+    parser.add_argument("--price-table-version", help="a version of benchmark/prices.csv (default: the latest)")
 
     return parser.parse_args(argv)
 
@@ -100,7 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     try:
-        lines = extract(args.export, args.config, args.out, args.local_dir)
+        options = Options(args.transcripts, args.previous, args.idle_cap_seconds, args.price_table_version)
+        lines = extract(args.export, args.config, args.out, args.local_dir, options)
     except InputError as error:
         print(f"error: {error}", file=sys.stderr)
 
