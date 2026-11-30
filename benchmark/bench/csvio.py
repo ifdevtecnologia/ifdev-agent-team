@@ -157,6 +157,11 @@ def read_rows(path: Path, header: Sequence[str]) -> list[tuple[int, dict[str, st
     except (OSError, UnicodeDecodeError) as error:
         raise CsvFormatError(0, "file", f"cannot read: {type(error).__name__}") from None
 
+    return parse_rows(text, header)
+
+
+def parse_rows(text: str, header: Sequence[str]) -> list[tuple[int, dict[str, str]]]:
+    """(line number, row) pairs of CSV text whose header is exactly <header>."""
     reader = csv.reader(io.StringIO(text, newline=""))
     found = next(reader, None)
 

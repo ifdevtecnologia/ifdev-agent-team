@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -19,12 +20,14 @@ sys.path.insert(0, str(BENCH_DIR))
 from bench import transcripts  # noqa: E402
 from bench.transcripts import (  # noqa: E402
     Event,
+    TimeSplit,
     TokenCounts,
     active_ms,
     parse_timestamp_ms,
     read_session,
     read_subagent_role,
     read_transcript,
+    split_ms,
 )
 
 MARKER = "FREE-TEXT-MUST-NOT-LEAK"
@@ -266,6 +269,77 @@ class ReaderTests(TranscriptTestCase):
 
         for value in ("1970-01-01T00:00:00", "1970-13-01T00:00:00Z", "yesterday", None, 5):
             self.assertIsNone(parse_timestamp_ms(value), value)
+
+
+class OpeningTests(TranscriptTestCase):
+    """The opt-in segments of issue #83."""
+
+    OPENING = re.compile(r"open ([a-z]+)")
+
+    def read(self, *events: object, **kwargs: object) -> transcripts.Transcript:
+        return read_transcript(self.write_lines(self.tmp / "t.jsonl", *events), self.tmp, **kwargs)
+
+    def user(self, content: object, second: int = 0, **fields: object) -> dict:
+        return {"type": "user", "timestamp": f"2026-01-10T10:00:{second:02d}Z", "message": {"content": content}, **fields}
+
+    def follow_up(self, content: object, second: int = 0) -> dict:
+        return self.user(content, second, isMeta=True, origin={"kind": "coordinator"})
+
+    def test_ac33_without_a_pattern_content_is_not_read(self) -> None:
+        events = (self.user("open first"), assistant("m1", 1, input_tokens=1), self.follow_up("open second", 2))
+
+        plain = self.read(*events)
+
+        self.assertEqual(plain.openings, ())
+        self.assertEqual({item.segment for item in (*plain.messages, *plain.events)}, {0})
+
+        with mock.patch.object(transcripts, "_opening", side_effect=AssertionError):
+            self.assertEqual(self.read(*events), plain)
+
+    def test_segments_start_at_each_opening_line(self) -> None:
+        found = self.read(assistant("m0", 1), self.user(f"open first\n{MARKER}", 2), assistant("m1", 3),
+                          self.follow_up(f"{MARKER}:\nopen second\n{MARKER}", 4), assistant("m2", 5), assistant("m0", 6),
+                          opening=self.OPENING)
+
+        self.assertEqual(found.openings, (("first",), ("second",)))
+        self.assertEqual({message.message_id: message.segment for message in found.messages}, {"m0": 0, "m1": 1, "m2": 2})
+        self.assertEqual([event.segment for event in found.events], [0, 1, 1, 2, 2, 2])
+        self.assertNotIn(MARKER, repr(found))
+
+    def test_the_first_message_counts_by_its_first_line_only(self) -> None:
+        for first in (f"{MARKER}\nopen first", [{"type": "text", "text": "open first"}], None):
+            found = self.read(self.user(first), self.user("open later"), opening=self.OPENING)
+            self.assertEqual(found.openings, ())
+
+    def test_a_skipped_line_may_have_been_the_first_message(self) -> None:
+        for skipped in ("not json", "[1]"):
+            found = self.read(skipped, self.user("open later"), self.follow_up("open second", 1), opening=self.OPENING)
+            self.assertEqual(found.openings, (("second",),))
+
+        # A line of an assistant is never the first message, also when its counts are refused.
+        found = self.read(assistant("m1", 1, input_tokens=-1), self.user("open first"), opening=self.OPENING)
+        self.assertEqual((found.openings, found.problems), ((("first",),), ("malformed",)))
+
+    def test_a_larger_file_is_not_read(self) -> None:
+        path = self.write_lines(self.tmp / "t.jsonl", assistant("m1", 1, input_tokens=1))
+        size = path.stat().st_size
+
+        self.assertEqual(read_transcript(path, self.tmp, max_bytes=size - 1), transcripts.Transcript(problems=("too_large",)))
+        self.assertFalse(transcripts.Transcript(problems=("too_large",)).readable)
+        self.assertEqual(len(read_transcript(path, self.tmp, max_bytes=size).messages), 1)
+
+    def test_gaps_count_the_lines_that_lost_a_time_or_an_id(self) -> None:
+        found = self.read({"type": "user"}, {"type": "assistant", "timestamp": "x"}, assistant("not an id", 1, input_tokens=1),
+                          {"type": "summary"}, assistant("m1", 2, input_tokens=1), self.user("x"))
+
+        self.assertEqual((found.gaps, found.problems), (3, ()))
+
+    def test_every_interval_is_active_human_wait_or_idle(self) -> None:
+        events = [Event(0), Event(10), Event(40), Event(45, True), Event(145, True), Event(146)]
+
+        self.assertEqual(split_ms(events, 20), TimeSplit(active=11, human_wait=105, idle=30))
+        self.assertEqual(split_ms(events, 20, honor_human_wait=False), TimeSplit(active=16, human_wait=0, idle=130))
+        self.assertEqual(split_ms([], 20), TimeSplit())
 
 
 if __name__ == "__main__":
