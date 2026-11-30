@@ -200,7 +200,10 @@ class ExecuteTests(RunnerTestCase):
                 self.assertFalse(meta["instrument_leak"])
                 self.assertEqual(meta["stream"]["instrument_markers"], {"first_lines": 0, "record_blocks": 0, "mentions": 0})
                 self.assertEqual(meta["stream"]["total_cost_usd"], 0.42)
-                self.assertEqual(meta["stream"]["subagent_calls"], {"reviewer": 1})
+                # The fake `claude` calls `reviewer` when the toolkit installed its agents (B and C).
+                self.assertEqual(meta["stream"]["subagent_calls"], {"general-purpose" if condition == "A" else "reviewer": 1})
+                self.assertEqual(meta["claude_code_version"], "0.0.0-fake")
+                self.assertLessEqual(meta["agent_started_at_ms"], meta["agent_finished_at_ms"])
                 self.assertFalse(meta["committed"])
 
                 for name in ("meta.json", "stream.jsonl", "final.patch", "eval.json"):
@@ -430,6 +433,25 @@ class ExecuteTests(RunnerTestCase):
         self.assertFalse(meta["o1_success"])
         self.assertEqual(meta["hidden_passed"], 0)
 
+    def test_round_end_writes_the_tables_and_a_table_failure_returns_nonzero(self) -> None:
+        code, out, err = self.execute(conditions="A")
+
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("runs.csv: 1 rows, role_costs.csv: 2 rows", out)
+        self.assertTrue((self.results_dir / "harness" / "role_costs.csv").is_file())
+
+        with mock.patch.object(runner, "write_tables", side_effect=runner.PriceTableError(2, "source", "empty or invalid value")):
+            code, out, err = self.execute(conditions="A")
+
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("tables not written: price table: line 2: source", err)
+
+        with mock.patch.object(runner, "write_tables", side_effect=runner.TablesError("no run with a meta.json")):
+            code, _, err = self.execute(conditions="A")
+
+        self.assertEqual(code, 1)
+        self.assertIn("tables not written: no run with a meta.json", err)
+
     def test_harness_error_is_recorded_and_returns_nonzero(self) -> None:
         def failing_prepare(*args, **kwargs):
             raise runner.IsolationError("simulated")
@@ -440,6 +462,8 @@ class ExecuteTests(RunnerTestCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.meta("T01_A_r1")["status"], "error")
         self.assertEqual(self.meta("T01_A_r1")["error"], "IsolationError")
+        # The tables are still written when runs failed: error runs have a runs.csv row and no role rows.
+        self.assertIn("runs.csv: 2 rows, role_costs.csv: 0 rows", out)
         self.assertIn("error", out)
         self.assertEqual(self.agent_calls(), [])
 

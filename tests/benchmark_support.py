@@ -68,10 +68,13 @@ except subprocess.TimeoutExpired:
     sys.exit(124)
 '''
 
-# Emits a stream-json log; FAKE_CLAUDE_MODE selects the ending and FAKE_CLAUDE_SCRIPT is a shell
-# command run in the workspace (the agent's "work").
+# Emits a stream-json log and writes synthetic transcripts under $CLAUDE_CONFIG_DIR/projects/ (a main
+# session and one subagent: `reviewer` when the toolkit installed its agents, as in B and C, otherwise
+# `general-purpose`, as in A). FAKE_CLAUDE_MODE selects the ending, FAKE_CLAUDE_SCRIPT is a shell
+# command run in the workspace (the agent's "work") and FAKE_CLAUDE_MARKER is free text copied into
+# every text field of the stream and the transcripts.
 FAKE_CLAUDE = r'''
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 
 prompt = sys.stdin.read()
 log = os.environ.get("FAKE_CLAUDE_LOG")
@@ -81,17 +84,54 @@ if log:
                                  "env": {k: os.environ.get(k) for k in ("HOME", "CLAUDE_CONFIG_DIR", "IFDEV_AGENT_NOTIFY")},
                                  "env_names": sorted(os.environ)}) + "\n")
 mode = os.environ.get("FAKE_CLAUDE_MODE", "solve")
+marker = os.environ.get("FAKE_CLAUDE_MARKER", "SECRET-FREE-TEXT")
+argv = sys.argv[1:]
+model = argv[argv.index("--model") + 1] if "--model" in argv else "claude-test-1"
+session = argv[argv.index("--session-id") + 1] if "--session-id" in argv else "00000000-0000-0000-0000-000000000000"
+home = os.environ.get("HOME", "")
+agent_type = "reviewer" if os.path.exists(os.path.join(home, ".claude", "agents", "reviewer.md")) else "general-purpose"
 def emit(event):
     print(json.dumps(event), flush=True)
-emit({"type": "system", "subtype": "init", "session_id": "x"})
+emit({"type": "system", "subtype": "init", "session_id": "x", "claude_code_version": "0.0.0-fake", "cwd": marker})
 emit({"type": "assistant", "message": {"content": [
-    {"type": "text", "text": "SECRET-FREE-TEXT plan"},
-    {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "reviewer", "prompt": "SECRET-FREE-TEXT"}}]}})
+    {"type": "text", "text": marker + " plan"},
+    {"type": "tool_use", "name": "Agent", "input": {"subagent_type": agent_type, "prompt": marker}}]}})
+def line(kind, second, message=None, **extra):
+    event = {"type": kind, "timestamp": "2026-01-10T10:00:%02d.000Z" % second, "cwd": marker, "gitBranch": marker,
+             "sessionId": session, **extra}
+    if message is not None:
+        event["message"] = message
+    return json.dumps(event) + "\n"
+def reply(message_id, usage, text):
+    return {"id": message_id, "model": model, "role": "assistant", "content": [{"type": "text", "text": text}],
+            "usage": dict(zip(("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"), usage))}
+def write_transcripts():
+    secret = os.environ.get("BENCH_TEST_AUTH", "")
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config:
+        project = os.path.join(config, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
+        subagents = os.path.join(project, session, "subagents")
+        os.makedirs(subagents, exist_ok=True)
+        with open(os.path.join(project, session + ".jsonl"), "w") as handle:
+            handle.write(line("user", 0, {"role": "user", "content": prompt + marker + secret}))
+            handle.write(line("assistant", 10, reply("msg_main_1", (100, 50, 1000, 0), marker)))
+            handle.write(line("assistant", 10, reply("msg_main_1", (100, 50, 1000, 0), marker)))
+            handle.write(line("user", 12, {"role": "user", "content": [{"type": "tool_result", "content": marker}]},
+                              toolUseResult={marker: marker}))
+            handle.write(line("assistant", 20, reply("msg_main_2", (10, 20, 0, 1000), marker)))
+        with open(os.path.join(subagents, "agent-a1.meta.json"), "w") as handle:
+            json.dump({"agentType": agent_type, "toolUseId": "toolu_1", "spawnDepth": 1, "description": marker}, handle)
+        with open(os.path.join(subagents, "agent-a1.jsonl"), "w") as handle:
+            handle.write(line("user", 30, {"role": "user", "content": marker}, isSidechain=True))
+            handle.write(line("assistant", 40, reply("msg_sub_1", (5, 40, 200, 0), marker), isSidechain=True))
+            handle.write(line("user", 41, {"role": "user", "content": [{"type": "tool_result", "content": marker}]}, isSidechain=True))
+            handle.write(line("assistant", 45, reply("msg_sub_2", (2, 10, 0, 200), marker), isSidechain=True))
 if mode == "sleep":
     time.sleep(30)
 script = os.environ.get("FAKE_CLAUDE_SCRIPT")
 if script:
     subprocess.run(["sh", "-c", script], check=False)
+write_transcripts()
 if mode == "noresult":
     sys.exit(1)
 if mode == "garbage":
@@ -102,10 +142,10 @@ if mode == "instrument":
 if mode == "leak":
     print(json.dumps({"type": "user", "tool_result": os.environ.get("BENCH_TEST_AUTH", "")}), flush=True)
 subtype = "error_max_budget_usd" if mode == "budget" else "success"
-text = "Report\nStatus: BLOCKED" if mode == "blocked" else "Report\nStatus: COMPLETE SECRET-FREE-TEXT"
+text = "Report\nStatus: BLOCKED" if mode == "blocked" else "Report\nStatus: COMPLETE " + marker
 emit({"type": "result", "subtype": subtype, "is_error": mode == "budget", "total_cost_usd": 0.42,
       "duration_ms": 1234, "num_turns": 7, "result": text,
-      "usage": {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 30, "note": "SECRET-FREE-TEXT"},
+      "usage": {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 30, "note": marker},
       "modelUsage": {"claude-test-1": {"costUSD": 0.42, "inputTokens": 10}}})
 '''
 
@@ -190,7 +230,8 @@ class BenchTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-        for name in ("BENCH_TASKS_DIR", "BENCH_RUNS_DIR", AUTH_ENV, "FAKE_DOCKER_FORBID", "FAKE_CLAUDE_MODE", "FAKE_CLAUDE_SCRIPT"):
+        for name in ("BENCH_TASKS_DIR", "BENCH_RUNS_DIR", AUTH_ENV, "FAKE_DOCKER_FORBID", "FAKE_CLAUDE_MODE", "FAKE_CLAUDE_SCRIPT",
+                     "FAKE_CLAUDE_MARKER"):
             os.environ.pop(name, None)
 
     def docker_calls(self) -> list[list[str]]:

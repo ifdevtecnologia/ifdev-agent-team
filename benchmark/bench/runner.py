@@ -23,6 +23,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,8 @@ from bench.evaluate import DEFAULT_COMMAND_TIMEOUT_S, evaluate_run
 from bench.extract import DEFAULT_SUBAGENT_TOOL, parse_stream
 from bench.gitops import git, isolated_git_env, remove_path
 from bench.isolate import CONDITIONS_WITH_TOOLKIT, IsolationError, check_runs_dir, prepare_run, resolve_sha
+from bench.prices import PriceTableError
+from bench.tables import TablesError, summary_lines, write_tables
 from bench.taskspec import TASK_ID, Task, TaskError, load_task
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
@@ -444,6 +447,12 @@ def recorded_meta(run_dir: Path) -> dict[str, object]:
     return meta if isinstance(meta, dict) else {}
 
 
+def stream_fields(stream: dict) -> dict[str, object]:
+    """What meta.json keeps from the stream: the summary, the Claude Code version and the instrument leak."""
+    return {"stream": stream, "claude_code_version": stream["claude_code_version"],
+            "instrument_leak": instrument_fields(stream)["instrument_leak"]}
+
+
 def instrument_fields(stream: dict) -> dict[str, object]:
     """The stream's instrument markers and whether any is above zero (a leak)."""
     markers = stream["instrument_markers"]
@@ -486,8 +495,7 @@ def _evaluate(args: argparse.Namespace, run_dir: Path, task: Task, run_root: Pat
     run is never paid for twice) and counts as an O1 failure."""
     stream = parse_stream(run_dir / "stream.jsonl", args.subagent_tool)
     # A leaked run stays finished: excluding it is a rule of the statistical report, not of the runner.
-    result: dict[str, object] = {"status": FINISHED, "exit_code": exit_code, "stream": stream,
-                                 "instrument_leak": instrument_fields(stream)["instrument_leak"]}
+    result: dict[str, object] = {"status": FINISHED, "exit_code": exit_code, **stream_fields(stream)}
 
     try:
         evaluation = evaluate_run(task, run_root, run_dir, args.project_claude, base_commit, args.command_timeout, args.runs_dir)
@@ -504,6 +512,10 @@ def _evaluate(args: argparse.Namespace, run_dir: Path, task: Task, run_root: Pat
         "hidden_total": evaluation["hidden_total"],
         **_outcome(stream, evaluation, host_timeout or exit_code == 124),
     }
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
 
 
 def execute_run(args: argparse.Namespace, run: PlannedRun, task: Task, sha: str) -> dict[str, object]:
@@ -528,13 +540,18 @@ def execute_run(args: argparse.Namespace, run: PlannedRun, task: Task, sha: str)
             args.light_line.read_text(encoding="utf-8") if run.condition == "C" else "",
         )
         (run_dir / "prompt.md").write_text(prompt, encoding="utf-8")
-        exit_code, host_timeout = _agent_run(args, run_dir, task, run_root, run_uuid)
+        meta["agent_started_at_ms"] = _now_ms()
+
+        try:
+            exit_code, host_timeout = _agent_run(args, run_dir, task, run_root, run_uuid)
+        finally:
+            meta["agent_finished_at_ms"] = _now_ms()
     except ContainerNotStopped:
         # The agent ran and may still be running: never evaluated, never retried (it would be paid twice).
         # The stream read so far still shows whether the instrument leaked (parse_stream never raises).
         stream = parse_stream(run_dir / "stream.jsonl", args.subagent_tool)
         meta.update(status=FINISHED, evaluation_error="container_not_stopped", timed_out=True, o1_success=False,
-                    stream=stream, instrument_leak=instrument_fields(stream)["instrument_leak"])
+                    **stream_fields(stream))
     except (IsolationError, ContainerError, TaskError, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         # A harness failure before or while starting the agent: recorded, and retried on resume.
         meta.update(status="error", error=type(error).__name__)
@@ -597,7 +614,27 @@ def main(argv: list[str] | None = None) -> int:
             leaks += 1
             print(f"instrument leak {run.run_id}")
 
-    return 1 if errors or leaks else 0
+    tables_written = write_round_tables(args)
+
+    return 1 if errors or leaks or not tables_written else 0
+
+
+def write_round_tables(args: argparse.Namespace) -> bool:
+    """runs.csv and role_costs.csv of the round (plan §4.7); prints why when they cannot be written."""
+    try:
+        tables = write_tables(args.results_dir / args.round_id, Path(args.tasks_dir), args.runs_dir)
+    except PriceTableError as error:
+        print(f"tables not written: price table: {error}", file=sys.stderr)
+
+        return False
+    except (TablesError, OSError) as error:
+        print(f"tables not written: {error}", file=sys.stderr)
+
+        return False
+
+    print("\n".join(summary_lines(tables)))
+
+    return True
 
 
 if __name__ == "__main__":

@@ -152,7 +152,7 @@ A **synthetic** row of the verdict table (the format, not a result):
 | `cost_usd_est` | float | tokens × the price table |
 | `duration_ms` | int or empty | sum of the intervals between the subagent's consecutive events, leaving out intervals longer than an idle cap (300 s proposed, as in the process metrics, #76) |
 | `price_table_version` | ID | |
-| `source` | `transcript`, `stream` or `none` | `none` when the transcript is missing; the row still exists, with nulls |
+| `source` | `transcript`, `stream` or `none` | `none` when the transcript is missing; the row still exists, with nulls. `stream` is reserved until the smoke round shows whether the stream carries the subagents' usage; until then the harness writes only `transcript` and `none` (#90) |
 
 A **synthetic** row:
 
@@ -171,7 +171,7 @@ pilot-1,r0007,T02,B,reviewer,1,12000,1800,9000,240000,0.41,95000,p2026-11,transc
 
   Prices come from the owner or from a cited public source and are never invented. A change of prices adds a new version instead of editing an old one.
 - **Reconciliation:** for each run, the report compares the sum of `cost_usd_est` over its roles with `total_cost_usd` in `runs.csv` and shows the difference in percent. As a cross-check, it also splits `total_cost_usd` across roles in proportion to their price-weighted tokens.
-  - Runs with any `source = none` role, or with `cost_source` other than `result`, are left out of the reconciliation and counted.
+  - Runs with any `source = none` role, or with `cost_source` other than `result`, are left out of the reconciliation and counted. The harness checks the exclusion reasons in this order and counts each run under the first that applies: `cost_source_not_result`, `total_cost_missing_or_zero` (zero or missing total), `role_source_none` (including runs whose transcripts were not read because the agent's container could not be confirmed stopped), `role_unpriced`, `transcript_incomplete` (skipped transcript lines, a missing subagent meta file or fewer transcripts than invocations); the harness README (`benchmark/README.md`, section "Per-run tables") details them.
 - **Pilot gate (this plan's, referred to by ADR 0001):** the pilot passes when the difference between the sums over all reconciled pilot runs is within **±5%**. Otherwise, cost per role is presented only as descriptive. The per-run differences are always shown.
 - **OpenTelemetry** is used only as a cross-check in the pilot, never as the primary source.
 

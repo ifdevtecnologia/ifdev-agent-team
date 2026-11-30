@@ -34,3 +34,9 @@ Do not weaken validator checks to make content pass. Do not open or add files th
 ## Git
 
 Follow `core/rules/git-workflow.md` for branches, commit messages and pull requests.
+
+## Process metrics
+
+The mode below is a decision for everyone working on this repository: it is public, so records go only to each contributor's local file (see [docs/process-metrics.md](docs/process-metrics.md)).
+
+process-metrics: local

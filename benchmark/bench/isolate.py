@@ -26,9 +26,15 @@ from bench.gitops import SYNTHETIC_EMAIL, SYNTHETIC_NAME, copy_tree, git, isolat
 from bench.taskspec import Task
 
 RUN_SUBDIRS = ("home", "work", "toolkit", "out")
-# Never exported into toolkit/: conditions B and C must not see the harness (code, tests and protocol)
-# that A does not see.
-EXCLUDED_FROM_TOOLKIT = ("benchmark", "docs/benchmark", "docs/decisions/0001-benchmark-protocol.md", "tests")
+# Never exported into toolkit/: conditions B and C must not see the harness (code, tests, protocol and
+# the decision on its measurement code) that A does not see.
+EXCLUDED_FROM_TOOLKIT = (
+    "benchmark",
+    "docs/benchmark",
+    "docs/decisions/0001-benchmark-protocol.md",
+    "docs/decisions/0007-shared-measurement-code.md",
+    "tests",
+)
 CONDITIONS_WITH_TOOLKIT = ("B", "C")
 # A revision passed to Git (a SHA, branch or HEAD~1): never an option, a path or a range.
 GIT_REVISION = re.compile(r"[0-9A-Za-z][0-9A-Za-z._/^~-]{0,254}")
