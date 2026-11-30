@@ -424,10 +424,16 @@ def earliest_doing(kept: dict) -> str | None:
     return None
 
 
+def first_doing(board_doing: list[str], kept: dict) -> str | None:
+    """The first move to Doing: the board's earliest Doing event (`board_doing`, the times of those of the owner's
+    project), and the earliest doing transition only without one."""
+    return min(board_doing) if board_doing else earliest_doing(kept)
+
+
 def estimated_late(planning_created_at: str | None, doing_at: str | None) -> bool | None:
-    """True when the surviving planning comment was created after the earliest doing transition; None when it cannot
-    be told. A local block has no trustworthy creation time: it is not checked and the issue stays in the estimate
-    efficiencies. Without a doing transition the issue stays out of them."""
+    """True when the surviving planning comment was created after the first move to Doing; None when it cannot be
+    told. A local block has no trustworthy creation time: it is not checked and the issue stays in the estimate
+    efficiencies. Without a move to Doing the issue stays out of them."""
     if planning_created_at is None or doing_at is None:
         return None
 
@@ -1563,6 +1569,22 @@ class PlanningReaderTest(unittest.TestCase):
         kept, _ = reconstruct([['{"rec":"block","kind":"cycle","cycle":1}', self.invocation("dev", "complete")]])
         self.assertIsNone(earliest_doing(kept))
         self.assertIsNone(estimated_late("2026-01-05T15:30:00Z", earliest_doing(kept)))
+
+    def test_the_first_move_to_doing_is_the_board_event_and_the_transition_only_without_one(self) -> None:
+        kept, _ = reconstruct([[
+            '{"rec":"block","kind":"cycle","cycle":1}',
+            '{"rec":"transition","status":"doing","at":"2026-01-05T15:00:00Z"}',
+        ]])
+        # A return to Doing is a later event.
+        board = ["2026-01-06T09:00:00Z", "2026-01-05T15:02:00Z"]
+
+        self.assertEqual(first_doing(board, kept), "2026-01-05T15:02:00Z")
+        self.assertEqual(first_doing([], kept), "2026-01-05T15:00:00Z")
+        self.assertIsNone(first_doing([], {}))
+        # The skewed transition alone would mark this issue as late.
+        self.assertFalse(estimated_late("2026-01-05T15:01:00Z", first_doing(board, kept)))
+        self.assertTrue(estimated_late("2026-01-05T15:01:00Z", first_doing([], kept)))
+        self.assertFalse(estimated_late("2026-01-05T15:02:00Z", first_doing(board, kept)))
 
     def test_a_blocked_estimate_in_any_published_block_is_rejected(self) -> None:
         for header in ('{"rec":"block","kind":"cycle","cycle":1}', '{"rec":"block","kind":"planning","requested_by":"po"}'):
