@@ -57,7 +57,7 @@ scripts/
   validate.sh, validate.py           static repository validation
   context_budget.py                  estimate of the context loaded in every session (needs the dev dependency)
 benchmark/                           benchmark harness of ADR 0001 (not installed; see benchmark/README.md)
-process-metrics/                     extractor of process-metrics v1 records into CSV files (not installed; imports the
+process-metrics/                     extractor of process-metrics v1 records and local transcripts into CSV files (not installed; imports the
                                      shared modules of ADR 0007 from benchmark/; see docs/process-metrics.md)
 docs/                                guides, decision records and project templates
 tests/                               isolated automated tests (Python unittest)
