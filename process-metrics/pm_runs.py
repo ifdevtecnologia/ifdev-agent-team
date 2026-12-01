@@ -5,24 +5,14 @@
 
 from __future__ import annotations
 
-import csv
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from pm_files import InputError, read_text
+from pm_cells import parse_value, read_table
 from pm_inputs import ALIAS
 from pm_records import TIMESTAMP, is_timestamp
-from pm_shared import (
-    MODEL_ID,
-    ROLES,
-    VERSION,
-    Column,
-    CsvFormatError,
-    TokenCounts,
-    format_value,
-    parse_rows,
-)
+from pm_shared import MODEL_ID, ROLES, VERSION, Column, TokenCounts
 
 INVOCATIONS_FILE = "invocations.csv"
 PREVIOUS = "previous"
@@ -102,7 +92,6 @@ COLUMNS = (
 )
 NAMES = tuple(column.name for column in COLUMNS)
 FIELD_NAMES = tuple(name for name in NAMES if name in Run.__dataclass_fields__)
-PARSERS = {"int": int, "float": float, "bool": lambda text: text == "true"}
 
 
 def token_cells(tokens: TokenCounts) -> dict[str, object]:
@@ -127,19 +116,8 @@ def sort_key(row: dict[str, object]) -> tuple:
 # Rows of an earlier file
 
 
-def _value(column: Column, text: str) -> object:
-    """The value of a cell; raises ValueError unless writing it again gives the same text."""
-    value = PARSERS.get(column.kind, str)(text) if text else None
-    is_negative = column.kind in ("int", "float") and value is not None and value < 0
-
-    if is_negative or format_value(column, value) != text:
-        raise ValueError("not a value the extractor writes")
-
-    return value
-
-
-def _parse_run(cells: dict[str, str]) -> Run:
-    row = {column.name: _value(column, cells[column.name]) for column in COLUMNS}
+def parse_run(cells: dict[str, str]) -> Run:
+    row = {column.name: parse_value(column, cells[column.name]) for column in COLUMNS}
     tokens = TokenCounts(row["tokens_input"], row["tokens_output"], row["tokens_cache_creation"], row["tokens_cache_read"])
     run = Run(tokens=tokens, **{name: row[name] for name in FIELD_NAMES})
 
@@ -157,17 +135,6 @@ def _parse_run(cells: dict[str, str]) -> Run:
 
 def load_previous(path: Path) -> list[Run]:
     """The runs of an earlier invocations.csv that name an issue, to be linked and placed in a cycle again."""
-    try:
-        rows = parse_rows(read_text(path, PREVIOUS, "invalid_text"), NAMES)
-    except (CsvFormatError, csv.Error):
-        raise InputError(PREVIOUS, "invalid_header_or_row") from None
-
-    runs = []
-
-    for ordinal, (_, cells) in enumerate(rows, start=1):
-        try:
-            runs.append(_parse_run(cells))
-        except (ValueError, OverflowError):
-            raise InputError(f"{PREVIOUS}: row {ordinal}", "invalid_value") from None
+    runs = read_table(path, PREVIOUS, NAMES, parse_run)
 
     return [replace(run, link=LINKED, cycle=None) for run in runs if run.link in (LINKED, NOT_LOADED)]

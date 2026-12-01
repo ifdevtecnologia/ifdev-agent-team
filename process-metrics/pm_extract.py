@@ -14,11 +14,10 @@ only counts, file roles, ordinals and categories, never content. See docs/proces
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
-from typing import NoReturn
 
+from pm_cli import Parser, run
 from pm_files import InputError, check_directory, check_output_directory
 from pm_inputs import LOCAL_DIR, Issue, load_config, load_export, load_local, merge_issues
 from pm_reader import has_label
@@ -29,8 +28,6 @@ from pm_telemetry import DEFAULT_IDLE_CAP_SECONDS, Options, load_telemetry, summ
 
 OUT = "out"
 FILES = (ISSUES_FILE, ROLE_EFFORT_FILE, FINDINGS_FILE, ESCAPED_FILE, INVOCATIONS_FILE)
-INPUT_ERROR = 2
-INTERNAL_ERROR = 3
 
 
 def extract(
@@ -112,19 +109,8 @@ DESCRIPTION = (
 )
 
 
-class _Parser(argparse.ArgumentParser):
-    """Reports a usage error without the arguments, which may hold a path: argparse repeats them."""
-
-    def error(self, message: str) -> NoReturn:
-        words = set(re.findall(r"[\w-]+", message))
-        named = [option for option in re.findall(r"--[a-z-]+", self.format_help()) if option in words]
-        options = f" ({', '.join(dict.fromkeys(named))})" if named else ""
-        self.print_usage(sys.stderr)
-        self.exit(INPUT_ERROR, f"error: arguments: missing_or_invalid{options}\n")
-
-
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = _Parser(prog="pm_extract.py", description=DESCRIPTION)
+    parser = Parser(prog="pm_extract.py", description=DESCRIPTION)
     parser.add_argument("--export", type=Path, action="append", required=True, help="GitHub export (repeatable)")
     parser.add_argument("--config", type=Path, required=True, help="the owner's config")
     parser.add_argument("--out", type=Path, required=True, help="output directory")
@@ -141,23 +127,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    options = Options(args.transcripts, args.previous, args.idle_cap_seconds, args.price_table_version)
 
-    try:
-        options = Options(args.transcripts, args.previous, args.idle_cap_seconds, args.price_table_version)
-        lines = extract(args.export, args.config, args.out, args.local_dir, options)
-    except InputError as error:
-        print(f"error: {error}", file=sys.stderr)
-
-        return INPUT_ERROR
-    except Exception as error:
-        # A traceback could show the content of a comment, so only the type is reported.
-        print(f"error: internal: {type(error).__name__}", file=sys.stderr)
-
-        return INTERNAL_ERROR
-
-    print("\n".join(lines))
-
-    return 0
+    return run(lambda: extract(args.export, args.config, args.out, args.local_dir, options))
 
 
 if __name__ == "__main__":
