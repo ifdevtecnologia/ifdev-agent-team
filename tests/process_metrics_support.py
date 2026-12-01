@@ -111,6 +111,19 @@ def issue(number: int, comments: list[dict] = (), events: list[dict] = (), close
             "timelineItems": connection(list(events)), "references": connection(list(references))}
 
 
+def escaped(moment: str = at("09:00"), **fields: object) -> dict:
+    return label(moment, **{"name": "escaped-defect", **fields})
+
+
+def defect(number: int, *events: dict, created: str = at("12:00"), **fields: object) -> dict:
+    return issue(number, events=list(events or (escaped(),)), created=created, **fields)
+
+
+def delivered(number: int, moment: str | None, *references: dict) -> dict:
+    """An issue that entered To Homologation at <moment>, mentioned by <references>."""
+    return issue(number, events=[board("To Homologation", moment)] if moment else [], references=list(references))
+
+
 def page(issues: list[dict], more: bool = False, repo: str = REPO) -> dict:
     return {"data": {"repository": {"nameWithOwner": repo, "issues": {
         "pageInfo": {"hasNextPage": more, "endCursor": "c"}, "nodes": issues}}}}

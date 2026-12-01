@@ -28,6 +28,9 @@ from process_metrics_support import (
     body,
     bug,
     comment,
+    defect,
+    delivered,
+    escaped,
     estimate,
     finding,
     header,
@@ -956,19 +959,6 @@ class EscapedTrackedTests(ExtractorTestCase):
         config["repos"][REPO]["escaped_tracking_since"] = "2026-01-05"
         self.extract(local_dir=directory, config=config)
         self.assertEqual([self.rows("issues")[0][name] for name in ("first_to_homologation_at", "escaped_tracked")], [at("12:00"), ""])
-
-
-def escaped(moment: str = at("09:00"), **fields: object) -> dict:
-    return label(moment, **{"name": "escaped-defect", **fields})
-
-
-def defect(number: int, *events: dict, created: str = at("12:00"), **fields: object) -> dict:
-    return issue(number, events=list(events or (escaped(),)), created=created, **fields)
-
-
-def delivered(number: int, moment: str | None, *references: dict) -> dict:
-    """An issue that entered To Homologation at <moment>, mentioned by <references>."""
-    return issue(number, events=[board("To Homologation", moment)] if moment else [], references=list(references))
 
 
 class EscapedDefectTests(ExtractorTestCase):
