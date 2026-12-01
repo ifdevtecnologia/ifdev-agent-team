@@ -23,7 +23,16 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     tomllib = None
 
-from test_codex_target import CODEX, CODEX_COPIED, CODEX_LINKED, CODEX_MANAGED, ROLES, SHARED_ADAPTER, CodexTestCase
+from test_codex_target import (
+    CODEX,
+    CODEX_COPIED,
+    CODEX_LINKED,
+    CODEX_MANAGED,
+    ROLES,
+    SHARED,
+    SHARED_ADAPTER,
+    CodexTestCase,
+)
 from test_install import ADDED_SINCE_0004, MANAGED, PRE_0004_COMMIT, SETTINGS_JSON, TARGETS_STATE, snapshot
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +41,7 @@ PRE_CODEX_COMMIT = "2ae9a21"
 HOOK_COMMAND = "bash ~/.claude/hooks/agent-notify-hook.sh"
 READ_ONLY_NOTICE = "This role is read-only, and Codex does not enforce it"
 # Destinations only the codex target owns: a claude-only machine must never get them.
-CODEX_ONLY = sorted(rel for rel in CODEX_MANAGED if rel != SHARED_ADAPTER)
+CODEX_ONLY = sorted(rel for rel in CODEX_MANAGED if rel not in SHARED)
 
 
 def core_agent(role: str) -> tuple[bool, str]:
@@ -140,13 +149,13 @@ class CodexBackupTests(CodexTestCase):
 
 
 class ClaudeTargetUnchangedTests(CodexTestCase):
-    def test_claude_target_installs_exactly_its_34_destinations_and_no_codex_item(self) -> None:
-        self.assertEqual(len(MANAGED), 34)
+    def test_claude_target_installs_exactly_its_35_destinations_and_no_codex_item(self) -> None:
+        self.assertEqual(len(MANAGED), 35)
 
         result = self.install("--target", "claude")
 
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn("34 linked", result.stdout)
+        self.assertIn("35 linked", result.stdout)
         for rel in CODEX_ONLY:
             self.assert_absent(self.home / rel)
         self.assert_absent(self.home / ".agents")
@@ -234,6 +243,8 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         self.install_at_and_pull(PRE_CODEX_COMMIT, "--target", "claude")
         before = snapshot(self.home)
         added = {rel: ("link", str(self.repo_real / MANAGED[rel])) for rel in ADDED_SINCE_0004}
+        # The parent directories that the older install did not need.
+        parents = {rel: ("dir",) for rel in (".local", ".local/share", ".local/share/ifdev-agent-team")}
 
         result = self.run_script("install.sh")
 
@@ -241,7 +252,7 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         self.assertIn(f"{len(added)} linked, 0 copied, 0 backed up, {len(MANAGED) - len(added)} unchanged", result.stdout)
         self.assertEqual(
             {rel: value for rel, value in snapshot(self.home).items() if not rel.startswith(".ifdev-ai-tools/backups")},
-            {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups")}, **added},
+            {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups")}, **parents, **added},
         )
         self.assert_no_codex_only_items()
         self.assertEqual(self.state(), "claude\n")
@@ -254,8 +265,8 @@ class PriorInstallUpgradeTests(unittest.TestCase):
 
         self.assert_ok(result)
         self.assertEqual(self.state(), "claude\ncodex\n")
-        # Installing codex alone does not link the claude items added since the older commit.
-        self.assert_claude_installed(pending=frozenset(ADDED_SINCE_0004))
+        # Installing codex alone does not link the claude-only items added since the older commit.
+        self.assert_claude_installed(pending=frozenset(ADDED_SINCE_0004 - set(SHARED)))
         self.assertEqual((self.home / SETTINGS_JSON).read_text(), settings)
         for destination, source in CODEX_LINKED.items():
             self.assertEqual(os.readlink(self.home / destination), str(self.repo_real / source), destination)

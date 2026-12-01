@@ -17,6 +17,8 @@ Put the project's shared instructions in one `AGENTS.md` at the repository root.
 
 Personal, machine-specific notes go in a git-ignored `CLAUDE.local.md`, never in the shared files. The Codex loading behavior comes from [decision record 0003](decisions/0003-multi-agent-portability.md); the Claude Code behavior from the official documentation ([memory](https://code.claude.com/docs/en/memory), [subagents](https://code.claude.com/docs/en/sub-agents), [skills](https://code.claude.com/docs/en/skills)).
 
+The AIs, models and efforts you prefer are personal too, and no project can set them: they go in your own file, outside every repository. Today that file can only be written and checked; see [second-ai.md](second-ai.md).
+
 ## What stays global and what goes in the project
 
 | Global (this toolkit) | Project (versioned in each repository) |

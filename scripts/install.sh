@@ -15,9 +15,10 @@ usage() {
   cat <<'EOF'
 Usage: scripts/install.sh [--target claude|codex|all]... [--dry-run]
 
-Creates symlinks in $HOME for the items of the chosen targets (claude: thirty-three
-items below ~/.claude and ~/.codex/notify; codex: twenty-nine items below ~/.codex
-and ~/.agents/skills, one of them the notify adapter both targets share) and
+Creates symlinks in $HOME for the items of the chosen targets (claude: thirty-five
+items below ~/.claude, ~/.codex/notify and ~/.local/share/ifdev-agent-team; codex:
+thirty-one items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
+both targets share the Codex notify adapter and the second-ai runtime) and
 records the installed targets in ~/.ifdev-ai-tools/targets. The eighteen Codex
 custom agents (~/.codex/agents/<role>.toml) are regular-file copies instead,
 because Codex does not load a symlinked one: their checksums are recorded in

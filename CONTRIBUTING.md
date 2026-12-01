@@ -28,7 +28,7 @@ Edit the tool-neutral sources in `core/` and the tool-specific files in `targets
 ```bash
 python3 -m pip install -r requirements-dev.txt   # once
 git ls-files -z '*.sh' | xargs -0 shellcheck
-ruff check scripts tests benchmark process-metrics
+ruff check scripts tests benchmark process-metrics second-ai
 for script in scripts/*.sh scripts/lib/*.sh; do bash -n "$script"; done
 python3 scripts/build_targets.py --check
 ./scripts/validate.sh

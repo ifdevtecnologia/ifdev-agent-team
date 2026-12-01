@@ -54,6 +54,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   and series with another model, tool, toolkit, price version or idle cap are never pooled. It is
   internal and descriptive, with no control group; it uses no network, clock or model and the same
   inputs give byte-identical files. See `docs/process-metrics.md`.
+- Personal AI settings: a file of your own, `~/.config/ifdev-agent-team/ai.md`, may say which AIs
+  you use and the AI, model and effort of each phase, and where a second validation by another AI
+  may happen. A new command, installed for both targets, checks it and prints the settings in
+  effect, or every problem with its line and without its values. The check starts no AI and no
+  session reads the file yet: another AI, a model or an effort for a phase and the second
+  validation are reported as "not supported yet". The installer never creates, changes or removes
+  the file. See `docs/second-ai.md` and decision record 0008.
 
 ### Changed
 - `issues.csv` of the `process-metrics` extractor has three new columns,
@@ -120,6 +127,11 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    (`nested_page_incomplete`): add it to `skip_issues`, but copy `invocations.csv` first, since
    skipping also drops the rows kept by `--previous` and can change the links of escaped defects.
    The extractor is not installed, so this needs no installer rerun.
+5. Rerun `./scripts/install.sh` to link the new runtime of the personal AI settings at
+   `~/.local/share/ifdev-agent-team/second-ai`. On a machine where `~/.local` or `~/.local/share` is
+   a symbolic link, the installer, also when uninstalling, refuses before changing anything, as for
+   any symlinked parent: replace it with a real directory first. Nothing else changes, and you need
+   no settings file.
 
 ## 0.2.0 - 2026-11-12
 

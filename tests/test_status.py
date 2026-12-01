@@ -16,8 +16,9 @@ from test_install import LEGACY_SOURCES, MANAGED, REPO_ROOT, InstallerTestCase, 
 
 ALL = ("--target", "all")
 CLAUDE_ITEMS = len(MANAGED)
-# The codex target owns thirty items, one of them the notify adapter shared with claude.
-ALL_ITEMS = CLAUDE_ITEMS + 29
+# The codex target owns thirty-one items, two of them shared with claude (the notify adapter and the runtime).
+CODEX_ITEMS = 31
+ALL_ITEMS = CLAUDE_ITEMS + CODEX_ITEMS - 2
 ITEM_LINE = re.compile(r"^(\S+)\s+~/(\S+)$")
 
 
@@ -150,7 +151,7 @@ class InstalledStatusTests(StatusTestCase):
 
         self.assert_ok(result)
         items = self.items(result)
-        self.assertEqual(len(items), ALL_ITEMS - CLAUDE_ITEMS + 1)
+        self.assertEqual(len(items), CODEX_ITEMS)
         self.assertNotIn(".claude/CLAUDE.md", items)
         self.assertNotIn("hooks (", result.stdout)
 

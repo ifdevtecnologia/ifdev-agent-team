@@ -44,6 +44,7 @@ FIXTURE_ITEMS = (
     "targets",
     "claude",
     "codex",
+    "second-ai",
     "scripts",
     "tests",
 )

@@ -54,9 +54,10 @@ MANAGED = {
     ".claude/hooks/agent-notify.sh": "scripts/agent-notify.sh",
     ".claude/hooks/agent-notify-hook.sh": "targets/claude/hooks/agent-notify-hook.sh",
     ".codex/notify/agent-notify-codex.sh": "targets/codex/notify/agent-notify-codex.sh",
+    ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics"}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".local/share/ifdev-agent-team/second-ai"}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",
@@ -152,7 +153,7 @@ class InstallerTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.repo = self.tmp / "repo with spaces"
         ignore = shutil.ignore_patterns("__pycache__")
-        for name in ("scripts", "core", "dist", "targets", "claude", "codex"):
+        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai"):
             shutil.copytree(REPO_ROOT / name, self.repo / name, symlinks=True, ignore=ignore)
         self.repo_real = self.repo.resolve()
         self.home = self.tmp / "home dir"
