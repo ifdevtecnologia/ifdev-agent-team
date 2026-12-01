@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import os
 import re
 import shutil
@@ -168,11 +170,16 @@ class CommandTests(ReportTestCase):
                 self.assert_refused("error: seed: not_a_non_negative_integer\n", *self.argv(), f"--seed={seed}")
 
     def test_ac19_missing_and_unknown_options_show_names_only(self) -> None:
-        for argv, options in (((), "(--input, --out, --month, --as-of)"), ((*self.argv(), "--public", SECRET), "")):
-            with self.subTest(argv=argv), self.assertRaises(SystemExit) as caught:
-                self.run_main(*argv)
+        for argv, options in (((), " (--input, --out, --month, --as-of)"), ((*self.argv(), "--public", SECRET), "")):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
 
-            self.assertEqual(caught.exception.code, 2)
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    pm_report.main([str(arg) for arg in argv])
+
+                self.assertEqual(caught.exception.code, 2)
+                self.assertNotIn(SECRET, err.getvalue())
+                self.assertEqual(err.getvalue().splitlines()[-1], f"error: arguments: missing_or_invalid{options}")
 
         usage = subprocess.run([sys.executable, str(EXTRACTOR_DIR / "pm_report.py"), "--public", SECRET],
                                capture_output=True, text=True, timeout=60, check=False)
@@ -274,10 +281,10 @@ class InputTests(ReportTestCase):
             headers = [names[:-1], [*names, "extra"], [names[1], names[0], *names[2:]],
                        [column for column in names if column not in removed.get(name, (names[0],))]]
 
-            for header in headers:
-                with self.subTest(file=name, header=header):
+            for changed in headers:
+                with self.subTest(file=name, header=changed):
                     small().write(self.csv)
-                    (self.csv / name).write_text(",".join(header) + "\n")
+                    (self.csv / name).write_text(",".join(changed) + "\n")
                     self.assert_refused(f"error: {name}: invalid_header_or_row\n")
 
             small().write(self.csv)

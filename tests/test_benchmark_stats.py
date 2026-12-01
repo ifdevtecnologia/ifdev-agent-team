@@ -80,8 +80,8 @@ class BootstrapTests(unittest.TestCase):
     def test_ac16_more_than_5_percent_discarded_has_no_interval(self) -> None:
         for discarded, is_shown in ((499, True), (500, True), (501, False)):
             with self.subTest(discarded=discarded):
-                calls = iter(range(stats.RESAMPLES))
-                found = stats.bootstrap_interval([1, 2], lambda _: None if next(calls) < discarded else 1.0, "k")
+                values = iter([None] * discarded + [1.0] * (stats.RESAMPLES - discarded))
+                found = stats.bootstrap_interval([1, 2], lambda _, values=values: next(values), "k")
                 self.assertEqual(found.discarded, discarded)
                 self.assertEqual((found.low, found.high), (1.0, 1.0) if is_shown else (None, None))
 
