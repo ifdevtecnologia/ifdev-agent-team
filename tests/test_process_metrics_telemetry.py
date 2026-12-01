@@ -38,6 +38,7 @@ from test_benchmark_transcripts import FIXTURE, FIXTURE_META
 sys.path.insert(0, str(EXTRACTOR_DIR))
 
 import pm_reader  # noqa: E402
+import pm_runs  # noqa: E402
 import pm_telemetry  # noqa: E402
 import pm_transcripts  # noqa: E402
 from pm_shared import PriceRow, PriceTableError  # noqa: E402
@@ -45,6 +46,19 @@ from pm_shared import PriceRow, PriceTableError  # noqa: E402
 DOING = board("Doing", at("09:30"))
 SAMPLE = {"trusted_logins": ["octo-user"], "repos": {"example-owner/sample": {"alias": "p1", "kind": "own"}}}
 SECOND_SESSION = "22222222-2222-3333-4444-555555555555"
+# Written by the extractor of d47b6fa, before issue #104.
+OLD_INVOCATIONS = (
+    "repo_alias,issue_number,role,phase,cycle,link,started_at,ended_at,active_min,human_wait_min,idle_min,idle_cap_s,"
+    "tokens_input,tokens_output,tokens_cache_creation,tokens_cache_read,tokens_total,cost_usd_eq,price_table_version,"
+    "model_id,models,tool,toolkit_sha,incomplete\n",
+    ",,dev,,,no_line,,,1,0,0,300,10,20,30,40,100,0.000598,2026-11-29,claude-opus-5-5,1,claude-code,,false\n",
+    "p1,1,dev,execution,1,linked,2026-01-05T10:00:00.000Z,2026-01-05T10:03:00Z,3,0,0,300,123,456,789,12345,13713,0.016026,"
+    "2026-11-29,claude-opus-5-5,1,claude-code,,false\n",
+    "p1,1,qa,estimation,,linked,2026-01-05T10:07:00.000Z,2026-01-05T10:20:00Z,0,0,13,300,10,20,30,40,100,0.000598,2026-11-29,"
+    "claude-opus-5-5,1,claude-code,,false\n",
+    "p1,2,dev,execution,,issue_not_loaded,2026-01-05T10:30:00.000Z,2026-01-05T10:31:00Z,1,0,0,300,10,20,30,40,100,,2026-11-29,"
+    "other,1,claude-code,,false\n",
+)
 TOKENS = ("tokens_input", "tokens_output", "tokens_cache_creation", "tokens_cache_read", "tokens_total")
 
 
@@ -926,6 +940,29 @@ class PreviousTests(TelemetryTestCase):
         self.measure(*self.issues, previous=previous)
         self.assertEqual([row["link"] for row in self.rows("invocations")], ["no_line", "linked"])
         self.assertEqual((self.rows("invocations")[1:], self.rows("role_effort")), (linked, effort))
+
+    def test_an_earlier_file_is_read_and_written_again_as_before(self) -> None:
+        """AC12 of issue #104: the header is frozen, so decision record 0007 (point 7) needs no reader."""
+        self.assertEqual(",".join(pm_runs.NAMES) + "\n", OLD_INVOCATIONS[0])
+        previous = self.write("previous.csv", "".join(OLD_INVOCATIONS))
+        (self.tmp / "projects/-work").mkdir(parents=True)
+
+        for projects in (("-work",), ()):
+            self.measure(*self.issues, previous=previous, projects=projects)
+            self.assertEqual((self.out / "invocations.csv").read_text(encoding="utf-8"), OLD_INVOCATIONS[0] + "".join(OLD_INVOCATIONS[2:]))
+
+        rows = {(row["role"], row["phase"]): row for row in self.rows("role_effort")}
+        self.assertEqual([(key, row["active_min"], row["cost_usd_eq"], row["eff_time"], row["checks_run"], row["checks_blocked"])
+                          for key, row in rows.items()],
+                         [(("dev", "execution"), "3", "0.016026", "0.1", "1", "0"), (("qa", "estimation"), "0", "0.000598", "", "", "")])
+
+        # The same transcripts give the same file as d47b6fa did, the unlinked row included.
+        self.run_of("a1", tokens=(123, 456, 789, 12345))
+        self.run_of("a2", start="10:07", end="10:20", role="qa", phase="estimate")
+        self.run_of("a3", start="10:30", end="10:31", number=2, model="claude-unknown-9")
+        self.transcript("z", said(at("10:00"), "unlinked"), reply("m9", at("10:01")))
+        self.measure(*self.issues)
+        self.assertEqual((self.out / "invocations.csv").read_text(encoding="utf-8"), "".join(OLD_INVOCATIONS))
 
     def test_ac37_invalid_files_are_refused(self) -> None:
         self.run_of("a1")

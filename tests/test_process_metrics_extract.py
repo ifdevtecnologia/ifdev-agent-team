@@ -36,6 +36,7 @@ from process_metrics_support import (
     label,
     page,
     planning,
+    reference,
     resolution,
     transition,
 )
@@ -52,15 +53,16 @@ DOING = board("Doing", at("10:00"))
 HEADERS = {
     "issues": "repo_alias,issue_number,repo_kind,source,planning_status,requested_by,planning_created_at,first_doing_at,"
               "first_doing_source,"
-              "estimate_before_doing,scope_change,eff_eligible,last_to_homologation_at,"
-              "last_to_homologation_source,closed_at,closed_reason,cycles,findings,defects,"
+              "estimate_before_doing,scope_change,eff_eligible,first_to_homologation_at,first_to_homologation_source,last_to_homologation_at,"
+              "last_to_homologation_source,closed_at,closed_reason,escaped_tracked,cycles,findings,defects,"
               "improvements,test_bugs,recurrences,unresolved_findings,invocations,records_valid,records_rejected,"
               "blocks_duplicate,blocks_conflict,comments_malformed,comments_edited,coverage",
     "role_effort": "repo_alias,issue_number,role,cycle,phase,planned,invocations,invocations_by_main,"
-                   "invocations_transcript,estimate_min,estimate_usd_eq,estimate_tokens,active_min,cost_usd_eq,tokens_input,tokens_output,"
+                   "invocations_transcript,checks_run,checks_blocked,estimate_min,estimate_usd_eq,estimate_tokens,active_min,cost_usd_eq,tokens_input,tokens_output,"
                    "tokens_cache_creation,tokens_cache_read,tokens_total,eff_time,eff_cost,eff_tokens,source",
     "findings": "repo_alias,issue_number,cycle,finding_id,role,kind,severity,test_bug,criterion,criterion_type,class,"
                 "evidence,root_cause_key,classified_by,recurrence,resolution,reason",
+    "escaped_defects": "repo_alias,issue_number,origin_issue_number,opened_at,link",
     "invocations": "repo_alias,issue_number,role,phase,cycle,link,started_at,ended_at,active_min,human_wait_min,"
                    "idle_min,idle_cap_s,tokens_input,tokens_output,tokens_cache_creation,tokens_cache_read,"
                    "tokens_total,cost_usd_eq,price_table_version,model_id,models,tool,toolkit_sha,incomplete",
@@ -301,6 +303,28 @@ class PlanningTests(ExtractorTestCase):
         self.assertEqual(self.issue_row(block, events=events)["last_to_homologation_at"], at("16:00"))
         self.assertEqual(self.issue_row(block)["last_to_homologation_at"], at("13:00"))
 
+    def test_first_to_homologation_is_the_earliest(self) -> None:
+        """AC1 and AC2 of issue #104."""
+        block = comment(cycle(2, transition("to_homologation", at("07:00"))), at("13:01"), 3)
+        first = comment(cycle(1, transition("to_homologation", at("13:30")), transition("to_homologation", at("13:00"))), at("13:02"), 2)
+        events = [board("To Homologation", at("15:00")), board("To Homologation", at("10:00")),
+                  board("To Homologation", at("06:00"), project="PVT_other"), board("Homologation", at("05:00"))]
+        names = ("first_to_homologation_at", "first_to_homologation_source", "last_to_homologation_at", "last_to_homologation_source")
+
+        for comments, moves, expected in (
+            ((first, block), events, (at("10:00"), "board", at("15:00"), "board")),
+            # The lowest cycle comes first, then the time; the last one takes the highest cycle.
+            ((first, block), events[2:], (at("13:00"), "transition", at("07:00"), "transition")),
+            ((), events[2:], ("", "", "", "")),
+        ):
+            with self.subTest(expected=expected):
+                row = self.issue_row(*comments, events=moves)
+                self.assertEqual(tuple(row[name] for name in names), expected)
+
+        local = self.local(5, cycle(1, transition("to_homologation", at("12:00"))))
+        self.extract(local_dir=local)
+        self.assertEqual([self.rows("issues")[0][name] for name in names], [at("12:00"), "transition"] * 2)
+
     def test_ac15_scope_change_is_the_last_trusted_label_event(self) -> None:
         cases = {
             "labelled": ([label(at("12:00"))], "true"),
@@ -405,6 +429,19 @@ class RoleEffortTests(ExtractorTestCase):
 
         for row, column in itertools.product(rows.values(), PENDING_COLUMNS):
             self.assertEqual(row[column], "")
+
+    def test_the_checks_of_a_row_are_the_sums_of_its_valid_records(self) -> None:
+        """AC3 of issue #104."""
+        rows = self.role_rows(
+            cycle(1, invocation("qa", 1, "not_ready", run=6, blocked=1), invocation("qa", 1, "ready", run=4, blocked=0),
+                  invocation("dev", 1, "complete", 10, run=3, blocked=2), invocation("dev", 1, "complete", run=5),
+                  invocation("reviewer", 1, "findings", run=0)),
+            cycle(2, invocation("qa", 2, "ready", run=7), invocation("qa", 1, "ready", run=9)),
+            plan=planning("qa", "privacy-reviewer"),
+        )
+        self.assertEqual({key: (row["checks_run"], row["checks_blocked"]) for key, row in rows.items()}, {
+            ("qa", "1"): ("10", "1"), ("dev", "1"): ("8", "2"), ("reviewer", "1"): ("0", "0"), ("qa", "2"): ("7", "0"),
+            ("privacy-reviewer", ""): ("", "")})
 
 
 class SkippedIssueTests(ExtractorTestCase):
@@ -519,7 +556,10 @@ class PrivacyTests(ExtractorTestCase):
             comment(f"{MARKER}\n{sentinel}", at("11:00"), 3),
             comment(lines, at("11:00"), 4, login=sentinel),
         ], [board(sentinel, at("10:00")), label(at("10:00"), name=sentinel), label(at("10:00"), login=sentinel),
-            {"__typename": sentinel}])
+            label(at("10:00"), name="escaped-defect"), label(at("10:00"), name=f"escaped-defect {sentinel}"),
+            {"__typename": sentinel}],
+            references=[reference(2, login=sentinel), {**reference(2), sentinel: sentinel}, {"__typename": sentinel},
+                        {**reference(None), "source": {"__typename": sentinel, "title": sentinel}}])
         noisy["title"] = noisy["body"] = sentinel
         self.extract(noisy)
         self.assertNotIn(sentinel, self.outputs())
@@ -532,12 +572,20 @@ class PrivacyTests(ExtractorTestCase):
         config = copy.deepcopy(CONFIG)
         config["repos"][REPO]["alias"] = sentinel.upper()
         unknown = {**CONFIG, sentinel: 1}
+        second = {"a/b": {"alias": "p2", "kind": "own"}}
+        bad_date = {**CONFIG, "repos": {**CONFIG["repos"], "a/b": {**second["a/b"], "escaped_tracking_since": sentinel}}}
+        unknown_in_repo = {**CONFIG, "repos": {**CONFIG["repos"], "a/b": {**second["a/b"], sentinel: 1}}}
+        bad_reference = issue(1, references=[reference(2)])
+        bad_reference["references"]["nodes"][0]["source"]["number"] = sentinel
         cases = (
             ([page([issue(2), bad_time])], CONFIG, "error: export 1: issue 2: invalid_field\n"),
             ([page([], repo=f"{sentinel}/x")], CONFIG, "error: export 1: unmapped_repository\n"),
             ([{"errors": [{"message": sentinel}]}], CONFIG, "error: export 1: graphql_errors\n"),
             (f'{{"{sentinel}"', CONFIG, "error: export 1: invalid_json\n"),
             ([page([])], config, "error: config: repository 1: invalid_alias\n"),
+            ([page([])], bad_date, "error: config: repository 2: invalid_field\n"),
+            ([page([])], unknown_in_repo, "error: config: repository 2: unknown_field\n"),
+            ([page([issue(2), bad_reference])], CONFIG, "error: export 1: issue 2: invalid_field\n"),
             ([page([])], unknown, "error: config: unknown_field\n"),
             ([page([])], f"{{{sentinel}", "error: config: invalid_json\n"),
         )
@@ -569,7 +617,8 @@ class PrivacyTests(ExtractorTestCase):
                 self.assert_refused(self.run_pages([page([])], config=config), "alias_reveals_a_name")
 
     def test_ac24_every_text_column_is_closed_and_never_starts_a_formula(self) -> None:
-        for columns in (pm_tables.ISSUE_COLUMNS, pm_tables.ROLE_COLUMNS, pm_tables.FINDING_COLUMNS, pm_runs.COLUMNS):
+        for columns in (pm_tables.ISSUE_COLUMNS, pm_tables.ROLE_COLUMNS, pm_tables.FINDING_COLUMNS, pm_tables.ESCAPED_COLUMNS,
+                        pm_runs.COLUMNS):
             for column in columns:
                 for first in "=+-@\t\r":
                     self.assertFalse(any(value.startswith(first) for value in column.vocab), column.name)
@@ -590,6 +639,10 @@ class RefusalTests(ExtractorTestCase):
                               {**CONFIG, "repos": {REPO: {"kind": "own"}}}, {**CONFIG, "repos": {REPO: {"alias": "p1"}}}, []],
             "invalid_field": [{**CONFIG, "trusted_logins": LOGIN}, {**CONFIG, "repos": []},
                               {**CONFIG, "repos": {REPO: {**entry, "kind": "other"}}},
+                              *({**CONFIG, "repos": {REPO: {**entry, "escaped_tracking_since": value}}}
+                                for value in ("", "2026-13-01", "2027-02-29", "2026-1-5", "20260105", "2026-01-05T00:00:00Z",
+                                              "2026-01-05\n", "\u0662\u0660\u0662\u0666-01-05", "0000-01-01", 20260105, True, None,
+                                              ["2026-01-05"])),
                               {**CONFIG, "repos": {REPO: {**entry, "project": 1}}},
                               {**CONFIG, "repos": {REPO: {**entry, "project": "PVT_"}}},
                               {**CONFIG, "repos": {REPO: {**entry, "project": "PVT_a b"}}},
@@ -616,9 +669,10 @@ class RefusalTests(ExtractorTestCase):
 
     def test_export_problems(self) -> None:
         def broken(key: str, value: object, where: str = "comment") -> list[dict]:
-            full = issue(1, [copy.deepcopy(PLAN)], [copy.deepcopy(DOING), label(at("12:00"))])
+            full = issue(1, [copy.deepcopy(PLAN)], [copy.deepcopy(DOING), label(at("12:00"))],
+                         references=[reference(2)])
             target = {"comment": full["comments"]["nodes"][0], "issue": full, "board": full["timelineItems"]["nodes"][0],
-                      "label": full["timelineItems"]["nodes"][1]}[where]
+                      "label": full["timelineItems"]["nodes"][1], "reference": full["references"]["nodes"][0]}[where]
 
             if value is KeyError:
                 del target[key]
@@ -631,25 +685,36 @@ class RefusalTests(ExtractorTestCase):
         more["comments"]["pageInfo"]["hasNextPage"] = True
         more_events = issue(1)
         more_events["timelineItems"]["pageInfo"]["hasNextPage"] = True
+        null_reference = issue(1, references=[None])
+        more_references = issue(1)
+        more_references["references"]["pageInfo"]["hasNextPage"] = True
         cases = {
             "invalid_json": ["{", "[NaN]", "{}\n{", "{\n}"],
             "empty_export": ["", "\n \n"],
             "graphql_errors": [[{**page([]), "errors": []}], [page([], more=True), {"errors": [{}], "data": None}]],
             "unmapped_repository": [[page([], repo="a/b")]],
             "incomplete_pages": [[page([], more=True)], [page([]), page([])]],
-            "nested_page_incomplete": [[page([more])], [page([more_events])]],
+            "nested_page_incomplete": [[page([more])], [page([more_events])], [page([more_references])]],
             "repeated_issue": [[page([issue(1)], more=True), page([issue(1)])]],
             "missing_field": ["null", "[]", [[page([])]], [{}], [{"data": {}}], *(broken(key, KeyError) for key in PLAN),
                               *(broken(key, KeyError, "issue") for key in issue(1)), broken("status", KeyError, "board"),
                               broken("project", KeyError, "board"), broken("actor", KeyError, "label"), broken("author", {"login": LOGIN}),
                               broken("actor", {"login": LOGIN}, "label"), broken("project", {"number": 1}, "board"),
+                              *(broken(key, KeyError, "reference") for key in reference(2)), broken("source", {}, "reference"),
+                              broken("source", {"__typename": "Issue"}, "reference"), broken("actor", {"login": LOGIN}, "reference"),
+                              broken("references", {"nodes": []}, "issue"), [page([null_reference])],
                               [page([None])]],
             "invalid_field": [[{"data": None}], broken("createdAt", "2026-01-05"), broken("databaseId", "7"),
                               broken("databaseId", True), broken("body", None), broken("lastEditedAt", "x"),
                               broken("author", "x"), broken("number", 0, "issue"), broken("closedAt", 5, "issue"),
                               broken("createdAt", None, "board"), broken("project", 1, "board"),
                               broken("label", None, "label"), broken("stateReason", "SENTINEL", "issue"),
-                              broken("stateReason", "completed", "issue"), broken("project", {"id": 1}, "board")],
+                              broken("stateReason", "completed", "issue"), broken("project", {"id": 1}, "board"),
+                              broken("createdAt", None, "issue"), broken("createdAt", "x", "reference"),
+                              broken("references", None, "issue"),
+                              broken("isCrossRepository", "false", "reference"), broken("source", None, "reference"),
+                              *(broken("source", {"__typename": "Issue", "number": value}, "reference")
+                                for value in (0, -2, "2", True, None))],
         }
 
         for category, exports in cases.items():
@@ -713,7 +778,7 @@ class RefusalTests(ExtractorTestCase):
         (self.tmp / "linked").symlink_to(self.tmp / "disk")
         self.out = self.tmp / "linked" / "new"
         self.extract(issue(1))
-        self.assertEqual(len(list((self.tmp / "disk" / "new").iterdir())), 4)
+        self.assertEqual(len(list((self.tmp / "disk" / "new").iterdir())), 5)
         (self.tmp / "broken").symlink_to(self.tmp / "absent")
         self.out = self.tmp / "broken" / "new"
         self.assert_refused(self.run_pages([page([])]), "missing_or_not_a_directory")
@@ -799,7 +864,7 @@ class DeterminismTests(ExtractorTestCase):
             self.assertEqual({stat.S_IMODE(path.stat().st_mode) for path in out.iterdir()}, {0o600})
 
         self.assertEqual(results[0], results[1])
-        self.assertEqual(sorted(results[0]), ["findings.csv", "invocations.csv", "issues.csv", "role_effort.csv"])
+        self.assertEqual(sorted(results[0]), ["escaped_defects.csv", "findings.csv", "invocations.csv", "issues.csv", "role_effort.csv"])
 
     def test_ac27_zero_issues_gives_header_only_files(self) -> None:
         self.extract()
@@ -862,6 +927,191 @@ class DeterminismTests(ExtractorTestCase):
         self.assertIn(pm_extract.DESCRIPTION.split()[0], out.getvalue())
 
 
+class EscapedTrackedTests(ExtractorTestCase):
+    """AC4 of issue #104."""
+
+    def tracked(self, since: str | None, *events: dict, **kwargs: object) -> str:
+        config = copy.deepcopy(CONFIG)
+
+        if since is not None:
+            config["repos"][REPO]["escaped_tracking_since"] = since
+
+        return self.issue_row(events=list(events), config=config, **kwargs)["escaped_tracked"]
+
+    def test_the_first_entry_is_compared_with_the_start_of_the_day(self) -> None:
+        last = board("To Homologation", "2026-03-01T00:00:00Z")
+
+        for moment, expected in (("2026-01-04T23:59:59Z", "false"), ("2026-01-05T00:00:00Z", "true"), (at("10:00"), "true")):
+            with self.subTest(moment=moment):
+                self.assertEqual(self.tracked("2026-01-05", board("To Homologation", moment), last), expected)
+
+        self.assertEqual(self.tracked("2028-02-29", last), "false")
+        self.assertEqual(self.tracked(None, last), "false")
+
+    def test_unknown_without_a_homologation_time_or_an_export(self) -> None:
+        self.assertEqual(self.tracked("2026-01-05"), "")
+        self.assertEqual(self.tracked(None), "")
+        directory = self.local(5, cycle(1, transition("to_homologation", at("12:00"))))
+        config = copy.deepcopy(CONFIG)
+        config["repos"][REPO]["escaped_tracking_since"] = "2026-01-05"
+        self.extract(local_dir=directory, config=config)
+        self.assertEqual([self.rows("issues")[0][name] for name in ("first_to_homologation_at", "escaped_tracked")], [at("12:00"), ""])
+
+
+def escaped(moment: str = at("09:00"), **fields: object) -> dict:
+    return label(moment, **{"name": "escaped-defect", **fields})
+
+
+def defect(number: int, *events: dict, created: str = at("12:00"), **fields: object) -> dict:
+    return issue(number, events=list(events or (escaped(),)), created=created, **fields)
+
+
+def delivered(number: int, moment: str | None, *references: dict) -> dict:
+    """An issue that entered To Homologation at <moment>, mentioned by <references>."""
+    return issue(number, events=[board("To Homologation", moment)] if moment else [], references=list(references))
+
+
+class EscapedDefectTests(ExtractorTestCase):
+    """AC8 to AC11 of issue #104."""
+
+    LINKS = ("linked", "ambiguous_origin", "before_homologation", "no_origin")
+
+    def found(self, *issues: dict, **kwargs: object) -> list[tuple[str, ...]]:
+        self.extract(*issues, **kwargs)
+        rows = [tuple(row.values()) for row in self.rows("escaped_defects")]
+
+        for link in self.LINKS:
+            self.assertEqual(self.counted(f"escaped_{link}"), sum(row[-1] == link for row in rows))
+
+        return rows
+
+    def test_ac8_the_last_trusted_label_event_decides(self) -> None:
+        removed = escaped(at("10:00"), added=False)
+        cases = {
+            "labelled": ([escaped()], True, 0),
+            "any case": ([escaped(name="Escaped-DEFECT")], True, 0),
+            "removed": ([escaped(), removed], False, 0),
+            "added again": ([escaped(), removed, escaped(at("11:00"))], True, 0),
+            "same second": ([escaped(), escaped(added=False)], True, 0),
+            "removed by an untrusted account": ([escaped(), escaped(at("10:00"), added=False, login="intruder")], True, 0),
+            "untrusted": ([escaped(login="intruder")], False, 1),
+            "deleted account": ([escaped(login=None)], False, 1),
+            "bot with a trusted login": ([{**escaped(), "actor": {"__typename": "Bot", "login": LOGIN}}], False, 1),
+            "untrusted after a trusted removal": ([escaped(), removed, escaped(at("11:00"), login="intruder")], False, 1),
+            "untrusted, then removed by a trusted one": ([escaped(login="intruder"), removed], False, 0),
+            "untrusted, then removed by another": ([escaped(login="intruder"), escaped(at("10:00"), added=False, login="x")], False, 0),
+            "trusted after an untrusted one": ([escaped(login="intruder"), escaped(at("10:00"))], True, 0),
+            "other labels": ([label(at("09:00")), escaped(name="escaped-defects"), escaped(name=" escaped-defect")], False, 0),
+        }
+
+        for name, (events, counts, untrusted) in cases.items():
+            for ordered in (events, events[::-1]):
+                with self.subTest(case=name):
+                    expected = [("p1", "7", "", at("12:00"), "no_origin")] if counts else []
+                    self.assertEqual(self.found(defect(7, *ordered)), expected)
+                    self.assertEqual(self.counted("escaped_labels_untrusted"), untrusted)
+
+        # The two labels do not touch each other.
+        self.assertEqual(self.rows("issues")[0]["scope_change"], "true")
+        self.extract(defect(7))
+        self.assertEqual(self.rows("issues")[0]["scope_change"], "false")
+
+    def test_ac9_the_origin_is_the_only_one_homologated_when_the_defect_was_opened(self) -> None:
+        mention = reference(7)
+        cases = {
+            "one": ([delivered(1, at("10:00"), mention)], "1", "linked"),
+            "at the same second": ([delivered(1, at("12:00"), mention)], "1", "linked"),
+            "one second later": ([delivered(1, "2026-01-05T12:00:01Z", mention)], "", "before_homologation"),
+            "repeated mentions": ([delivered(1, at("10:00"), mention, mention)], "1", "linked"),
+            "two": ([delivered(1, at("10:00"), mention), delivered(2, at("11:00"), mention)], "", "ambiguous_origin"),
+            "one and a later one": ([delivered(1, at("10:00"), mention), delivered(2, at("13:00"), mention)], "1", "linked"),
+            "one and one never": ([delivered(1, None, mention), delivered(2, at("10:00"), mention)], "2", "linked"),
+            "never and later": ([delivered(1, None, mention), delivered(2, at("13:00"), mention)], "", "before_homologation"),
+            "never": ([delivered(1, None, mention)], "", "no_origin"),
+            "none": ([delivered(1, at("10:00"))], "", "no_origin"),
+            "another defect's mention": ([delivered(1, at("10:00"), reference(8))], "", "no_origin"),
+        }
+
+        for name, (others, origin, link) in cases.items():
+            for ordered in (others, others[::-1]):
+                with self.subTest(case=name):
+                    self.assertEqual(self.found(defect(7), *ordered), [("p1", "7", origin, at("12:00"), link)])
+
+    def test_ac9_the_first_homologation_counts_also_from_a_transition(self) -> None:
+        twice = issue(1, events=[board("To Homologation", at("13:00")), board("To Homologation", at("10:00"))], references=[reference(7)])
+        self.assertEqual(self.found(defect(7), twice)[0][2:], ("1", at("12:00"), "linked"))
+        block = comment(cycle(1, transition("to_homologation", at("10:00"))), at("10:01"))
+        self.assertEqual(self.found(defect(7), issue(1, [block], references=[reference(7)]))[0][-1], "linked")
+        directory = self.local(1, cycle(1, transition("to_homologation", at("10:00"))))
+        self.assertEqual(self.found(defect(7), issue(1, references=[reference(7)]), local_dir=directory)[0][-1], "linked")
+
+    def test_ac10_untrusted_and_foreign_mentions_never_link(self) -> None:
+        cases = {
+            "untrusted": reference(7, login="intruder"),
+            "bot": reference(7, typename="Bot"),
+            "deleted": reference(7, login=None),
+            "pull request": reference(None),
+            "pull request with the number": {**reference(None), "source": {"__typename": "PullRequest", "number": 7}},
+            "cross-repository": reference(7, cross=True),
+            "another event": {**reference(7), "__typename": "MentionedEvent"},
+        }
+
+        for name, mention in cases.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.found(defect(7), delivered(1, at("10:00"), mention))[0][2:], ("", at("12:00"), "no_origin"))
+                # It does not make a real origin ambiguous either.
+                found = self.found(defect(7), delivered(1, at("10:00"), reference(7)), delivered(2, at("10:00"), mention))
+                self.assertEqual(found[0][2:], ("1", at("12:00"), "linked"))
+
+        self.assertEqual(self.found(defect(7), delivered(1, at("10:00"), reference(7, login=LOGIN.upper())))[0][-1], "linked")
+
+    def test_ac9_a_defect_is_never_its_own_origin(self) -> None:
+        events = (escaped(), board("To Homologation", at("11:00")))
+        self.assertEqual(self.found(defect(7, *events, references=[reference(7)]))[0][2:], ("", at("12:00"), "no_origin"))
+
+    def test_ac10_skipped_and_local_only_issues_never_link(self) -> None:
+        config = copy.deepcopy(CONFIG)
+        config["repos"][REPO]["skip_issues"] = [1, 8]
+        directory = self.local(3, cycle(1, transition("to_homologation", at("10:00"))))
+        # Issue 8 is a skipped defect and issue 2 would be ambiguous with the skipped one.
+        issues = (defect(7), defect(8), delivered(1, at("10:00"), reference(7)))
+        self.assertEqual(self.found(*issues, config=config, local_dir=directory), [("p1", "7", "", at("12:00"), "no_origin")])
+        self.assertEqual(self.found(*issues, delivered(2, at("10:00"), reference(7)), config=config),
+                         [("p1", "7", "2", at("12:00"), "linked")])
+
+    def test_ac9_the_origin_is_of_the_same_repository(self) -> None:
+        config = copy.deepcopy(CONFIG)
+        config["repos"]["a/b"] = {"alias": "a1", "kind": "client"}
+        mine = [page([defect(10), defect(9), delivered(2, at("10:00"), reference(9))])]
+        theirs = [page([defect(9), delivered(1, at("10:00"), reference(9), reference(10))], repo="a/b")]
+        seen = set()
+
+        for exports in ((mine, theirs), (theirs, mine)):
+            self.assertEqual(self.run_pages(*exports, config=config), 0, self.stderr)
+            seen.add((self.out / "escaped_defects.csv").read_text(encoding="utf-8"))
+
+        self.assertEqual(seen, {
+            f"{HEADERS['escaped_defects']}\na1,9,1,{at('12:00')},linked\np1,9,2,{at('12:00')},linked\np1,10,,{at('12:00')},no_origin\n"})
+
+    def test_ac11_a_file_that_cannot_be_rendered_stops_the_run_before_any_write(self) -> None:
+        tables = {name: (columns, [{"link": self.id()}] if name == pm_tables.ESCAPED_FILE else [])
+                  for name, (columns, _) in pm_tables.build_tables([]).items()}
+
+        with mock.patch.object(pm_extract, "build_tables", return_value=tables):
+            self.assert_refused(self.run_pages([page([])]), "error: escaped_defects.csv: invalid_value\n")
+
+    def test_ac11_a_rerun_gives_the_same_bytes_in_private_files(self) -> None:
+        runs = []
+
+        for references in ([reference(7), reference(9)], [reference(9), reference(7)]):
+            self.extract(defect(7), defect(9), delivered(1, at("10:00"), *references), delivered(2, at("10:00"), reference(9)))
+            runs.append({path.name: path.read_bytes() for path in self.out.iterdir()})
+            self.assertEqual({stat.S_IMODE(path.stat().st_mode) for path in self.out.iterdir()}, {0o600})
+
+        self.assertEqual(len(runs[0]), 5)
+        self.assertEqual(runs[0], runs[1])
+
+
 class StoryTests(ExtractorTestCase):
     """AC29: one issue from planning to closing, as the records are published."""
 
@@ -878,8 +1128,8 @@ class StoryTests(ExtractorTestCase):
         row = self.rows("issues")[0]
         self.assertEqual(list(row.values()), [
             "p1", "12", "own", "comment", "planned", "po", at("09:00"), at("10:00"), "board", "true",
-            "false", "true", at("14:02"),
-            "board", at("18:00"), "completed", "2", "2", "2", "0", "1", "0", "0", "6", "15", "0", "0", "0", "0", "0", "1"])
+            "false", "true", at("14:02"), "board", at("14:02"),
+            "board", at("18:00"), "completed", "false", "2", "2", "2", "0", "1", "0", "0", "6", "15", "0", "0", "0", "0", "0", "1"])
         self.assertEqual([(r["role"], r["cycle"], r["estimate_min"], r["eff_time"]) for r in self.rows("role_effort")], [
             ("dev", "1", "30", "1.5"), ("dev", "2", "", ""), ("qa", "1", "30", ""), ("qa", "2", "", ""),
             ("reviewer", "1", "30", ""), ("reviewer", "2", "", "")])

@@ -175,7 +175,7 @@ class JourneyTests(TelemetryCommandTestCase):
     def test_ac30_the_header_the_order_of_the_arguments_and_the_mode(self) -> None:
         self.run_journey(("-work", "-work-tree", "-client"))
         first = self.files()
-        self.assertEqual(sorted(first), ["findings.csv", "invocations.csv", "issues.csv", "role_effort.csv"])
+        self.assertEqual(sorted(first), ["escaped_defects.csv", "findings.csv", "invocations.csv", "issues.csv", "role_effort.csv"])
         self.assertEqual(first["invocations.csv"].decode().splitlines()[0], HEADER)
         self.assertEqual({path.stat().st_mode & 0o777 for path in self.out.iterdir()}, {0o600})
 

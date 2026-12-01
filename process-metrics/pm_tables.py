@@ -1,5 +1,5 @@
-"""The columns and rows of issues.csv, role_effort.csv and findings.csv (issue #82) and the rows of
-invocations.csv (issue #83).
+"""The columns and rows of issues.csv, role_effort.csv and findings.csv (issue #82) and of escaped_defects.csv
+(issue #104), and the rows of invocations.csv (issue #83).
 
 An empty cell is an unknown value, never zero. Cost, tokens and the active time of every invocation
 but the main agent's declared Dev work come from the runs of the local transcripts; without them
@@ -31,13 +31,14 @@ from pm_reader import (
     estimates,
     final_resolutions,
     first_doing,
+    first_to_homologation,
+    has_label,
     last_to_homologation,
     matching_roles,
     not_run,
     planned_value,
     read_blocks,
     recurrent_findings,
-    scope_changed,
 )
 from pm_records import FINDING_KINDS, FINDING_ROLES, PATTERNS, TIMESTAMP, VOCABULARIES, Record
 from pm_runs import (
@@ -57,12 +58,17 @@ from pm_shared import ROLES, Column, TokenCounts
 ISSUES_FILE = "issues.csv"
 ROLE_EFFORT_FILE = "role_effort.csv"
 FINDINGS_FILE = "findings.csv"
+ESCAPED_FILE = "escaped_defects.csv"
 TRANSCRIPT = "transcript"
 DECLARED = "declared"
 NONE = "none"
 MIXED = "mixed"
 PLANNED_ISSUE = "planned"
 NO_PLANNING = "no_planning"
+AMBIGUOUS_ORIGIN = "ambiguous_origin"
+BEFORE_HOMOLOGATION = "before_homologation"
+NO_ORIGIN = "no_origin"
+ORIGIN_LINKS = (LINKED, AMBIGUOUS_ORIGIN, BEFORE_HOMOLOGATION, NO_ORIGIN)
 MOMENT_SOURCES = (BOARD, TRANSITION)
 
 
@@ -89,10 +95,13 @@ ISSUE_COLUMNS = (
     _id("first_doing_at", TIMESTAMP),
     _vocab("first_doing_source", MOMENT_SOURCES),
     *_many("bool", "estimate_before_doing", "scope_change", "eff_eligible"),
+    _id("first_to_homologation_at", TIMESTAMP),
+    _vocab("first_to_homologation_source", MOMENT_SOURCES),
     _id("last_to_homologation_at", TIMESTAMP),
     _vocab("last_to_homologation_source", MOMENT_SOURCES),
     _id("closed_at", TIMESTAMP),
     _vocab("closed_reason", [reason for reason in CLOSED_REASONS.values() if reason]),
+    Column("escaped_tracked", "bool"),
     *_many("int", "cycles", "findings", "defects", "improvements", "test_bugs", "recurrences", "unresolved_findings"),
     *_many("int", "invocations", "records_valid", "records_rejected", "blocks_duplicate", "blocks_conflict"),
     *_many("int", "comments_malformed", "comments_edited"),
@@ -104,7 +113,7 @@ ROLE_COLUMNS = (
     Column("cycle", "int"),
     _vocab("phase", (ESTIMATION, EXECUTION), nullable=False),
     _vocab("planned", (PLANNED, UNPLANNED, PLANNED_NOT_RUN)),
-    *_many("int", "invocations", "invocations_by_main", "invocations_transcript"),
+    *_many("int", "invocations", "invocations_by_main", "invocations_transcript", "checks_run", "checks_blocked"),
     *_many("float", "estimate_min", "estimate_usd_eq"),
     Column("estimate_tokens", "int"),
     *_many("float", "active_min", "cost_usd_eq"),
@@ -130,8 +139,15 @@ FINDING_COLUMNS = (
     _vocab("resolution", VOCABULARIES["resolution"]),
     _vocab("reason", VOCABULARIES["reason"]),
 )
+ESCAPED_COLUMNS = (
+    *KEY_COLUMNS,
+    Column("origin_issue_number", "int"),
+    _id("opened_at", TIMESTAMP, nullable=False),
+    _vocab("link", ORIGIN_LINKS, nullable=False),
+)
 FINDING_FIELDS = ("role", "kind", "severity", "test_bug", "criterion", "criterion_type", "class", "evidence",
                   "root_cause_key", "classified_by")
+CHECK_FIELDS = ("checks_run", "checks_blocked")
 ESTIMATE_FIELDS = ("estimate_min", "estimate_usd_eq", "estimate_tokens")
 
 Row = dict[str, object]
@@ -163,18 +179,22 @@ def _planning_cells(issue: Issue, records: IssueRecords) -> Row:
     neither can show that the estimates came before the move to Doing."""
     board = board_events(issue.board, issue.repo.project)
     doing = first_doing(board, records)
-    homologation = last_to_homologation(board, records)
-    scope_change = scope_changed(issue.labels) if issue.exported else None
+    first_homologation = first_to_homologation(board, records)
+    last_homologation = last_to_homologation(board, records)
+    scope_change = has_label(issue.labels) if issue.exported else None
     cells: Row = {
         "planning_status": NO_PLANNING,
         "first_doing_at": doing.at,
         "first_doing_source": doing.source,
         "scope_change": scope_change,
         "eff_eligible": False,
-        "last_to_homologation_at": homologation.at,
-        "last_to_homologation_source": homologation.source,
+        "first_to_homologation_at": first_homologation.at,
+        "first_to_homologation_source": first_homologation.source,
+        "last_to_homologation_at": last_homologation.at,
+        "last_to_homologation_source": last_homologation.source,
         "closed_at": issue.closed_at,
         "closed_reason": issue.closed_reason,
+        "escaped_tracked": _escaped_tracked(issue, first_homologation.at),
     }
 
     if records.planning is None:
@@ -192,6 +212,16 @@ def _planning_cells(issue: Issue, records: IssueRecords) -> Row:
         "estimate_before_doing": before,
         "eff_eligible": not scope_change and (block.source == LOCAL or before is True),
     }
+
+
+def _escaped_tracked(issue: Issue, homologated_at: str | None) -> bool | None:
+    """Whether the escaped defects of the issue were being labelled when it reached homologation."""
+    if not issue.exported or homologated_at is None:
+        return None
+
+    since = issue.repo.escaped_tracking_since
+
+    return since is not None and homologated_at >= since
 
 
 def _quality_cells(records: IssueRecords) -> Row:
@@ -273,6 +303,7 @@ def _effort_row(issue: Issue, key: EffortKey, invocations: Sequence[Record], run
         "invocations": len(invocations),
         "invocations_by_main": sum(1 for record in invocations if record["dev_by_main"]),
         "invocations_transcript": None if runs is None else len(runs),
+        **{name: sum(record[name] for record in invocations) if invocations else None for name in CHECK_FIELDS},
         **_effort_cells(invocations, runs or ()),
     }
 
@@ -374,12 +405,46 @@ def finding_rows(issue: Issue, records: IssueRecords) -> list[Row]:
     return sorted(rows, key=lambda row: (row["cycle"], int(row["finding_id"][1:])))
 
 
+def _origin_cells(opened_at: str, candidates: Sequence[tuple[int, str | None]]) -> Row:
+    """The issue the defect escaped from, among the (number, first homologation) of the issues it mentions."""
+    delivered = [(number, moment) for number, moment in candidates if moment is not None]
+    origins = [number for number, moment in delivered if moment <= opened_at]
+
+    if len(origins) == 1:
+        return {"origin_issue_number": origins[0], "link": LINKED}
+
+    if origins:
+        return {"link": AMBIGUOUS_ORIGIN}
+
+    return {"link": BEFORE_HOMOLOGATION if delivered else NO_ORIGIN}
+
+
+def escaped_rows(loaded: Sequence[tuple[Issue, str | None]]) -> list[Row]:
+    """One row per issue labelled `escaped-defect`, in the order of <loaded>: the issues and their first
+    homologation."""
+    candidates: dict[tuple[str, int], list[tuple[int, str | None]]] = {}
+
+    for issue, homologated_at in loaded:
+        for source in issue.references:
+            candidates.setdefault((issue.repo.alias, source), []).append((issue.number, homologated_at))
+
+    return [
+        {
+            **_key(issue),
+            "opened_at": issue.created_at,
+            **_origin_cells(issue.created_at, candidates.get((issue.repo.alias, issue.number), ())),
+        }
+        for issue, _ in loaded if has_label(issue.escaped)
+    ]
+
+
 def build_tables(
     issues: Iterable[Issue], runs: Sequence[Run] | None = None
 ) -> dict[str, tuple[tuple[Column, ...], list[Row]]]:
     """{file name: (columns, rows)}, in the order of <issues>; skipped issues have no row. <runs> is None without
     telemetry."""
     issue_rows: list[Row] = []
+    loaded: list[tuple[Issue, str | None]] = []
     roles: list[Row] = []
     findings: list[Row] = []
     run_rows: list[Row] = []
@@ -394,6 +459,7 @@ def build_tables(
         mine = [_placed(run, ends) for run in runs_of.pop((issue.repo.alias, issue.number), ())]
         row = issue_row(issue, records)
         issue_rows.append(row)
+        loaded.append((issue, row["first_to_homologation_at"]))
         roles += role_rows(issue, records, bool(row["eff_eligible"]), None if runs is None else mine)
         findings += finding_rows(issue, records)
         run_rows += [run_row(run) for run in mine]
@@ -405,5 +471,6 @@ def build_tables(
         ISSUES_FILE: (ISSUE_COLUMNS, issue_rows),
         ROLE_EFFORT_FILE: (ROLE_COLUMNS, roles),
         FINDINGS_FILE: (FINDING_COLUMNS, findings),
+        ESCAPED_FILE: (ESCAPED_COLUMNS, escaped_rows(loaded)),
         INVOCATIONS_FILE: (COLUMNS, sorted(run_rows, key=sort_key)),
     }
