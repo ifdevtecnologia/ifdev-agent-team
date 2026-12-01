@@ -83,7 +83,7 @@ The main agent never copies role output into a comment: it parses each line, rej
 
 ## Extracting records
 
-`process-metrics/pm_extract.py` turns the records, and optionally your local Claude Code transcripts, into four CSV files. It runs from a checkout of this repository with Python 3.9+ and no other dependency, is never installed, uses no network and reads only the files you pass. Keep the export, the config and the output outside every Git repository; the extractor refuses paths inside one, and an input or output that is a link.
+`process-metrics/pm_extract.py` turns the records, and optionally your local Claude Code transcripts, into five CSV files. It runs from a checkout of this repository with Python 3.9+ and no other dependency, is never installed, uses no network and reads only the files you pass. Keep the export, the config and the output outside every Git repository; the extractor refuses paths inside one, and an input or output that is a link.
 
 You need the GitHub CLI (`gh`), authenticated with access to the repository's issues and the `read:project` scope (`gh auth refresh -s read:project`). Without access to a board its events come without a project and never count; the summary shows how many (`board_events_unknown_project`). `gh`'s built-in `--jq` needs no `jq` installation.
 
@@ -93,11 +93,12 @@ You need the GitHub CLI (`gh`), authenticated with access to the repository's is
 {"trusted_logins":["octo-user"],"repos":{"example-owner/example-repo":{"alias":"p1","kind":"own","project":"PVT_exampleId","skip_issues":[]}}}
 ```
 
-- `trusted_logins`: the accounts that post your records. Only their comments and labels count, and an empty list is an error.
+- `trusted_logins`: the accounts that post your records. Only their comments, their labels and the issue references they made count, and an empty list is an error.
 - `alias`: stands for the repository in the output (`^[a-z0-9][a-z0-9-]{0,31}$`, unique). Make it unique across all your configs and never reuse it for another repository, not even after removing the first: `--previous` knows a repository only by its alias, and a reused one would mix two projects without an error. Pick a meaningless one, such as `p1`; one equal to the sanitized name of a configured repository or owner, or to a trusted login, is refused.
 - `kind`: `own` or `client`.
 - `project` (optional): the node id of the board whose events count, from `gh project list --owner OWNER --format json` (the `id` field, `PVT_...`). Project numbers are not used: two owners can have the same one. Without it, an issue's board events count only when all of them come from one project.
 - `skip_issues` (optional): numbers of issues that are not read and get no row, also when they have a local file. The summary counts them (`issues_skipped`).
+- `escaped_tracking_since` (optional): the date (`YYYY-MM-DD`, UTC, for example `"escaped_tracking_since":"2026-12-01"`) since when you label the escaped defects of this repository (see [Escaped defects](#escaped-defects)). Set it when the `escaped-defect` label exists and you use it; until then leave it out, so that "nobody was labelling" is never read as "no defect escaped".
 
 The config is the key that links the aliases back to repositories and accounts: keep it private and never next to the CSV files.
 
@@ -118,7 +119,7 @@ A subagent prompt names a repository without its owner, so two configured reposi
   for repository in "OWNER/REPO" "OWNER/OTHER-REPO"; do
     n=$((n + 1))
     set -- "$@" --export "$work/export-$n.jsonl"
-    gh api graphql --paginate -f o="${repository%/*}" -f r="${repository#*/}" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){nameWithOwner issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number closedAt stateReason comments(first:100){pageInfo{hasNextPage} nodes{databaseId createdAt lastEditedAt author{__typename login} body}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage} nodes{__typename ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}} ... on LabeledEvent{createdAt label{name} actor{__typename login}} ... on UnlabeledEvent{createdAt label{name} actor{__typename login}}}}}}}}' --jq '(.data.repository.issues.nodes[]?.comments.nodes[]? | select((.body | type) == "string" and (.body | startswith("<!-- process-metrics v1 -->") | not)) | .body) |= ""' > "$work/export-$n.jsonl" || exit 1
+    gh api graphql --paginate -f o="${repository%/*}" -f r="${repository#*/}" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){nameWithOwner issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason comments(first:100){pageInfo{hasNextPage} nodes{databaseId createdAt lastEditedAt author{__typename login} body}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage} nodes{__typename ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}} ... on LabeledEvent{createdAt label{name} actor{__typename login}} ... on UnlabeledEvent{createdAt label{name} actor{__typename login}}}} references:timelineItems(first:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage} nodes{__typename ... on CrossReferencedEvent{createdAt isCrossRepository actor{__typename login} source{__typename ... on Issue{number}}}}}}}}}' --jq '(.data.repository.issues.nodes[]?.comments.nodes[]? | select((.body | type) == "string" and (.body | startswith("<!-- process-metrics v1 -->") | not)) | .body) |= "" | del(.data.repository.issues.nodes[]?.references.nodes[]? | select(.isCrossRepository? == true or .source?.__typename? == "PullRequest"))' > "$work/export-$n.jsonl" || exit 1
   done
   for slug in "PROJECT-SLUG" "WORKTREE-SLUG"; do
     set -- "$@" --transcripts "$HOME/.claude/projects/$slug"
@@ -130,9 +131,9 @@ A subagent prompt names a repository without its owner, so two configured reposi
 )
 ```
 
-Each run replaces the four CSV files in `--out`, so a run with one repository drops the rows of the others: pass one `--export` per repository in the same run, or use another `--out`. That includes the measured rows whose transcripts are gone: a run on the same `--out` without `--previous` loses them, and one without `--transcripts` and `--previous` leaves `invocations.csv` with its header only. Keep a private copy of `invocations.csv` if you cannot afford to lose it, and remember it when you delete data (see [Deleting records](#deleting-records)).
+Each run replaces the five CSV files in `--out`, so a run with one repository drops the rows of the others: pass one `--export` per repository in the same run, or use another `--out`. That includes the measured rows whose transcripts are gone: a run on the same `--out` without `--previous` loses them, and one without `--transcripts` and `--previous` leaves `invocations.csv` with its header only. Keep a private copy of `invocations.csv` if you cannot afford to lose it, and remember it when you delete data (see [Deleting records](#deleting-records)).
 
-The export is one JSON page per line. It asks for no title and no issue body, and the `--jq` filter blanks the body of every comment that does not start with the records' marker, so ordinary comments do not reach the disk. It still holds the logins of commenters, label names and the bodies of marker comments by anyone. When GitHub answers with GraphQL errors, `gh` may print that page unfiltered; the command then fails and the file is removed. Treat the export as confidential and do not keep copies. Set `TMPDIR` if your temporary directory is inside a repository or synced.
+The export is one JSON page per line. It asks for no title, no issue body, no URL and, of an issue that mentions another, only its number, and the `--jq` filter blanks the body of every comment that does not start with the records' marker, so ordinary comments do not reach the disk; it also drops the mentions made by pull requests and from other repositories. The export still holds the logins of those who commented, labelled an issue or mentioned it in another issue of the repository, label names, the numbers of those issues and the bodies of marker comments by anyone. When GitHub answers with GraphQL errors, `gh` may print that page unfiltered; the command then fails and the file is removed. Treat the export as confidential and do not keep copies. Set `TMPDIR` if your temporary directory is inside a repository or synced.
 
 `--local-dir` is optional; omit it when you have no local files. Use it with the exports of all of its repositories: an issue of a repository without an export still gets rows, with its board, labels and closing unknown, and the summary counts those repositories (`local_repositories_without_export`). `--local-dir` must hold only files of repositories in the config, so it mixes every repository in it into the run: keep a separate `PROCESS_METRICS_DIR` and run (config and `--out`) for each client.
 
@@ -146,14 +147,15 @@ Every input is checked before anything is written. The same inputs give byte-ide
 
 An input error names only the file role, an ordinal and a category, such as `export 1: issue 3: nested_page_incomplete`. The issue ordinal follows the order of the issues in the export, not their numbers, and the local file ordinal follows the sorted paths. Common cases:
 
-- `nested_page_incomplete`: the issue has more than 100 comments or events, and reading part of them would give wrong results. A smaller page does not help: list the affected issues with the command below, add their numbers to `skip_issues` (they leave the dataset) and run again.
+- `nested_page_incomplete`: the issue has more than 100 comments, more than 100 board and label events or more than 100 references from issues and pull requests, and reading part of them would give wrong results. A smaller page does not help: list the affected issues with the command below, add their numbers to `skip_issues` (they leave the dataset) and run again. Mentions by pull requests and from other repositories fill the 100 references too. Before you skip an issue, copy `invocations.csv`: skipping also drops the rows that `--previous` keeps. Skipping can also change the links of [escaped defects](#escaped-defects).
 - `incomplete_pages` or `graphql_errors`: the export stopped before the end; export again.
+- `missing_field` of an `export`: it lacks a field, most often because it was made with an earlier version of the command: copy the command again and export again. An issue that still fails with `missing_field` or `invalid_field` after a fresh export goes in `skip_issues`, with the same care.
 - `unmapped_repository` or `unconfigured_repository`: an export or a local file of a repository that is not in the config.
 
 This command writes no file and prints only the numbers of the issues that cause `nested_page_incomplete`:
 
 ```bash
-gh api graphql --paginate -f o="OWNER" -f r="REPO" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number comments(first:100){pageInfo{hasNextPage}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage}}}}}}' --jq '.data.repository.issues.nodes[] | select(.comments.pageInfo.hasNextPage or .timelineItems.pageInfo.hasNextPage) | .number'
+gh api graphql --paginate -f o="OWNER" -f r="REPO" -f query='query($o:String!,$r:String!,$endCursor:String){repository(owner:$o,name:$r){issues(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number comments(first:100){pageInfo{hasNextPage}} timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,LABELED_EVENT,UNLABELED_EVENT]){pageInfo{hasNextPage}} references:timelineItems(first:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage}}}}}}' --jq '.data.repository.issues.nodes[] | select(.comments.pageInfo.hasNextPage or .timelineItems.pageInfo.hasNextPage or .references.pageInfo.hasNextPage) | .number'
 ```
 
 | File | One row per |
@@ -161,24 +163,48 @@ gh api graphql --paginate -f o="OWNER" -f r="REPO" -f query='query($o:String!,$r
 | `issues.csv` | exported issue, or issue that has only a local file |
 | `role_effort.csv` | `repo_alias`, `issue_number`, `role`, `cycle` and `phase` (this is its key) |
 | `findings.csv` | valid finding |
+| `escaped_defects.csv` | exported issue labelled `escaped-defect` (key: `repo_alias` and `issue_number`) |
 | `invocations.csv` | invocation found in the local transcripts (header only without `--transcripts` and `--previous`) |
 
 How to read them:
 
 - An **empty cell is unknown**, never zero. The quality counts and `invocations` of `issues.csv` are empty for an issue without a cycle block; `scope_change` is empty for one that is not in the export.
-- `first_doing_source` and `last_to_homologation_source` say whether the board or the agent's transition (`board`, `transition`) gave the time.
+- `first_to_homologation_at` is the first entry to To Homologation and `last_to_homologation_at` the last one, after the returns. Each looks at the board's events and, only without any, at the agent's transitions (lowest cycle first for the first entry, highest for the last).
+- `first_doing_source`, `first_to_homologation_source` and `last_to_homologation_source` say whether the board or the agent's transition (`board`, `transition`) gave the time.
 - `estimate_before_doing` is empty without planning, for a local or edited planning block and without a move to Doing. `eff_eligible` is true only for a planned issue without a known scope change whose estimates came first, or whose planning block is local (its time cannot be checked).
 - `closed_reason` is `completed`, `not_planned` or `duplicate`, and empty for an open issue or when GitHub gives none.
+- `escaped_tracked` is true when the first entry to To Homologation was on or after 00:00:00Z of the repository's `escaped_tracking_since`, and false when it was earlier or the config has no date. It is empty without that entry and for an issue that is not in the export.
 - `cycles` is the highest cycle header, not the number of blocks. `records_rejected` also counts repeated findings, orphan resolutions and every line of a block without a valid header; duplicate blocks are counted only in `blocks_duplicate`.
 - `coverage` is valid lines ÷ (valid + rejected lines) of the kept blocks, headers excluded; a block without a valid header is not kept, so it lowers no coverage. Invocations that published no block are not visible here.
 - `comments_edited` counts the trusted marker comments that were edited, the malformed ones included.
 - In `role_effort.csv`, `estimate_*` and `eff_*` are on one `execution` row per estimated role, its estimate row: the role's first cycle known from the records or the transcripts or, when no cycle is known, its row with an empty `cycle`. So a transcript can move the estimate to an earlier cycle and turn `planned_not_run` into `planned`, and an estimator that ran only in a transcript is `unplanned`, but a role never has two estimate rows. When a `dev` estimate is matched by a `devops` run (or the reverse), its `planned` is `planned`.
 - A row with an empty `cycle` holds executions whose cycle cannot be told, an estimated role without a run, or, with `phase` `estimation`, the actuals of the estimation step. There is one `estimation` row per role, without estimates, and no efficiency counts it.
 - `source` says where a row's actuals come from: `transcript`; `declared`, only `active_min`, when the main agent did all the Dev work of the row; or `none`. A row with both kinds is `transcript`, sums only the subagents and has `invocations_by_main` above 0. Without `--transcripts` and `--previous`, only the declared values exist and `invocations_transcript` is empty.
-- `invocations` counts the records and `invocations_transcript` the measured invocations; partial sums are shown as they are, so compare the two.
+- `invocations` counts the records and `invocations_transcript` the measured invocations; partial sums are shown as they are, so compare the two. `checks_run` and `checks_blocked` are the sums over the same records, Dev work by the main agent included, and empty on a row without records.
 - `eff_time`, `eff_cost` and `eff_tokens` are all the execution actuals of the role (of `dev` and `devops` together, when they are one unit) in every cycle ÷ its estimate, of eligible issues only. They are empty when there are fewer transcripts than records of subagents, when a transcript is `incomplete` or when a value is unknown. With Dev work by the main agent, `eff_time` adds its declared time, and `eff_cost` and `eff_tokens` are empty.
 - `eff_tokens` uses input, cache creation and output tokens, as the estimates do; `tokens_total` also has the cache reads, so never divide it by `estimate_tokens`. `eff_time` × `estimate_min` is the total of the measured and the declared minutes: when the main agent did part of the work, it is more than the sum of the `active_min` of the role's rows, which leave the declared part out of `transcript` rows. `eff_cost` may be biased upward: the actual cost includes cache reads, and the estimates do not say whether theirs does.
 - `invocations_missing` in the summary is the shortfall of transcripts per issue and role, while the efficiencies compare `dev` and `devops` together when they are one unit: a `dev` record whose only transcript is of a `devops` counts as missing and still has its efficiencies.
+
+### Escaped defects
+
+An escaped defect is one found after the work reached To Homologation. Opening an issue for it is not enough: label that issue `escaped-defect` and mention in it the issue it escaped from, for example `Refs #12`. The label and the mention must be by an account in `trusted_logins`; the mention may be in the body or in a comment, in the same repository. GitHub records it as a cross-reference on the mentioned issue, and the extractor reads only that event, never the text.
+
+`escaped_defects.csv` has one row per labelled issue, with its creation time in `opened_at`. The last `escaped-defect` label event by a trusted account decides (the case of the name does not matter; of an addition and a removal in the same second, the addition counts): remove the label to take a defect out. A closed duplicate still counts until you remove its label. `link` says whether the origin is known; only `linked` fills `origin_issue_number`:
+
+| `link` | Of the mentioned issues in the same run's export |
+| --- | --- |
+| `linked` | exactly one had reached To Homologation (first entry) when the defect was opened |
+| `ambiguous_origin` | two or more had |
+| `before_homologation` | none had, but at least one did later |
+| `no_origin` | none ever did, or there is no such mention |
+
+- Any trusted mention counts, not only `Refs`, and a later one can change the link: mention other delivered issues in a defect issue only when you must. Mentions by pull requests, from other repositories or by untrusted accounts, bots and deleted accounts never link, and neither does an issue in `skip_issues` or one that has only a local file.
+- The label and the mention are visible to anyone who can read the issue, in any mode (also `local`), and stay in its timeline.
+- If an account outside the list was the first to mention the origin in the defect issue, a later mention there by a trusted one may add nothing: GitHub was observed to keep one event per pair of issues. Open your own defect issue and mention the origin there.
+- To correct a wrong link, remove the label and open a new defect issue that mentions only the right origin: removing a mention may not remove its event. Its `opened_at` is then the creation time of the new issue. Do not use `skip_issues` for it: with a candidate origin skipped, `ambiguous_origin` can turn into `linked` to the other one.
+- Mentions must come from the defect issue: a mention of it in the origin does not link.
+- The summary counts the rows of each link (`escaped_linked`, `escaped_ambiguous_origin`, `escaped_before_homologation`, `escaped_no_origin`) and the issues that have the label only by an account outside the list (`escaped_labels_untrusted`), which get no row.
+- No rows can mean that none was labelled: read it together with `escaped_tracked`.
 
 ### Local telemetry
 
@@ -224,14 +250,14 @@ Limitations:
 - One cache-write price (5 minutes) and no tiered prices, as in the benchmark.
 - Renaming an alias in the config makes `--previous` fail until you rename it in that file too.
 
-The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps (the starts in `invocations.csv` to the millisecond) are enough to find the repository, and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; a public report (#84) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
+The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps (the starts in `invocations.csv` to the millisecond) are enough to find the repository (a defect's `opened_at` is its public creation time), and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; a public report (#84) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
 
 ## Deleting records
 
 There is no automatic retention; you decide. In normal operation the agent never edits or deletes earlier comments, but you can ask it to, or do it yourself:
 
 - **Comments:** delete the comments that start with `<!-- process-metrics v1 -->` on the issue (GitHub web interface, or the GitHub API for issue comments).
-- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. The extractor never copies or deletes a transcript. Delete the CSV files when you no longer need them, and the config with them.
+- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. The same goes for the `escaped-defect` label: the row leaves `escaped_defects.csv` with the next extraction. Removing the label does not erase its history or the mention from the issue timeline. The documented command removes its exports; delete any other one, since it names the accounts that commented on, labelled or mentioned the issues. The extractor never copies or deletes a transcript. Delete the five CSV files when you no longer need them, and the config with them.
 - **Measured rows:** `--previous` keeps them without a time limit, and deleting a transcript, a comment or an issue does not remove them. Add the issue to `skip_issues` and extract again: that is the durable way, since it also drops rows that come back from a transcript or a private copy. Lines deleted from `invocations.csv` by hand (in a text editor; a spreadsheet rewrites the cells, and the file is then refused) come back from both. Delete or clean every private copy too. `issue_not_loaded` rows are kept as well, so an issue removed from the export still has its rows. After removing a repository from the config, the extraction stops with `unconfigured_alias` until you delete its lines from the file.
 - **Local file:** delete `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`, or the whole directory.
 
