@@ -42,7 +42,7 @@ from pm_document import (
     series_cell,
 )
 from pm_reader import PLANNED_NOT_RUN, UNPLANNED, matching_roles
-from pm_shared import ROLES
+from pm_shared import FLOAT_DECIMALS, ROLES
 from pm_tables import PLANNED_ISSUE
 
 ELIGIBLE = "eligible"
@@ -136,14 +136,17 @@ def role_units(issue: IssueData) -> list[RoleUnit]:
 
 
 def _issue_ratio(units: Sequence[RoleUnit], axis: Axis) -> float | None:
-    """The actuals of all units over their estimates. An estimate written as 0 lost its actual with it."""
+    """The actuals of all units over their estimates, rounded like the ratios that they come from: the error of those
+    must not move an issue out of a range. An estimate written as 0 lost its actual with it."""
     ratios = [unit.estimate[axis.ratio] for unit in units]
     estimates = [unit.estimate[axis.estimate] for unit in units]
 
     if None in ratios or 0 in estimates:
         return None
 
-    return math.fsum(ratio * estimate for ratio, estimate in zip(ratios, estimates)) / math.fsum(estimates)
+    actual = math.fsum(ratio * estimate for ratio, estimate in zip(ratios, estimates))
+
+    return round(actual / math.fsum(estimates), FLOAT_DECIMALS)
 
 
 def _rework(units: Sequence[RoleUnit], axis: Axis) -> float | None:

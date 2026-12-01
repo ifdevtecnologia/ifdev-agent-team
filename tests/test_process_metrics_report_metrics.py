@@ -318,6 +318,21 @@ class EfficiencyTests(ReportTestCase):
         rows = self.build(extraction).rows("table_eff_issues")
         self.assertEqual([row["col_status"].text for row in rows], ["`unmeasured`", "`measured`", "`nothing_ran`"])
 
+    def test_ac16_an_issue_at_either_end_of_the_range_is_inside(self) -> None:
+        """16 over 8 and 4 over 8, from ratios that are written with 6 decimals; just outside stays outside."""
+        cases = ((2.666667, 1.6, 2.0, 1), (0.666667, 0.4, 0.5, 1), (0.333333, 0.6, 0.5, 1),
+                 (2.666669, 1.6, 2.000001, 0), (0.333331, 0.6, 0.499999, 0))
+
+        for dev, reviewer, expected, inside in cases:
+            with self.subTest(dev=dev):
+                issues = [issue(number) for number in (1, 2)]
+                roles = [row for number in (1, 2) for row in (
+                    effort(number, "dev", **estimate(3, 3, 3, dev, dev, dev)),
+                    effort(number, "reviewer", **estimate(5, 5, 5, reviewer, reviewer, reviewer)))]
+                (row,) = self.build(Extraction(issues, roles)).rows("table_eff_issue")
+                self.assertEqual(medians(row), [expected] * 3)
+                self.assertEqual([row[f"col_{axis}_within"].part for axis in AXES], [2 * inside] * 3)
+
     def test_ac33_planned_not_run_and_unplanned(self) -> None:
         extraction = example()
         extraction.rows["role_effort.csv"] += [effort(101, "ux-reviewer", cycle, minutes=90, planned="unplanned")
