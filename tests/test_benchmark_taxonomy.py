@@ -14,7 +14,7 @@ sys.path.insert(0, str(BENCH_DIR))
 
 from bench.taxonomy import AGENT_ROLES, MAIN, OTHER, ROLES, role_of  # noqa: E402
 
-SHARED_MODULES = ("taxonomy", "prices", "csvio", "transcripts", "reconcile")
+SHARED_MODULES = ("taxonomy", "prices", "csvio", "transcripts", "reconcile", "stats")
 RECORDS = REPO_ROOT / "core/skills/process-metrics/references/records-v1.md"
 
 

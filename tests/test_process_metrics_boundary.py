@@ -40,7 +40,7 @@ from process_metrics_support import (
 )
 
 MODULES = sorted(EXTRACTOR_DIR.glob("*.py"))
-SHARED = {"bench.csvio", "bench.prices", "bench.taxonomy", "bench.transcripts"}
+SHARED = {"bench.csvio", "bench.prices", "bench.stats", "bench.taxonomy", "bench.transcripts"}
 FORBIDDEN_IMPORTS = {"socket", "ssl", "urllib", "http", "ftplib", "smtplib", "asyncio", "subprocess", "multiprocessing",
                      "ctypes", "webbrowser", "importlib", "time", "random", "locale"}
 FORBIDDEN_CALLS = {"system", "popen", "fork", "execv", "execve", "spawnv", "posix_spawn", "eval", "exec", "__import__",
