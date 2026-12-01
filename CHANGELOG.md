@@ -45,6 +45,15 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   the references that trusted accounts made in it (no body is read). The optional
   `escaped_tracking_since` of each repository in the config and the new column `escaped_tracked` of
   `issues.csv` tell "none labelled" from "not tracked". See `docs/process-metrics.md`.
+- Monthly report of `process-metrics` (`process-metrics/pm_report.py`, run from a checkout, never
+  installed): reads the five CSV files of one extraction and writes the same numbers in English
+  (`report-YYYY-MM.en.md`) and Portuguese (`report-YYYY-MM.pt-BR.md`): the time, cost and token
+  efficiencies first, then effort per role and the cost of planning, M1 beside M4 and the other
+  quality metrics with their guardrails, flow, trend and every exclusion counted. Medians,
+  quartiles, geometric means and bootstrap intervals are shown only from the N that supports them,
+  and series with another model, tool, toolkit, price version or idle cap are never pooled. It is
+  internal and descriptive, with no control group; it uses no network, clock or model and the same
+  inputs give byte-identical files. See `docs/process-metrics.md`.
 
 ### Changed
 - `issues.csv` of the `process-metrics` extractor has three new columns,
@@ -105,8 +114,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 4. If you already use the `process-metrics` extractor, copy the export command of
    `docs/process-metrics.md` again: exports made with the earlier one are refused
    (`missing_field`). Extract again with `--previous`, which still accepts your `invocations.csv`:
-   the earlier `issues.csv` and `role_effort.csv` lack the new columns, and the coming report
-   refuses them. Set `escaped_tracking_since` once you label escaped defects. An issue with
+   the earlier `issues.csv` and `role_effort.csv` lack the new columns, and the monthly report
+   (`pm_report.py`) refuses them. Set `escaped_tracking_since` once you label escaped defects. An issue with
    more than 100 references from issues and pull requests now stops the run
    (`nested_page_incomplete`): add it to `skip_issues`, but copy `invocations.csv` first, since
    skipping also drops the rows kept by `--previous` and can change the links of escaped defects.

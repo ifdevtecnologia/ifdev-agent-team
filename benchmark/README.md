@@ -23,7 +23,7 @@ The harness that runs the benchmark protocol of [ADR 0001](../docs/decisions/000
 ```text
 benchmark/
   bench/                 runner, isolate, evaluate, extract, tables, check_task, taskspec, containers, gitops,
-                         and the shared measurement modules taxonomy, prices, transcripts, csvio, reconcile
+                         and the shared measurement modules taxonomy, prices, transcripts, csvio, reconcile, stats
   prices.csv             versioned price table (USD per million tokens)
   conditions/C-light.txt light-mode prompt line (placeholder until OD-1)
   project-claude.md      copied as CLAUDE.md into every workspace, identical in A, B and C (placeholder)
