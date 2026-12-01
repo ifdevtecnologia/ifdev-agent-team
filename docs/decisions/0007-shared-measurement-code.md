@@ -43,6 +43,12 @@ Confirmed 2026-11-30.
 6. **Copies.** A message counts once: in the invocations with a line, in path order, and then in those without one, so an unlinked fork never takes the place of the linked measurement. An invocation whose messages were all counted is a copy without a row, counted in the summary; one that lost some is incomplete. The efficiencies therefore never use a message twice within a run. Partial rows may still overlap in `active_min` and `invocations_transcript`, and `invocations_missing` may be understated.
 7. **Evolution.** `invocations.csv` is also an input (`--previous`), so a change of its columns must keep reading the headers of every earlier version, with the new cells empty or derived and a test per header, never by guessing. Rows of `benchmark/prices.csv` are append-only: a version or model that an earlier file may name is never edited or removed. The other CSV files (`issues.csv`, `role_effort.csv`, `findings.csv` and `escaped_defects.csv`, #104) can be extracted again at any time, so the report (#84) reads them strictly by the current header, without readers for earlier ones.
 
+## Amendment: descriptive statistics (#84)
+
+Accepted by the owner on 2026-11-30.
+
+`benchmark/bench/stats.py` joins the shared modules (standard library only): type-7 quantiles, median, geometric mean, share in a range, ratio of sums and the 95% percentile bootstrap, with a stream per row seeded by a text key. The monthly report of `process-metrics` uses it through `pm_shared.py`, and the benchmark report (#30) can reuse it, so the two do not drift. `pm_*` modules still import no `random`.
+
 ## Consequences
 
 - **Gains.** One implementation of the taxonomy, prices, transcript reading, active time and CSV rules for the benchmark and the instrument; the import test keeps the shared modules free of harness dependencies.

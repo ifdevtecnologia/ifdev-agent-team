@@ -250,14 +250,71 @@ Limitations:
 - One cache-write price (5 minutes) and no tiered prices, as in the benchmark.
 - Renaming an alias in the config makes `--previous` fail until you rename it in that file too.
 
-The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps (the starts in `invocations.csv` to the millisecond) are enough to find the repository (a defect's `opened_at` is its public creation time), and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; a public report (#84) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
+The CSV files hold aliases, IDs, closed categories, timestamps and numbers, never names, logins, titles or text. They are **pseudonymous, not anonymous**: on a public repository the issue numbers and timestamps (the starts in `invocations.csv` to the millisecond) are enough to find the repository (a defect's `opened_at` is its public creation time), and the config reverses the aliases. Do not commit or publish them, least of all those of client projects; the [monthly report](#monthly-report) is internal too, and a public one (#105) should drop or coarsen the issue numbers and timestamps. Like the records, they are not meant for evaluating people.
+
+## Monthly report
+
+`process-metrics/pm_report.py` turns the five CSV files of **one** extraction into a Markdown report of one month, internal, in English (`report-YYYY-MM.en.md`) and in Portuguese (`report-YYYY-MM.pt-BR.md`). Both files have the same numbers: the result is computed once and rendered twice. It runs from a checkout with Python 3.9+, is never installed and uses no network, clock or model. It reads only those files and `benchmark/prices.csv`: never the config, an export or a transcript.
+
+```bash
+python3 "/path/to/ifdev-agent-team/process-metrics/pm_report.py" --input "$HOME/process-metrics-csv" --out "$HOME/process-metrics-csv" --month 2026-11 --as-of 2026-12-31
+```
+
+- `--input` and `--out`: existing directories outside every Git repository, not links; they may be the same. The files are written with mode 0600 and replaced on each run.
+- `--month`: the month (UTC) to detail. `--as-of`: the UTC day of the export, since the CSV files carry none. It decides whether the month is in progress and whether M1 is mature, so give the real day: one in the future cannot be detected, and one before a homologation, closing or defect of the data stops the run (`as_of_before_data`).
+- `--seed` (84 by default, an integer from 0): of the bootstrap intervals. The same inputs and seed give byte-identical files, and another seed changes only the intervals.
+
+Exit statuses are those of the extractor: 2 for wrong usage or an input problem, with nothing written (or, with `out: not_writable`, not every file), and 3 for an internal error. An input error names only the file, a row ordinal and a category. The files must be exactly as the **current** extractor writes them: a file with an earlier header or an edited cell is refused (`invalid_header_or_row`, `invalid_value`), and so are a repeated key (`duplicate_key`), an empty cell that the extractor always fills (`missing_value`), a model or a price version that is not in `benchmark/prices.csv` (`unknown_model`, `unknown_price_table_version`) and files that do not match each other (`missing_issue`, `findings_mismatch`, `link_mismatch`, or `runs_mismatch` when the linked rows of `invocations.csv` are not the ones that `role_effort.csv` counts), as those of different extractions usually do not. Not every mix can be detected. Extract again instead of editing.
+
+Time grows with the issues and the rows: about 1 second for a month with a dozen issues, and half a minute for 200 (measured once, on one machine).
+
+How to read it:
+
+- **Unit and month.** The unit is the issue, never the invocation or the finding. An issue is in the month of its **first** entry to To Homologation, with all its work, whatever its dates. Open issues count; canceled ones do not.
+- **Series.** Every row of a metric shows model, tool, toolkit version, price table version and idle cap. Rows with different values are never pooled, so few issues can give many rows with N = 1. The toolkit version is `unknown` for now. Quality and lead time show `n/a` for the last two, which do not change them. `several` is an issue with more than one model in an invocation, `none` one without tokens and `unmeasured` one without linked transcripts; `+` joins the values of one issue.
+- **Small N.** With N = 1 only the value is shown; a median from 2, quartiles (P25–P75) from 4 and the 95% interval (percentile bootstrap over issues) from 5; below 20 the row is marked as descriptive only. `n/a` is unknown or not computable, and `0` is a true zero. With real data, a first report that is mostly `n/a` is the correct one.
+- **Efficiencies** are actual ÷ estimate: 1 as estimated, above 1 an overrun. An issue's efficiency is over the estimated roles that ran; if one of them has an unknown axis, the issue's axis is unknown. `planned_not_run` roles are on neither side. Dev work by the main agent has only a declared time, so the issue leaves the three axes and the time has a table of its own.
+- **Effort and planning** use only issues measured completely (planning shares have the series of the estimation and the execution together); the others are counted by the first reason (`no_telemetry`, `nothing_ran`, `dev_by_main`, `missing_transcripts`, `incomplete_transcripts`). The shares are of the measured subagent effort: the main agent and Codex are not measured.
+- **M1 and M4** are always on the same row. M1 counts the [escaped defects](#escaped-defects) opened within 30 days (30 × 24 hours, inclusive) after the first entry to To Homologation, over the issues with recorded QA that are exported and `escaped_tracked`; without any, it is `n/a (not tracked)`, never 0. Until every issue of the month had its 30 days, the table is marked as immature and the month is not in the trend.
+- **Guardrails** stand by what they watch: G-P1 marks a fall of M4 with a rise of M1 between two consecutive mature months of one series; G-P2 is the API-equivalent USD per issue; G-P3 the blocked checks; G-P4 the findings of reviewers rejected as wrong, without those of `qa`; G-P5 the valid share of the record lines, below 90% of which the declared metrics are marked as incomplete. G-P5 also counts the lines of blocks without a valid header, so it can be lower than `coverage`.
+- **Flow.** The approval wait is a lower bound: only the manual tool approvals inside subagents. The time outside subagents mixes human time, queue and the main agent.
+- **Trend.** Months up to `--month`; each block is one series without another in between.
+
+Counters (the names are the same in both languages):
+
+| Counter | Counts |
+| --- | --- |
+| `canceled`, `no_homologation_date`, `other_month`, `cohort` | every row of `issues.csv`, once |
+| `open_issues`, `invocations_unpriced`, `invocations_incomplete` | issues of the month still open; their linked invocations (estimation included) without a cost or incomplete |
+| `linked`, `issue_not_loaded`, `no_line`, `unconfigured_repository`, `ambiguous_repository` | every row of `invocations.csv`, once (see [Local telemetry](#local-telemetry)) |
+| `comments_malformed`, `comments_edited`, `blocks_conflict` | the sums of these columns of `issues.csv`, of the issues of the month |
+| `no_planning`, `estimated_late`, `scope_change`, `order_undetermined`, `eligible` | every issue of the month, once |
+| `order_not_checkable`, `scope_unknown` | eligible issues with a local planning block, or without an export |
+| `nothing_ran`, `dev_by_main` | eligible issues without any efficiency |
+| `unmeasured`, `missing_cost`, `missing_tokens` | of the other eligible issues, those with an unknown time, cost or token efficiency; one issue can be in all three |
+| `zero_estimate` | issues with an estimate written as 0, whose axis is unknown |
+| `zero_ratio` | efficiencies equal to 0 in the rows per issue and per role; they leave the geometric mean of their row unknown |
+| `planned_not_run`, `unplanned` | issues per role, of the planned issues |
+| `unpriced`, `effort_unknown` | completely measured issues without a cost; rows of work without a measured or declared time |
+| `planning_measured`, `planning_partly_measured` | planned issues in the planning cost, or not |
+| `no_cycle_block`, `qa_applicable`, `qa_not_recorded`, `without_qa` | every issue of the month, once; only `qa_applicable` is in M4 |
+| `not_exported`, `not_tracked` | `qa_applicable` issues that are not in M1 |
+| `no_origin`, `ambiguous_origin` and, without an origin, `before_homologation` | defects by the month they were opened in: they belong to no other |
+| `origin_outside_cohort`, `origin_without_qa`, `origin_not_exported`, `origin_not_tracked`, `before_homologation`, `after_window`, `counted` | every linked defect of the files, once; the first includes the origins of other months |
+| `findings_without_invocation` | findings whose role recorded no invocation in the issue: they are in no M6b or G-P4, and in M6 and M7 only when another role of the group recorded one (M6: `reviewer`, any specialized reviewer, or `qa`; M7: any reviewer role, specialized or not) |
+| `class_conflict`, `qa_other_defects` | root causes with more than one class; `qa` defects that are not test bugs |
+| `undecided` | findings without a resolution, or `open`, left out of the share of their row |
+| `executions_without_record` | transcripts without a record, an upper bound, since a resume counts too |
+| `no_doing`, `negative_lead`, `mixed_clock`, `no_interval` | issues without a lead time; with GitHub's and the agent's clock mixed; without a time of an invocation |
+
+The report is internal: do not commit, publish or share it. It has aliases and issue numbers, so it is pseudonymous like the CSV files, and a row with N = 1 is one identifiable issue, with its time, its cost and its findings, open security and privacy ones included. A report that mixes projects must not go to any one client. The public version is #105. Issues in `skip_issues` are invisible in it, and it has no control group, so it never says that the toolkit causes a result. It is not meant for evaluating people and not valid for evaluating people: with one developer, the approval wait and the lead time are about that person.
 
 ## Deleting records
 
 There is no automatic retention; you decide. In normal operation the agent never edits or deletes earlier comments, but you can ask it to, or do it yourself:
 
 - **Comments:** delete the comments that start with `<!-- process-metrics v1 -->` on the issue (GitHub web interface, or the GitHub API for issue comments).
-- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. The same goes for the `escaped-defect` label: the row leaves `escaped_defects.csv` with the next extraction. Removing the label does not erase its history or the mention from the issue timeline. The documented command removes its exports; delete any other one, since it names the accounts that commented on, labelled or mentioned the issues. The extractor never copies or deletes a transcript. Delete the five CSV files when you no longer need them, and the config with them.
+- **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. The same goes for the `escaped-defect` label: the row leaves `escaped_defects.csv` with the next extraction. Removing the label does not erase its history or the mention from the issue timeline. The documented command removes its exports; delete any other one, since it names the accounts that commented on, labelled or mentioned the issues. The extractor never copies or deletes a transcript. Delete the five CSV files when you no longer need them, and the config with them. The monthly reports (`report-YYYY-MM.*.md`) are copies of those numbers, with aliases and issue numbers: after removing data, every report written from an extraction that had it must be written again or deleted, of any month, since the trend repeats earlier months and the funnel, link and defect counters cover all the files. A run that stops leaves the earlier reports in place.
 - **Measured rows:** `--previous` keeps them without a time limit, and deleting a transcript, a comment or an issue does not remove them. Add the issue to `skip_issues` and extract again: that is the durable way, since it also drops rows that come back from a transcript or a private copy. Lines deleted from `invocations.csv` by hand (in a text editor; a spreadsheet rewrites the cells, and the file is then refused) come back from both. Delete or clean every private copy too. `issue_not_loaded` rows are kept as well, so an issue removed from the export still has its rows. After removing a repository from the config, the extraction stops with `unconfigured_alias` until you delete its lines from the file.
 - **Local file:** delete `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`, or the whole directory.
 
