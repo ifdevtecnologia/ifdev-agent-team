@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Extracts `process-metrics v1` records into issues.csv, role_effort.csv and findings.csv and, from local
-Claude Code transcripts, the measured invocations into invocations.csv.
+"""Extracts `process-metrics v1` records into issues.csv, role_effort.csv, findings.csv and
+escaped_defects.csv and, from local Claude Code transcripts, the measured invocations into invocations.csv.
 
     python3 process-metrics/pm_extract.py --export F [--export F ...] --config C --out DIR [--local-dir D]
         [--transcripts DIR ...] [--previous F] [--idle-cap-seconds N] [--price-table-version V]
 
 Reads only the given files and never uses the network. Every input must not be a link and, but for the
-transcripts, must be outside any Git repository. All inputs are checked and the four files rendered
+transcripts, must be outside any Git repository. All inputs are checked and the five files rendered
 before anything is written; the same inputs give byte-identical files. The output and the errors hold
 only counts, file roles, ordinals and categories, never content. See docs/process-metrics.md.
 """
@@ -21,13 +21,14 @@ from typing import NoReturn
 
 from pm_files import InputError, check_directory, check_output_directory
 from pm_inputs import LOCAL_DIR, Issue, load_config, load_export, load_local, merge_issues
+from pm_reader import has_label
 from pm_runs import INVOCATIONS_FILE
 from pm_shared import CsvValueError, render_csv, write_atomic
-from pm_tables import FINDINGS_FILE, ISSUES_FILE, ROLE_EFFORT_FILE, build_tables
+from pm_tables import ESCAPED_FILE, FINDINGS_FILE, ISSUES_FILE, ORIGIN_LINKS, ROLE_EFFORT_FILE, build_tables
 from pm_telemetry import DEFAULT_IDLE_CAP_SECONDS, Options, load_telemetry, summary_lines
 
 OUT = "out"
-FILES = (ISSUES_FILE, ROLE_EFFORT_FILE, FINDINGS_FILE, INVOCATIONS_FILE)
+FILES = (ISSUES_FILE, ROLE_EFFORT_FILE, FINDINGS_FILE, ESCAPED_FILE, INVOCATIONS_FILE)
 INPUT_ERROR = 2
 INTERNAL_ERROR = 3
 
@@ -35,7 +36,7 @@ INTERNAL_ERROR = 3
 def extract(
     exports: list[Path], config_path: Path, out: Path, local_dir: Path | None, options: Options
 ) -> list[str]:
-    """Writes the four files and returns the summary lines."""
+    """Writes the five files and returns the summary lines."""
     check_output_directory(out, FILES, OUT)
 
     if local_dir is not None:
@@ -87,16 +88,28 @@ def _summary(rows: dict[str, list], issues: list[Issue]) -> list[str]:
     counters = ("records_valid", "records_rejected", "blocks_duplicate", "blocks_conflict", "comments_malformed",
                 "comments_edited")
 
+    links = [row["link"] for row in rows[ESCAPED_FILE]]
+
     return [f"{name}: {len(rows[name])} rows" for name in FILES] + [
         f"{counter}: {sum(row[counter] for row in rows[ISSUES_FILE])}" for counter in counters
     ] + [
         f"issues_skipped: {sum(issue.skipped for issue in issues)}",
         f"board_events_unknown_project: {sum(event.project is None for issue in issues for event in issue.board)}",
+        *(f"escaped_{link}: {links.count(link)}" for link in ORIGIN_LINKS),
+        f"escaped_labels_untrusted: {sum(_labelled_by_others(issue) for issue in issues)}",
     ]
 
 
+def _labelled_by_others(issue: Issue) -> bool:
+    """Whether the issue has the `escaped-defect` label, but not by a trusted login."""
+    return has_label(issue.escaped + issue.escaped_untrusted) and not has_label(issue.escaped)
+
+
 # A literal: `python -OO` strips docstrings.
-DESCRIPTION = "Extracts process-metrics v1 records into issues.csv, role_effort.csv, findings.csv and invocations.csv."
+DESCRIPTION = (
+    "Extracts process-metrics v1 records into issues.csv, role_effort.csv, findings.csv, escaped_defects.csv and "
+    "invocations.csv."
+)
 
 
 class _Parser(argparse.ArgumentParser):

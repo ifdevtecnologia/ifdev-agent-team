@@ -295,8 +295,16 @@ def board_events(events: Sequence[BoardEvent], project: str | None) -> list[Boar
 
 
 def first_doing(events: Sequence[BoardEvent], issue: IssueRecords) -> Moment:
-    """The earliest Doing event of the board; without one, the earliest transition (lowest cycle, then `at`)."""
-    board, status = DOING
+    return _first_move(DOING, events, issue)
+
+
+def first_to_homologation(events: Sequence[BoardEvent], issue: IssueRecords) -> Moment:
+    return _first_move(TO_HOMOLOGATION, events, issue)
+
+
+def _first_move(names: tuple[str, str], events: Sequence[BoardEvent], issue: IssueRecords) -> Moment:
+    """The earliest event of the board; without one, the earliest transition (lowest cycle, then `at`)."""
+    board, status = names
     moments = [event.at for event in events if event.status == board]
 
     if moments:
@@ -367,9 +375,9 @@ def estimated_before(planning_created_at: str | None, doing_at: str | None) -> b
     return planning_created_at <= doing_at
 
 
-def scope_changed(events: Iterable[LabelEvent]) -> bool:
-    """Whether the last label event by a trusted login added the label; with two in the same second, the one
-    that added it counts, which keeps the issue out of the estimate efficiencies."""
+def has_label(events: Iterable[LabelEvent]) -> bool:
+    """Whether the last event of one label added it; with two in the same second, the one that added it counts,
+    which keeps a `scope-change` issue out of the estimate efficiencies and an escaped defect counted."""
     last = max(events, key=lambda event: (event.at, event.added), default=None)
 
     return last is not None and last.added

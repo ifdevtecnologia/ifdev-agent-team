@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import itertools
 import json
 import os
 import re
@@ -31,7 +32,9 @@ from process_metrics_support import (
     issue,
     issue_line,
     json_lines,
+    label,
     page,
+    reference,
     reply,
     said,
 )
@@ -101,10 +104,31 @@ class CodeBoundaryTests(unittest.TestCase):
 
         # The fields the extractor requires, and nothing that names the issue.
         for field in ("nameWithOwner", "number", "closedAt", "stateReason", "databaseId", "createdAt", "lastEditedAt", "__typename login",
-                      "body", "status", "project{id}", "label{name}"):
+                      "body", "status", "project{id}", "label{name}", "nodes{number createdAt closedAt"):
             self.assertIn(field, query)
 
-        self.assertNotRegex(query, r"title|url|email")
+        self.assertNotRegex(query, r"(?i)title|url|email")
+        self.assertEqual((query.count("body"), query.count("nameWithOwner")), (1, 1))
+
+    def test_the_references_have_a_page_of_their_own_with_numbers_only(self) -> None:
+        """AC6 of issue #104."""
+        query = re.search(r"-f query='([^']*)'", read("docs/process-metrics.md")).group(1)
+        self.assertTrue(query.endswith(
+            " references:timelineItems(first:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage} nodes{__typename"
+            " ... on CrossReferencedEvent{createdAt isCrossRepository actor{__typename login} source{__typename ... on Issue{number}}}}}"
+            "}}}}"))
+
+    def test_the_escaped_defects_are_documented(self) -> None:
+        """AC56 and AC57 of issue #84, the parts in issue #104."""
+        doc = read("docs/process-metrics.md")
+
+        for text in ("into five CSV files", "escaped_defects.csv", "escaped_tracking_since", "escaped_tracked",
+                     "first_to_homologation_at", "checks_run", "checks_blocked", "`Refs #12`", "before_homologation",
+                     "A closed duplicate still counts until you remove its label", "escaped_labels_untrusted"):
+            self.assertIn(text, doc)
+
+        self.assertNotIn("four CSV", doc)
+        self.assertIn("by the current header", read("docs/decisions/0007-shared-measurement-code.md"))
 
 
 class DocumentedCommandTests(unittest.TestCase):
@@ -183,7 +207,7 @@ class DocumentedCommandTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 out = home / "process-metrics-csv"
-                self.assertEqual(len(list(out.iterdir())), 4)
+                self.assertEqual(len(list(out.iterdir())), 5)
                 self.assertEqual(out.stat().st_mode & 0o777, 0o700)
                 rows = (out / "issues.csv").read_text().splitlines()[1:]
                 self.assertEqual([row.split(",")[:2] for row in rows], [["p1", "1"], ["p2", "2"]])
@@ -232,9 +256,12 @@ class DocumentedCommandTests(unittest.TestCase):
 
     def test_the_truncation_command_matches_the_export_and_writes_nothing(self) -> None:
         command = self.truncation_command()
-        item_types = [re.search(r"itemTypes:\[([^]]*)\]", text).group(1) for text in (self.command, command)]
+        item_types = [re.findall(r"itemTypes:\[([^]]*)\]", text) for text in (self.command, command)]
         query = re.search(r"-f query='([^']*)'", command).group(1)
         self.assertEqual(item_types[0], item_types[1])
+        self.assertEqual([len(types) for types in item_types], [2, 2])
+        # Every connection is of an issue node, next to its number.
+        self.assertTrue(query.endswith("references:timelineItems(first:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage}}}}}}"))
         self.assertIn("comments(first:100)", query)
         self.assertEqual(query.count("{"), query.count("}"))
         self.assertNotIn(">", command)
@@ -243,27 +270,70 @@ class DocumentedCommandTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
     def test_the_truncation_filter_prints_only_the_affected_numbers(self) -> None:
-        issues = [issue(number) for number in (1, 2, 3, 4)]
+        issues = [issue(number) for number in (1, 2, 3, 4, 5)]
         issues[1]["comments"]["pageInfo"]["hasNextPage"] = True
         issues[3]["timelineItems"]["pageInfo"]["hasNextPage"] = True
+        issues[4]["references"]["pageInfo"]["hasNextPage"] = True
         jq_filter = re.search(r"--jq '([^']*)'", self.truncation_command()).group(1)
         result = subprocess.run(["jq", "-c", jq_filter], input=json.dumps(page(issues)), capture_output=True, text=True,
                                 timeout=60, check=True)
-        self.assertEqual(result.stdout, "2\n4\n")
+        self.assertEqual(result.stdout, "2\n4\n5\n")
 
     def test_the_filter_is_documented_with_the_marker(self) -> None:
         self.assertIn(f'startswith("{MARKER}")', self.jq_filter)
         self.assertIn('|= ""', self.jq_filter)
         self.assertIn('--jq \'', self.command)
 
+    def filtered(self, value: object) -> object:
+        result = subprocess.run(["jq", "-c", self.jq_filter], input=json.dumps(value), capture_output=True, text=True,
+                                timeout=60, check=True)
+
+        return json.loads(result.stdout)
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+    def test_the_filter_drops_only_the_references_that_can_never_link(self) -> None:
+        kept = [None, reference(2), reference(3, login="intruder"), reference(4, login=None), {}, {"source": None}, "text",
+                {"source": "text"}, {**reference(5), "isCrossRepository": None}, {**reference(6), "isCrossRepository": "true"},
+                {**reference(7), "source": {"__typename": "Other"}}]
+        dropped = [reference(8, cross=True), reference(None), reference(None, cross=True), reference(None, login="intruder")]
+        mixed = [node for pair in itertools.zip_longest(dropped, kept, fillvalue=dropped[0]) for node in pair]
+        full = page([issue(1, references=mixed), issue(2, references=dropped + dropped), issue(3, references=kept)])
+        nodes = full["data"]["repository"]["issues"]["nodes"]
+        nodes[1]["references"]["pageInfo"]["hasNextPage"] = True
+        expected = copy.deepcopy(full)
+
+        for node, references in zip(expected["data"]["repository"]["issues"]["nodes"], (kept, [], kept)):
+            node["references"]["nodes"] = references
+
+        self.assertEqual(self.filtered(full), expected)
+
+        # An unfiltered copy of a page, as with GraphQL errors, and pages without the connection.
+        for value in (page([{"number": 1, "references": None}]), page([{"number": 1, "references": {"nodes": None}}]),
+                      {"errors": [{"message": "x"}], "data": {"repository": {"issues": None}}}):
+            self.assertEqual(self.filtered(value), value)
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+    def test_the_filter_changes_no_link(self) -> None:
+        pages = {"other-repo": [page([], repo="example-owner/other-repo")]}
+        labelled = [issue(number, events=[label(at("09:00"), name="escaped-defect")], created=at("12:00")) for number in (7, 8, 9)]
+        homologated = [board("To Homologation", at("10:00"))]
+        pages["example-repo"] = [page([
+            *labelled,
+            issue(1, events=homologated, references=[reference(None), reference(7), reference(8, cross=True), reference(9)]),
+            issue(2, events=homologated, references=[reference(9), reference(7, cross=True), reference(None)]),
+        ])]
+        found = set()
+
+        for content in (pages, {name: [self.filtered(value) for value in values] for name, values in pages.items()}):
+            result, home = self.run_documented(content)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            found.add((home / "process-metrics-csv/escaped_defects.csv").read_text().split("\n", 1)[1])
+
+        opened = at("12:00")
+        self.assertEqual(found, {f"p1,7,1,{opened},linked\np1,8,,{opened},no_origin\np1,9,,{opened},ambiguous_origin\n"})
+
     @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
     def test_the_filter_blanks_only_other_comments(self) -> None:
-        def filtered(value: object) -> object:
-            result = subprocess.run(["jq", "-c", self.jq_filter], input=json.dumps(value), capture_output=True, text=True,
-                                    timeout=60, check=True)
-
-            return json.loads(result.stdout)
-
         bodies = ["third party text", f" {MARKER}", "", MARKER, body([header(1)])]
         full = page([issue(1, [comment(text, at("11:00")) for text in bodies], [board("Doing", at("10:00"))]), issue(2)])
         expected = copy.deepcopy(full)
@@ -271,11 +341,11 @@ class DocumentedCommandTests(unittest.TestCase):
         for node in expected["data"]["repository"]["issues"]["nodes"][0]["comments"]["nodes"][:3]:
             node["body"] = ""
 
-        self.assertEqual(filtered(full), expected)
+        self.assertEqual(self.filtered(full), expected)
 
         for kept in ({"errors": [{"message": "x"}]}, {"errors": [], "data": None}, {"data": {"repository": None}}, {},
                      page([None]), page([{"number": 1, "comments": None}])):
-            self.assertEqual(filtered(kept), kept)
+            self.assertEqual(self.filtered(kept), kept)
 
 
 class NeverInstalledTests(unittest.TestCase):

@@ -26,10 +26,13 @@ LOCAL_FILE = re.compile(r"([1-9][0-9]{0,9})\.jsonl")
 NOT_SANITIZED = re.compile(r"[^a-z0-9-]")
 SANITIZED_LENGTH = 32
 SCOPE_CHANGE = "scope-change"
+ESCAPED_DEFECT = "escaped-defect"
 USER = "User"
 # Why a closed issue was closed; REOPENED belongs to an open one.
 CLOSED_REASONS = {"COMPLETED": "completed", "NOT_PLANNED": "not_planned", "DUPLICATE": "duplicate", "REOPENED": None}
 BOARD_EVENT = "ProjectV2ItemStatusChangedEvent"
+REFERENCE_EVENT = "CrossReferencedEvent"
+ISSUE_SOURCE = "Issue"
 LABEL_EVENTS = {"LabeledEvent": True, "UnlabeledEvent": False}
 NULLABLE_TEXT = (str, type(None))
 NULLABLE_OBJECT = (dict, type(None))
@@ -37,10 +40,13 @@ NULLABLE_OBJECT = (dict, type(None))
 
 @dataclass(frozen=True)
 class Repo:
+    """<escaped_tracking_since> is the first second of the configured day."""
+
     alias: str
     kind: str
     project: str | None = None
     skip_issues: frozenset = frozenset()
+    escaped_tracking_since: str | None = None
 
 
 @dataclass(frozen=True)
@@ -53,13 +59,17 @@ class Config:
 
 @dataclass
 class Issue:
-    """<exported> is False for an issue known only from a local file: its board and labels are unknown. A
-    <skipped> issue was not read and emits no row."""
+    """<exported> is False for an issue known only from a local file: its board, labels and references are
+    unknown. A <skipped> issue was not read and emits no row. <labels> and <escaped> are the events of the
+    `scope-change` and `escaped-defect` labels by trusted logins, <escaped_untrusted> those of the latter by
+    anyone else, and <references> the numbers of the issues of its repository that a trusted login made
+    mention it."""
 
     repo: Repo
     number: int
     exported: bool = False
     skipped: bool = False
+    created_at: str | None = None
     closed_at: str | None = None
     closed_reason: str | None = None
     blocks: list[Block] = field(default_factory=list)
@@ -67,6 +77,9 @@ class Issue:
     edited: int = 0
     board: list[BoardEvent] = field(default_factory=list)
     labels: list[LabelEvent] = field(default_factory=list)
+    escaped: list[LabelEvent] = field(default_factory=list)
+    escaped_untrusted: list[LabelEvent] = field(default_factory=list)
+    references: set[int] = field(default_factory=set)
 
 
 def sanitize(name: str) -> str:
@@ -93,6 +106,15 @@ def _timestamp(node: object, key: str, place: str, nullable: bool = False) -> st
     return value
 
 
+def _number(node: object, place: str) -> int:
+    number = _get(node, "number", int, place)
+
+    if number < 1:
+        raise InputError(place, "invalid_field")
+
+    return number
+
+
 # Config
 
 
@@ -104,7 +126,7 @@ def _only_keys(node: dict, allowed: Iterable[str], place: str) -> None:
 def _load_repo(entry: object, names: list[str], place: str) -> Repo:
     alias = _get(entry, "alias", str, place)
     kind = _get(entry, "kind", str, place)
-    _only_keys(entry, ("alias", "kind", "project", "skip_issues"), place)
+    _only_keys(entry, ("alias", "kind", "project", "skip_issues", "escaped_tracking_since"), place)
     project = _get(entry, "project", str, place) if "project" in entry else None
 
     if not ALIAS.fullmatch(alias):
@@ -116,7 +138,7 @@ def _load_repo(entry: object, names: list[str], place: str) -> Repo:
     if kind not in KINDS or (project is not None and not PROJECT.fullmatch(project)):
         raise InputError(place, "invalid_field")
 
-    return Repo(alias, kind, project, _load_skipped(entry, place))
+    return Repo(alias, kind, project, _load_skipped(entry, place), _load_tracking_start(entry, place))
 
 
 def _load_skipped(entry: dict, place: str) -> frozenset:
@@ -129,6 +151,18 @@ def _load_skipped(entry: dict, place: str) -> frozenset:
         raise InputError(place, "repeated_skip_issue")
 
     return frozenset(numbers)
+
+
+def _load_tracking_start(entry: dict, place: str) -> str | None:
+    if "escaped_tracking_since" not in entry:
+        return None
+
+    start = f"{_get(entry, 'escaped_tracking_since', str, place)}T00:00:00Z"
+
+    if not is_timestamp(start):
+        raise InputError(place, "invalid_field")
+
+    return start
 
 
 def _load_trusted(config: object) -> frozenset:
@@ -231,23 +265,42 @@ def _read_event(issue: Issue, node: object, trusted: frozenset, place: str) -> N
         issue.board.append(BoardEvent(at, _get(node, "status", str, place), board_id))
     elif kind in LABEL_EVENTS:
         at = _timestamp(node, "createdAt", place)
-        label = _get(_get(node, "label", dict, place), "name", str, place)
-        actor = _login(node, "actor", trusted, place)
+        label = _get(_get(node, "label", dict, place), "name", str, place).lower()
+        is_trusted = _login(node, "actor", trusted, place) is not None
+        event = LabelEvent(at, LABEL_EVENTS[kind])
 
-        if label.lower() == SCOPE_CHANGE and actor is not None:
-            issue.labels.append(LabelEvent(at, LABEL_EVENTS[kind]))
+        if label == SCOPE_CHANGE and is_trusted:
+            issue.labels.append(event)
+        elif label == ESCAPED_DEFECT:
+            (issue.escaped if is_trusted else issue.escaped_untrusted).append(event)
+
+
+def _read_reference(issue: Issue, node: object, trusted: frozenset, place: str) -> None:
+    if _get(node, "__typename", str, place) != REFERENCE_EVENT:
+        return
+
+    _timestamp(node, "createdAt", place)
+    is_cross_repository = _get(node, "isCrossRepository", bool, place)
+    login = _login(node, "actor", trusted, place)
+    source = _get(node, "source", dict, place)
+
+    if _get(source, "__typename", str, place) != ISSUE_SOURCE:
+        return
+
+    number = _number(source, place)
+
+    if login is not None and not is_cross_repository and number != issue.number:
+        issue.references.add(number)
 
 
 def _read_issue(node: object, repo: Repo, trusted: frozenset, place: str) -> Issue:
-    number = _get(node, "number", int, place)
-
-    if number < 1:
-        raise InputError(place, "invalid_field")
+    number = _number(node, place)
 
     if number in repo.skip_issues:
         return Issue(repo, number, exported=True, skipped=True)
 
-    issue = Issue(repo, number, exported=True, closed_at=_timestamp(node, "closedAt", place, nullable=True))
+    issue = Issue(repo, number, exported=True, created_at=_timestamp(node, "createdAt", place),
+                  closed_at=_timestamp(node, "closedAt", place, nullable=True))
     issue.closed_reason = _closed_reason(node, issue.closed_at, place)
 
     for comment in _nodes(_get(node, "comments", dict, place), place):
@@ -255,6 +308,9 @@ def _read_issue(node: object, repo: Repo, trusted: frozenset, place: str) -> Iss
 
     for event in _nodes(_get(node, "timelineItems", dict, place), place):
         _read_event(issue, event, trusted, place)
+
+    for reference in _nodes(_get(node, "references", dict, place), place):
+        _read_reference(issue, reference, trusted, place)
 
     return issue
 

@@ -46,10 +46,10 @@ def planning(*roles: str, requested_by: str = "po") -> list[str]:
     return [line(rec="block", kind="planning", requested_by=requested_by), *(estimate(role) for role in roles)]
 
 
-def invocation(role: str, cycle: int, verdict: str, minutes: float | None = None) -> str:
+def invocation(role: str, cycle: int, verdict: str, minutes: float | None = None, run: int = 1, blocked: int = 0) -> str:
     declared = {} if minutes is None else {"source": "declared", "duration_min": minutes}
 
-    return line(rec="invocation", role=role, cycle=cycle, verdict=verdict, checks_run=1, checks_blocked=0,
+    return line(rec="invocation", role=role, cycle=cycle, verdict=verdict, checks_run=run, checks_blocked=blocked,
                 dev_by_main=minutes is not None, **declared)
 
 
@@ -93,14 +93,35 @@ def label(moment: str, added: bool = True, login: str | None = LOGIN, name: str 
             "actor": None if login is None else {"__typename": "User", "login": login}}
 
 
+def reference(source: int | None, login: str | None = LOGIN, typename: str = "User", cross: bool = False) -> dict:
+    """A mention made in issue <source>, or in a pull request when it is None."""
+    origin = {"__typename": "PullRequest"} if source is None else {"__typename": "Issue", "number": source}
+
+    return {"__typename": "CrossReferencedEvent", "createdAt": at("08:30"), "isCrossRepository": cross, "source": origin,
+            "actor": None if login is None else {"__typename": typename, "login": login}}
+
+
 def connection(nodes: list, more: bool = False) -> dict:
     return {"pageInfo": {"hasNextPage": more}, "nodes": nodes}
 
 
 def issue(number: int, comments: list[dict] = (), events: list[dict] = (), closed: str | None = None,
-          reason: str | None = None) -> dict:
-    return {"number": number, "closedAt": closed, "stateReason": reason, "comments": connection(list(comments)),
-            "timelineItems": connection(list(events))}
+          reason: str | None = None, created: str = at("08:00"), references: list[dict] = ()) -> dict:
+    return {"number": number, "createdAt": created, "closedAt": closed, "stateReason": reason, "comments": connection(list(comments)),
+            "timelineItems": connection(list(events)), "references": connection(list(references))}
+
+
+def escaped(moment: str = at("09:00"), **fields: object) -> dict:
+    return label(moment, **{"name": "escaped-defect", **fields})
+
+
+def defect(number: int, *events: dict, created: str = at("12:00"), **fields: object) -> dict:
+    return issue(number, events=list(events or (escaped(),)), created=created, **fields)
+
+
+def delivered(number: int, moment: str | None, *references: dict) -> dict:
+    """An issue that entered To Homologation at <moment>, mentioned by <references>."""
+    return issue(number, events=[board("To Homologation", moment)] if moment else [], references=list(references))
 
 
 def page(issues: list[dict], more: bool = False, repo: str = REPO) -> dict:

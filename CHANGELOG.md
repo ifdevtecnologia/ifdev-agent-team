@@ -40,8 +40,18 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   nothing leaves the machine. `--previous` keeps the rows whose transcripts Claude Code deleted,
   `--idle-cap-seconds` sets the idle cap and `--price-table-version` the prices. A copied transcript
   counts once. The main agent and Codex are not measured.
+- Escaped defects in the `process-metrics` extractor: a new file, `escaped_defects.csv`, has one row
+  per issue labelled `escaped-defect` by a trusted account, linked to the issue it escaped from by
+  the references that trusted accounts made in it (no body is read). The optional
+  `escaped_tracking_since` of each repository in the config and the new column `escaped_tracked` of
+  `issues.csv` tell "none labelled" from "not tracked". See `docs/process-metrics.md`.
 
 ### Changed
+- `issues.csv` of the `process-metrics` extractor has three new columns,
+  `first_to_homologation_at`, `first_to_homologation_source` and `escaped_tracked`, and
+  `role_effort.csv` has two, `checks_run` and `checks_blocked`. The documented export also asks for
+  each issue's creation time and cross-references, and the extractor refuses an export without
+  them (`missing_field`). `invocations.csv` and the record format are unchanged.
 - `role_effort.csv` of the `process-metrics` extractor has a new column, `invocations_transcript`,
   and a role's estimate is on its first cycle known from the records or the transcripts. Reader
   rule: with local telemetry, an execution found only in a transcript counts for `unplanned` and
@@ -92,6 +102,15 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    planning block's `requested_by`, the estimate's `assumption` and the `estimate_blocked` record
    before the estimation step posts with `process-metrics: on`, and take the first move to Doing
    from the board's events, as the updated reader rule says.
+4. If you already use the `process-metrics` extractor, copy the export command of
+   `docs/process-metrics.md` again: exports made with the earlier one are refused
+   (`missing_field`). Extract again with `--previous`, which still accepts your `invocations.csv`:
+   the earlier `issues.csv` and `role_effort.csv` lack the new columns, and the coming report
+   refuses them. Set `escaped_tracking_since` once you label escaped defects. An issue with
+   more than 100 references from issues and pull requests now stops the run
+   (`nested_page_incomplete`): add it to `skip_issues`, but copy `invocations.csv` first, since
+   skipping also drops the rows kept by `--previous` and can change the links of escaped defects.
+   The extractor is not installed, so this needs no installer rerun.
 
 ## 0.2.0 - 2026-11-12
 
