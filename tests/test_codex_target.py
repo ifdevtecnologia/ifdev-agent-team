@@ -40,6 +40,7 @@ CODEX_LINKED = {
     **{f".agents/skills/{skill}": f"core/skills/{skill}" for skill in SKILLS},
     ".codex/notify/agent-notify.sh": "scripts/agent-notify.sh",
     SHARED_ADAPTER: "targets/codex/notify/agent-notify-codex.sh",
+    ".local/share/ifdev-agent-team/settings": "settings",
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
 CODEX_MANAGED = {**CODEX_LINKED, **CODEX_COPIED}
@@ -157,7 +158,7 @@ class CodexInstallTests(CodexTestCase):
         for parent in (".agents", ".agents/skills", ".codex", ".codex/agents"):
             with self.subTest(parent=parent):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
                 target = self.outside / parent.replace("/", "-")
                 target.mkdir(exist_ok=True)
                 link = self.home / parent
@@ -555,7 +556,7 @@ class CodexAgentCopyTests(CodexTestCase):
         for label, create in cases.items():
             with self.subTest(label):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
                 create(self.home / COPIES_STATE)
                 before = snapshot(self.home)
                 for script, args in (("install.sh", CODEX), ("install.sh", (*CODEX, "--dry-run")), ("uninstall.sh", CODEX)):
@@ -666,7 +667,7 @@ class CodexChecksumFailureTests(CodexTestCase):
         for label, failure in (("fails", "exit 1"), ("prints nothing", "exit 0")):
             with self.subTest(label):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
                 body = self.SELF_TEST_ONLY.format(real=self.real_sha256sum, failure=failure)
                 # The reviewer's case: a user's file, no record. It must not be adopted.
                 self.write_home(self.DEV, 'name = "my-dev"\n')
@@ -702,7 +703,7 @@ class CodexChecksumFailureTests(CodexTestCase):
         for script, args in (("uninstall.sh", CODEX), ("install.sh", CODEX)):
             with self.subTest(script):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
                 self.write_home(self.DEV, mine)
                 self.write_home(COPIES_STATE, "\n".join(records) + "\n")
 
@@ -760,7 +761,7 @@ class CodexChecksumFailureTests(CodexTestCase):
                                 (f"/{COPIES_STATE}", "could not update")):
             with self.subTest(suffix):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
 
                 result = self.run_with_failing_mv(suffix, "install.sh", *CODEX)
 
@@ -800,7 +801,7 @@ class CodexRetiredCopyTests(CodexTestCase):
         for script in ("install.sh", "uninstall.sh"):
             with self.subTest(script):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
                 self.leave_retired_copy()
                 before = snapshot(self.home)
 

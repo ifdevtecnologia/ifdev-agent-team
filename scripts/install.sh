@@ -10,16 +10,21 @@ source "$SCRIPT_DIR/lib/common.sh"
 
 DRY_RUN=0
 PLAN=()
+SEED_PLAN=""
 
 usage() {
   cat <<'EOF'
 Usage: scripts/install.sh [--target claude|codex|all]... [--dry-run]
 
-Creates symlinks in $HOME for the items of the chosen targets (claude: thirty-five
+Creates symlinks in $HOME for the items of the chosen targets (claude: thirty-six
 items below ~/.claude, ~/.codex/notify and ~/.local/share/ifdev-agent-team; codex:
-thirty-one items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
-both targets share the Codex notify adapter and the second-ai runtime) and
-records the installed targets in ~/.ifdev-ai-tools/targets. The eighteen Codex
+thirty-two items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
+both targets share the Codex notify adapter and the settings and second-ai
+runtimes) and records the installed targets in ~/.ifdev-ai-tools/targets. When
+~/.config/ifdev-agent-team/config.md is absent, it is created from config.example.md
+(mode 0600, in directories created 0700); an existing one is never changed. An unsafe
+home directory or ~/.config only skips it, with a warning; a symlinked, foreign or
+group-writable ~/.config/ifdev-agent-team stops the installer before any change. The eighteen Codex
 custom agents (~/.codex/agents/<role>.toml) are regular-file copies instead,
 because Codex does not load a symlinked one: their checksums are recorded in
 ~/.ifdev-ai-tools/copies, an unmodified copy (or an old link) is updated in place
@@ -338,14 +343,49 @@ targets_to_record() {
   canonical_targets "$RECORDED_TARGETS $SELECTED_TARGETS"
 }
 
+# The owner's settings file (decision record 0009): created from config.example.md only when it is
+# absent, never overwritten and never removed. With --dry-run as the first argument it writes nothing
+# and only reports what it would do. An unsafe home directory or ~/.config skips the file with a
+# warning on stderr (exit 0); an unsafe ~/.config/ifdev-agent-team is refused on stderr (exit 1).
+run_seed_settings() {
+  python3 -I -S -B "$SCRIPT_DIR/lib/seed_settings.py" "$@" "$HOME" "$REPO_ROOT/config.example.md"
+}
+
 # Plans and preflights the selected targets; the Claude settings hooks only for claude.
 plan_all() {
   select_targets
   require_checksum_command
   plan_install || die "no changes were made"
+  plan_seed_settings
   if list_contains "$SELECTED_TARGETS" claude; then
     preflight_claude_hooks || die "no changes were made"
   fi
+}
+
+# Preflights the settings file. A dry run keeps the seeder's report in SEED_PLAN and shows its warning;
+# a real run warns about a skipped file once, when it applies it, so here it shows only a refusal.
+plan_seed_settings() {
+  local errors status=0
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    SEED_PLAN=$(run_seed_settings --dry-run) || die "no changes were made"
+    return 0
+  fi
+
+  errors=$(run_seed_settings --dry-run 2>&1 >/dev/null) || status=$?
+
+  if [[ "$status" -ne 0 ]]; then
+    printf '%s\n' "$errors" >&2
+    die "no changes were made"
+  fi
+}
+
+# Runs before any other change, so a directory replaced since the preflight stops the installer there.
+apply_seed_settings() {
+  local result
+  result=$(run_seed_settings) || die "stopping before any other change"
+  # Empty when the file was not created because the home directory or ~/.config is unsafe (warned on stderr).
+  [[ -z "$result" ]] || log "$result"
 }
 
 # Codex reads ~/.codex/AGENTS.override.md instead of ~/.codex/AGENTS.md when it exists; the
@@ -366,6 +406,7 @@ main() {
   warn_codex_override
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
+    [[ -z "$SEED_PLAN" ]] || log "$SEED_PLAN"
     print_plan
     if list_contains "$SELECTED_TARGETS" claude; then
       manage_claude_hooks
@@ -378,6 +419,7 @@ main() {
   acquire_lock
   # Re-plan under the lock: another process may have changed HOME since the first check.
   plan_all
+  apply_seed_settings
   apply_install
   if list_contains "$SELECTED_TARGETS" claude; then
     manage_claude_hooks

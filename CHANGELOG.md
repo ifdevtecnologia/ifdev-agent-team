@@ -54,13 +54,21 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   and series with another model, tool, toolkit, price version or idle cap are never pooled. It is
   internal and descriptive, with no control group; it uses no network, clock or model and the same
   inputs give byte-identical files. See `docs/process-metrics.md`.
-- Personal AI settings: a file of your own, `~/.config/ifdev-agent-team/ai.md`, may say which AIs
-  you use and the AI, model and effort of each phase, and where a second validation by another AI
-  may happen. A new command, installed for both targets, checks it and prints the settings in
-  effect, or every problem with its line and without its values. The check starts no AI and no
-  session reads the file yet: another AI, a model or an effort for a phase and the second
-  validation are reported as "not supported yet". The installer never creates, changes or removes
-  the file. See `docs/second-ai.md` and decision record 0008.
+- Toolkit settings: one personal file, `~/.config/ifdev-agent-team/config.md`, for the settings of
+  the toolkit: which AIs you use, the AI, model and effort of each phase, where a second validation
+  by another AI may happen, and the process metrics directory, the desktop notifications and sound
+  and the benchmark directories. The installer creates it from `config.example.md` with safe
+  defaults when it is absent (mode 0600, in a directory with mode 0700), never overwrites it and
+  never removes it; only you edit it, by hand, and the installed instructions tell agents never to
+  change it. The check prints a notice when others can read it. A new command, installed for both targets at
+  `~/.local/share/ifdev-agent-team/settings/toolkit_settings.py`, checks it (`check`), printing the
+  settings in effect or every problem with its line and without its values, and prints one
+  operational setting in effect (`get`), where a non-empty environment variable wins over the file.
+  The home directory comes from the user database, and a `HOME` that points elsewhere is refused.
+  The check starts no AI and no session, notification, process metrics run or benchmark reads the
+  file yet: another AI, a model or an effort for a phase and the second validation are reported as
+  "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
+  decision records 0008 and 0009.
 
 ### Changed
 - `issues.csv` of the `process-metrics` extractor has three new columns,
@@ -127,11 +135,17 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    (`nested_page_incomplete`): add it to `skip_issues`, but copy `invocations.csv` first, since
    skipping also drops the rows kept by `--previous` and can change the links of escaped defects.
    The extractor is not installed, so this needs no installer rerun.
-5. Rerun `./scripts/install.sh` to link the new runtime of the personal AI settings at
-   `~/.local/share/ifdev-agent-team/second-ai`. On a machine where `~/.local` or `~/.local/share` is
-   a symbolic link, the installer, also when uninstalling, refuses before changing anything, as for
-   any symlinked parent: replace it with a real directory first. Nothing else changes, and you need
-   no settings file.
+5. Rerun `./scripts/install.sh` to link the new reader of the toolkit settings at
+   `~/.local/share/ifdev-agent-team/settings` and the runtime of the second validation at
+   `~/.local/share/ifdev-agent-team/second-ai`, and to create `~/.config/ifdev-agent-team/config.md`
+   from `config.example.md` (an existing file is left untouched). On a machine where `~/.local` or
+   `~/.local/share` is a symbolic link, the installer, also when uninstalling, refuses before
+   changing anything, as for any symlinked parent. When your home directory or `~/.config` is a
+   symbolic link, belongs to another user or can be written by its group or by others, the installer
+   does not create `config.md`, warns `not created: …` and installs the rest. When
+   `~/.config/ifdev-agent-team` is in that state, the installer (not the uninstaller) refuses before
+   changing anything: fix it first (`./scripts/install.sh --dry-run` shows `skipped` or `refused` and
+   the reason).
 
 ## 0.2.0 - 2026-11-12
 

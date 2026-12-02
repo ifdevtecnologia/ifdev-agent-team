@@ -54,10 +54,11 @@ MANAGED = {
     ".claude/hooks/agent-notify.sh": "scripts/agent-notify.sh",
     ".claude/hooks/agent-notify-hook.sh": "targets/claude/hooks/agent-notify-hook.sh",
     ".codex/notify/agent-notify-codex.sh": "targets/codex/notify/agent-notify-codex.sh",
+    ".local/share/ifdev-agent-team/settings": "settings",
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".local/share/ifdev-agent-team/second-ai"}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai"}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",
@@ -153,15 +154,21 @@ class InstallerTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.repo = self.tmp / "repo with spaces"
         ignore = shutil.ignore_patterns("__pycache__")
-        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai"):
+        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings"):
             shutil.copytree(REPO_ROOT / name, self.repo / name, symlinks=True, ignore=ignore)
+        shutil.copy2(REPO_ROOT / "config.example.md", self.repo / "config.example.md")
         self.repo_real = self.repo.resolve()
         self.home = self.tmp / "home dir"
-        self.home.mkdir()
+        self.make_home()
         self.outside = self.tmp / "outside"
         self.outside.mkdir()
         # Empty unless the tests run under coverage; then the scripts' Python helpers are measured too.
         self.coverage_env = coverage_env(self.repo / "scripts")
+
+    def make_home(self) -> None:
+        # Not writable by the group whatever the umask: the installer refuses such a home for the settings file.
+        self.home.mkdir()
+        self.home.chmod(0o755)
 
     def run_script(self, name: str, *args: str) -> subprocess.CompletedProcess:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), **self.coverage_env}
@@ -1082,7 +1089,7 @@ class TargetTests(InstallerTestCase):
         for label, create in cases.items():
             with self.subTest(label):
                 shutil.rmtree(self.home)
-                self.home.mkdir()
+                self.make_home()
                 create(self.home / TARGETS_STATE)
                 before = snapshot(self.home)
                 for script in ("install.sh", "uninstall.sh"):

@@ -1,0 +1,41 @@
+# Toolkit settings v1
+<!-- Your personal settings of the ifdev agent team toolkit. Only you edit this file, by hand. -->
+<!-- The guide is docs/second-ai.md in the checkout of the toolkit. -->
+<!-- Check it with: python3 -I -S -B ~/.local/share/ifdev-agent-team/settings/toolkit_settings.py check -->
+<!-- A line between comment marks is an example: remove the marks and the space after and before them to use it. -->
+
+## AIs
+- [ ] Claude
+- [ ] Codex
+<!-- - [ ] Cursor -->
+<!-- - [ ] Antigravity -->
+
+## Phases
+<!-- An AI named in a phase must be ticked in ## AIs. -->
+<!-- - Architecture: Claude, model `claude-model-name`, effort `medium` -->
+<!-- - Implementation: Claude -->
+
+## Second validation
+<!-- The AI named here must be ticked in ## AIs. -->
+<!-- - [x] Review: Codex, model `codex-model-name`, effort `medium` -->
+<!-- - [x] Testing: Codex -->
+<!-- - [ ] Testing may write new tests -->
+
+## Limits
+- Timeout: 20 minutes
+
+## Projects
+<!-- - [x] `/srv/code/app` origin `github.com/example/app` -->
+<!-- - [x] `/srv/code/no-remote` origin `none` -->
+<!-- - [ ] `/srv/code/client-app` -->
+
+## Process metrics
+<!-- - Local directory: `/srv/process-metrics` -->
+
+## Notifications
+- Desktop: on
+- Sound: on
+
+## Benchmark
+<!-- - Runs directory: `/srv/benchmark/runs` -->
+<!-- - Tasks directory: `/srv/benchmark/tasks` -->

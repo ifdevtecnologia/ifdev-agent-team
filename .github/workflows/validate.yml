@@ -30,7 +30,7 @@ jobs:
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
       - name: Ruff
-        run: ruff check scripts tests benchmark process-metrics second-ai
+        run: ruff check scripts tests benchmark process-metrics second-ai settings
 
   validate:
     runs-on: ubuntu-latest

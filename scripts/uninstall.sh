@@ -20,9 +20,10 @@ Removes the managed symlinks of the chosen targets that point to this repository
 (also at an item's old path in this checkout), including links left by retired items,
 and updates ~/.ifdev-ai-tools/targets. A Codex custom agent copy is removed only while it
 still matches the checksum recorded in ~/.ifdev-ai-tools/copies; a modified copy is kept. An item shared with a target that stays
-recorded (the Codex notify adapter and the second-ai runtime) is kept. Without --target, removes the recorded
+recorded (the Codex notify adapter and the settings and second-ai runtimes) is kept. Without --target, removes the recorded
 targets, or every target when none is recorded. Real files, directories, foreign symlinks,
-sibling configuration and backups are left untouched. The claude target also removes
+sibling configuration and backups are left untouched, and so are your settings file
+~/.config/ifdev-agent-team/config.md and its directory. The claude target also removes
 this toolkit's notification hook entries from ~/.claude/settings.json, leaving every
 other setting untouched (requires python3; see docs/installation.md). Backups are not restored
 automatically; see docs/installation.md for manual restoration.

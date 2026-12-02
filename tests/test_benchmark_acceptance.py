@@ -336,10 +336,13 @@ class NotManagedTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         repo, home = tmp / "repo", tmp / "home"
         home.mkdir()
+        home.chmod(0o755)
         ignore = shutil.ignore_patterns("__pycache__", "results")
 
-        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "benchmark"):
+        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings", "benchmark"):
             shutil.copytree(REPO_ROOT / name, repo / name, symlinks=True, ignore=ignore)
+
+        shutil.copy2(REPO_ROOT / "config.example.md", repo / "config.example.md")
 
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)}
         result = subprocess.run(["bash", str(repo / "scripts" / "install.sh"), "--target", "all"], env=env, cwd=tmp,

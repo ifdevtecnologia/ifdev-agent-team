@@ -146,7 +146,7 @@ cd ifdev-agent-team
 - **Uninstall:** `./scripts/uninstall.sh --dry-run`, then `./scripts/uninstall.sh` (or `--target codex` for one target).
 - **Backups:** anything the installer replaces is moved to `~/.ifdev-ai-tools/backups/`, never deleted; see [manual restoration](docs/installation.md#backups-and-manual-restoration).
 
-Keep the checkout where it is: the links point into it. The Codex custom agents in `~/.codex/agents/` are copies, so after a `git pull` only rerunning `./scripts/install.sh` brings agent changes to Codex. Everything the installer guarantees, upgrade notes and troubleshooting are in [docs/installation.md](docs/installation.md).
+Keep the checkout where it is: the links point into it. The installer also creates your personal settings file, `~/.config/ifdev-agent-team/config.md`, when it is absent, and never changes it afterwards ([docs/second-ai.md](docs/second-ai.md)). The Codex custom agents in `~/.codex/agents/` are copies, so after a `git pull` only rerunning `./scripts/install.sh` brings agent changes to Codex. Everything the installer guarantees, upgrade notes and troubleshooting are in [docs/installation.md](docs/installation.md).
 
 ## 📚 More
 
@@ -157,7 +157,7 @@ Keep the checkout where it is: the links point into it. The Codex custom agents 
 | [docs/notifications.md](docs/notifications.md) | Desktop, sound and bell notifications for Claude Code and Codex |
 | [docs/customization.md](docs/customization.md) | Adapting a project: `AGENTS.md`, overrides, project reviewers |
 | [docs/process-metrics.md](docs/process-metrics.md) | Process records on issues: choosing the mode, what is collected, deleting records |
-| [docs/second-ai.md](docs/second-ai.md) | Personal AI settings: the file and its check |
+| [docs/second-ai.md](docs/second-ai.md) | Toolkit settings: the personal `config.md`, its check and `get` |
 | [docs/development.md](docs/development.md) | Working on this repository: layout, validator, context budget |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution rules |
 | [CHANGELOG.md](CHANGELOG.md) | Changes and upgrade notes |
