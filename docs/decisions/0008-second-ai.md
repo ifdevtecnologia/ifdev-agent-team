@@ -1,6 +1,7 @@
 # 0008. Personal AI settings and a second validation by another AI
 
 - **Status:** Accepted (2026-12-01)
+- **Amended by:** 0009 (settings file, code location and consent).
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).
 - **Approval:** the owner approved this decision on 2026-12-01, after changing the proposal: the second AI works on the real repository, read-only, instead of a filtered copy. Starting its process in a scratch directory (decision 5) is the architect's reading of that answer.

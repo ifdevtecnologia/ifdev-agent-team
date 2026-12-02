@@ -1,0 +1,142 @@
+# 0009. Toolkit settings in `~/.config/ifdev-agent-team/config.md`
+
+- **Status:** Accepted (2026-12-02)
+- **Date:** 2026-12-02
+- **Issue:** #101 and #119. Amends 0008 (decision 1 superseded; decisions 3 and 7 amended). Decision 7
+  was amended by the owner on 2026-12-02, after review.
+- **Approval:** the owner chose the format, path, title, installer seeding, hand-written consent and
+  no `ai.md` support on 2026-12-02; two independent reviews.
+
+## Context
+
+Personal settings were split between `~/.config/ifdev-agent-team/ai.md` (0008, never released) and
+loose environment variables (`PROCESS_METRICS_DIR`, `IFDEV_AGENT_NOTIFY`, `IFDEV_AGENT_SOUND`,
+`BENCH_RUNS_DIR`, `BENCH_TASKS_DIR`). The owner wants one file, created by the installer.
+`config.env` was rejected: it invites `source`, which executes `$(…)` in values, it resembles the
+`.env` files every rule treats as secrets, and it needs a new parser and indexed keys for lists. A
+file inside the checkout was rejected because the active agent can write it and Git tools reach it.
+
+## Decision
+
+1. **File.** `config.md` in the home directory of the effective user, below
+   `.config/ifdev-agent-team/`. Strict Markdown: the 0008 grammar (`sa_config.py`) with the title
+   `# Toolkit settings v1`, whole-line comments `<!-- text -->` (no `--` or `>` in the text), no
+   required section and three new sections. UTF-8, LF, at most 64 KiB, no BOM. Refused characters:
+   those where `str.isprintable()` is false, plus `sa_config.INVISIBLE`. Unknown headings, prose,
+   repeated sections or lines are refused. Problems are reported as `line n:` or `file:`, never
+   with a value. The file is applied whole or not at all. `ai.md` is not read, migrated or reported.
+2. **Home.** Every reader takes the home from `pwd.getpwuid(os.geteuid()).pw_dir`, which must be
+   absolute. When `HOME` is set and its realpath differs, `get`, `check` and the future `plan`
+   and `run` refuse, with `file: HOME is not this user's home directory`, without reading anything.
+   Only the module API accepts another home (`main(argv, home=…)`), for tests. Nothing in argv or
+   the environment does.
+3. **Neutral reader.** A new top-level `settings/` directory, Python 3.9+ standard library, flat
+   modules: `ts_schema.py` (sections, settings, AI registry, moved from `sa_registry.py`),
+   `ts_read.py` (home, descriptor-checked read), `ts_parse.py` and the command
+   `toolkit_settings.py` (`check`, `get`), run only as `python3 -I -S -B`. It is a new managed item,
+   `settings|.local/share/ifdev-agent-team/settings|claude,codex`. `second-ai/` imports it and
+   never the reverse; `second_ai.py check` delegates to the same check.
+4. **Same-revision use.** Code in the checkout (the benchmark, `process-metrics/`, `second-ai/`)
+   loads `settings/` from its own realpath, with the source-only finder `second_ai.py` already uses.
+   `agent-notify.sh` resolves its own link with a `readlink` loop (Bash 3.2, at most 40 hops) and
+   calls `<checkout>/settings/toolkit_settings.py`. A skill calls
+   `<skill directory>/../../../settings/toolkit_settings.py`, which the kernel resolves through the
+   skill's link to the same checkout. None of them use whatever happens to be installed elsewhere.
+5. **Precedence.** Second-AI settings come from the file only. The project's `second-ai: off` and
+   session restrictions still win (0008). Operational settings: the command flag, then a non-empty
+   environment variable, then the file, then the default. An empty variable means absent. An
+   invalid non-empty value is an error. When the variable decides, the file is not read.
+6. **Consent.** Project lines are written only by the user, by hand. They are never seeded,
+   inferred or appended by any tool, and agents never edit the file.
+7. **Seeding** (amended by the owner on 2026-12-02, after review). When the file is absent, the
+   installer copies the bytes of `config.example.md` (checkout root) through
+   `scripts/lib/seed_settings.py`, run with `python3 -I -S -B`:
+   - first, without checking the home directory or `.config`, look for `config.md` (`lstat`): an
+     existing file, in any state, is left untouched and reported as `present`, whatever the state
+     of those two directories. An existing `ifdev-agent-team` is opened with
+     `O_DIRECTORY|O_NOFOLLOW` and checked on its descriptor first;
+   - a home directory or `.config` that is a symbolic link, belongs to another user or is group- or
+     other-writable is skipped: the file is not created, a warning without values says why
+     (`not created: …`) and the rest of the installation goes on;
+   - otherwise open the home directory and open or create (0700) `.config` and `ifdev-agent-team`
+     relative to the open descriptors, with `O_DIRECTORY|O_NOFOLLOW`, so nothing is ever written
+     through a link;
+   - `ifdev-agent-team` keeps the strict rule: a symbolic link, another owner or a group- or
+     other-writable mode (checked with `fstat` on its descriptor) is refused and the installer stops
+     before changing anything else;
+   - write a temporary file with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600, and `fsync` it;
+   - `os.link` it to `config.md` with `dir_fd` on both sides, which never overwrites; then
+     `unlink` the temporary file. Once linked, a failure to tidy up is only a warning.
+
+   The dry run reports `would create`, `present`, `skipped` or `refused` and writes nothing.
+   Uninstall never removes the file or its directory. Because the creation works on descriptors,
+   replacing a directory between the checks and the creation cannot redirect the write. The first
+   version refused an unsafe home directory or `.config` and stopped the installer even when the
+   file already existed; the owner chose to skip instead, so a linked `.config` (common with dotfile
+   managers) or a group-writable home does not block the installation.
+
+8. **Example.** `config.example.md` has safe defaults: `## AIs` with Claude and Codex unticked,
+   `- Timeout: 20 minutes`, `- Desktop: on`, `- Sound: on`. Every other line is a commented,
+   synthetic example. Tests require that it parses to the defaults, that every setting appears in
+   it (active or commented) and that every commented example parses once uncommented.
+9. **Failures.** Second AI: an invalid or unsafe file means not run, with the reason
+   `settings invalid`. Notifications fail closed: an explicit variable still wins; otherwise a
+   failure of the reader, the file, Python or the environment value turns off the file-controlled
+   channel (desktop, sound). The bell is not file-controlled. The hook always exits 0. Process
+   metrics: the next destination. Benchmark: refuse to run.
+
+### Settings
+
+| Section | Line | Value [default] | `get` name | Variable |
+|---|---|---|---|---|
+| AIs | `- [x] Name` or `- [ ] Name` | Claude, Codex; Cursor and Antigravity known but cannot be ticked [none ticked] | — | — |
+| Phases | `- Phase: AI[, model \`m\`][, effort \`e\`]` | Phase is one of Analysis, Architecture, Design, Implementation, Review, Testing; AI is Claude or Codex and must be ticked; model `[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}`; effort from the registry; may name the principal AI, model or effort "not supported yet" [principal AI] | — | — |
+| Second validation | `- [x] Review: Codex…`, `- [x] Testing: Codex…`, `- [x] Testing may write new tests` | Codex only, must be ticked; new tests need a ticked Testing [off] | — | — |
+| Limits | `- Timeout: n minutes` | 1–60 [20] | — | — |
+| Projects | `- [x] \`path\` origin \`origin\``, `- [ ] \`path\`` | absolute normalized path (no `~`, `.`, `..`, `//`, final `/`), compared exactly with the realpath of the main worktree (parent of `git rev-parse --git-common-dir`); origin is `host/owner/repo` or `none`; identity = the path string; a repeat is refused [none allowed] | — | — |
+| Process metrics | `- Local directory: \`path\`` | absolute normalized [none] | `metrics.dir` | `PROCESS_METRICS_DIR` |
+| Notifications | `- Desktop: on\|off` | [on] | `notify.desktop` | `IFDEV_AGENT_NOTIFY` (`0` off, `1` on) |
+| Notifications | `- Sound: on\|off` | [on] | `notify.sound` | `IFDEV_AGENT_SOUND` (`0` off, `1` on) |
+| Benchmark | `- Runs directory: \`path\`` | absolute normalized [none] | `bench.runs-dir` | `BENCH_RUNS_DIR` |
+| Benchmark | `- Tasks directory: \`path\`` | absolute normalized [none] | `bench.tasks-dir` | `BENCH_TASKS_DIR` |
+
+Codex efforts remain an assumption until confirmed with the real tool.
+
+### `get` contract
+
+`python3 -I -S -B <reader> get <name>`, with exactly one name from the table above. Second-AI
+settings are not exposed through `get`.
+
+| Exit | Meaning | stdout |
+|---|---|---|
+| 0 | value in effect | one line: `on`/`off`, or the absolute path |
+| 3 | path setting not set anywhere | nothing |
+| 1 | unusable: invalid variable value, invalid/unreadable/unsafe file, HOME mismatch | nothing; stderr gives the reason, never a value |
+| 2 | usage: unknown name, extra arguments, missing `-I`/`-S`, unwritable output | nothing |
+
+## Consequences
+
+- One file outside every repository. The empty HOME of 0008 (decisions 5 and 11) hides it from the
+  second AI again. Until reads outside the project are blocked (0008 #6), the second AI may read it,
+  as with `ai.md`. The second provider still receives only what 0008 #4 lists, plus the model and
+  effort as arguments.
+- Residual risk: the active agent's shell can write the file. Only instruction prevents it: the
+  installed global instructions say that agents never create, edit or append to it.
+- A machine with an unsafe home directory or `.config` gets no file from the installer, only a
+  warning; the readers then use the defaults until the user creates it by hand.
+- A swapped `HOME` can no longer select another file. Tests use the module API, stub readers or
+  explicit variables.
+- Behaviour changes: a notification variable other than `0`/`1` is now an error (channel off).
+  `bench.runner` now treats an empty `BENCH_*` as absent, as `bench.tables` already did; it used to
+  become `Path("")`. A broken reader turns notifications off.
+- New managed item and installer step: `MANAGED_ITEMS`, the validator's required files,
+  `docs/development.md`, `docs/installation.md`, tests and a CHANGELOG **Upgrade** note (rerun the
+  installer).
+- 0008: decision 1 is superseded, decision 3 is amended (settings code moves to `settings/`) and
+  decision 7 is amended (consent lines by hand only). The rest is unchanged.
+
+## Revisit when
+
+An agent edit is observed, the isolation checks change, a consumer outside Python and Bash appears,
+or the reader is needed outside the toolkit.
+
