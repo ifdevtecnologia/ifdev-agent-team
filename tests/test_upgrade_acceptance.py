@@ -73,6 +73,8 @@ class GitPullUpgradeTests(unittest.TestCase):
     def make_home(self, name: str) -> Path:
         home = self.tmp / name
         home.mkdir()
+        # Not writable by the group whatever the umask: the installer refuses such a home for the settings file.
+        home.chmod(0o755)
         (home / ".claude").mkdir()
         (home / SETTINGS_JSON).write_text('{"synthetic": true}\n')
         return home

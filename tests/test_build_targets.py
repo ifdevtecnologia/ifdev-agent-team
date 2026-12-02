@@ -112,6 +112,14 @@ ONE_OFF_WORDING = {
             "`e2e-testing` (acceptance and end-to-end tests) and",
             "`e2e-testing` (acceptance and end-to-end tests), `process-metrics` (process records on the task's issue) and",
         ),
+        # Issue #119: agents never change the toolkit settings file.
+        (
+            "- Do not change permissions, settings or hooks to get around a restriction",
+            "- Never edit, append to, replace, move, delete or change the permissions of the toolkit settings file"
+            " (`~/.config/ifdev-agent-team/config.md`) or its directory, and never tick projects in it: only the user changes"
+            " it, by hand (the installer only creates it when absent).\n- Do not change permissions, settings or hooks to get"
+            " around a restriction",
+        ),
     ),
     "agents/db-reviewer.md": (
         (

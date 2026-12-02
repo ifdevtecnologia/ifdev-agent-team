@@ -45,6 +45,8 @@ FIXTURE_ITEMS = (
     "claude",
     "codex",
     "second-ai",
+    "settings",
+    "config.example.md",
     "scripts",
     "tests",
 )

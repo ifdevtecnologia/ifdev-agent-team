@@ -5,6 +5,7 @@ source =
     benchmark
     process-metrics
     second-ai
+    settings
 branch = true
 # Paths relative to the repository root, so coverage.xml matches the paths Sonar analyzes.
 relative_files = true

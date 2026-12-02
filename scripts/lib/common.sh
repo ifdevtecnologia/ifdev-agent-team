@@ -45,8 +45,10 @@ MANAGED_ITEMS=(
   "targets/claude/hooks/agent-notify-hook.sh|.claude/hooks/agent-notify-hook.sh|claude"
   "targets/codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh|claude,codex"
   "scripts/agent-notify.sh|.codex/notify/agent-notify.sh|codex"
-  # Runtime of the personal AI settings, the same for every tool (decision record 0008). It is kept out
-  # of ~/.config/ifdev-agent-team, the owner's directory, which no item may touch.
+  # Reader of the toolkit settings and runtime of the second validation, the same for every tool
+  # (decision records 0008 and 0009). They are kept out of ~/.config/ifdev-agent-team, the owner's
+  # directory, which no item may touch: install.sh only creates config.md there when it is absent.
+  "settings|.local/share/ifdev-agent-team/settings|claude,codex"
   "second-ai|.local/share/ifdev-agent-team/second-ai|claude,codex"
   # Codex target: the global instructions (rules included), one custom agent file per role and
   # the skills in the shared Agent Skills directory.

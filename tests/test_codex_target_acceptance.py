@@ -149,13 +149,13 @@ class CodexBackupTests(CodexTestCase):
 
 
 class ClaudeTargetUnchangedTests(CodexTestCase):
-    def test_claude_target_installs_exactly_its_35_destinations_and_no_codex_item(self) -> None:
-        self.assertEqual(len(MANAGED), 35)
+    def test_claude_target_installs_exactly_its_36_destinations_and_no_codex_item(self) -> None:
+        self.assertEqual(len(MANAGED), 36)
 
         result = self.install("--target", "claude")
 
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn("35 linked", result.stdout)
+        self.assertIn("36 linked", result.stdout)
         for rel in CODEX_ONLY:
             self.assert_absent(self.home / rel)
         self.assert_absent(self.home / ".agents")
@@ -176,6 +176,8 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         self.repo_real = self.repo.resolve()
         self.home = self.tmp / "home dir"
         (self.home / ".claude").mkdir(parents=True)
+        # Not writable by the group whatever the umask: the installer refuses such a home for the settings file.
+        self.home.chmod(0o755)
         (self.home / SETTINGS_JSON).write_text('{"synthetic": true}\n')
 
     @staticmethod
@@ -245,6 +247,9 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         added = {rel: ("link", str(self.repo_real / MANAGED[rel])) for rel in ADDED_SINCE_0004}
         # The parent directories that the older install did not need.
         parents = {rel: ("dir",) for rel in (".local", ".local/share", ".local/share/ifdev-agent-team")}
+        # And the settings file, created from the example when it is absent (decision record 0009).
+        settings = {".config": ("dir",), ".config/ifdev-agent-team": ("dir",),
+                    ".config/ifdev-agent-team/config.md": ("file", (self.repo / "config.example.md").read_bytes())}
 
         result = self.run_script("install.sh")
 
@@ -252,7 +257,7 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         self.assertIn(f"{len(added)} linked, 0 copied, 0 backed up, {len(MANAGED) - len(added)} unchanged", result.stdout)
         self.assertEqual(
             {rel: value for rel, value in snapshot(self.home).items() if not rel.startswith(".ifdev-ai-tools/backups")},
-            {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups")}, **parents, **added},
+            {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups")}, **parents, **settings, **added},
         )
         self.assert_no_codex_only_items()
         self.assertEqual(self.state(), "claude\n")
