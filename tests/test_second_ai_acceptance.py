@@ -82,7 +82,7 @@ def run_documented(home: Path, cwd: Path, path: str = "", **environment: str) ->
     )
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def shared_install() -> tuple[Path, Path, Path]:
     """The temporary directory, the checkout and the home of the module's only install."""
     tmp = Path(tempfile.mkdtemp(prefix="second-ai-acc-")).resolve()

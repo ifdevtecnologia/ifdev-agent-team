@@ -295,14 +295,17 @@ class GrammarTests(unittest.TestCase):
     def test_long_hostile_lines_are_checked_quickly(self) -> None:
         # The largest file allowed, in the shapes that make a backtracking expression slow.
         size = sa_config.MAX_BYTES - 200
-        script = "import sys, sa_config\ntry: sa_config.parse(sys.stdin.buffer.read())\nexcept sa_config.SettingsError: pass"
+        # The runtime goes in sys.path, not in cwd: coverage records paths relative to cwd, and a bare
+        # sa_config.py cannot be mapped back to second-ai/ when the data is combined.
+        script = (f"import sys\nsys.path.insert(0, {str(RUNTIME)!r})\nimport sa_config\n"
+                  "try: sa_config.parse(sys.stdin.buffer.read())\nexcept sa_config.SettingsError: pass")
 
         for section, prefix, unit in (("Phases", "- Design: ", "a"), ("Phases", "- Design: Claude, model `", "a"),
                                       ("Phases", "- Design: Claude", ", model `a`"), ("AIs", "- [x] ", " "), ("Phases", "", "- a: "),
                                       ("Projects", "- [x] `/", "a/"), ("Projects", "- [x] `/a` origin `", "a/"), ("Limits", "", "- [x] a\n")):
             with self.subTest(prefix=prefix, unit=unit):
                 text = f"{HEAD}## {section}\n{prefix}{unit * (size // len(unit))}\n"
-                result = subprocess.run([sys.executable, "-B", "-c", script], cwd=RUNTIME, input=text.encode(), timeout=20, check=False)
+                result = subprocess.run([sys.executable, "-B", "-c", script], input=text.encode(), timeout=20, check=False)
                 self.assertEqual(result.returncode, 0)
 
 
