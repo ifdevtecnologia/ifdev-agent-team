@@ -422,35 +422,35 @@ class SeedCommandTests(SeedTestCase):
         return status, output.getvalue(), errors.getvalue()
 
     def test_what_it_did_or_would_do(self) -> None:
-        example = str(REPO_ROOT / "config.example.md")
         shown = "~/.config/ifdev-agent-team/config.md"
 
-        self.assertEqual(self.main("--dry-run", str(self.home), example), (0, f"would create: {shown} from config.example.md (mode 0600)\n", ""))
-        self.assertEqual(self.main(str(self.home), example), (0, f"created: {shown} from config.example.md (mode 0600)\n", ""))
-        self.assertEqual(self.main(str(self.home), example), (0, f"present: {shown} (left untouched)\n", ""))
+        self.assertEqual(self.main("--dry-run", str(self.home)), (0, f"would create: {shown} from config.example.md (mode 0600)\n", ""))
+        self.assertEqual(self.main(str(self.home)), (0, f"created: {shown} from config.example.md (mode 0600)\n", ""))
+        self.assertEqual(self.main(str(self.home)), (0, f"present: {shown} (left untouched)\n", ""))
         self.settings.parent.chmod(0o770)
-        self.assertEqual(self.main(str(self.home), example),
+        self.assertEqual(self.main(str(self.home)),
                          (1, "", f"refused: ~/.config/ifdev-agent-team can be written by its group or by others; {shown} was not created\n"))
         shutil.rmtree(self.home / ".config")
         self.home.chmod(0o775)
         reason = "the home directory can be written by its group or by others"
 
         for arguments, state in ((("--dry-run",), "skipped"), ((), "not created")):
-            self.assertEqual(self.main(*arguments, str(self.home), example),
+            self.assertEqual(self.main(*arguments, str(self.home)),
                              (0, "", f"{state}: {shown}, because {reason}; the installation goes on without it\n"))
 
         self.assertFalse(os.path.lexists(self.home / ".config"))
 
     def test_usage_and_a_missing_or_large_example(self) -> None:
-        for arguments in ((), (str(self.home),), ("relative", "x"), ("--dry-run",), ("--force", str(self.home), "x"),
-                          (str(self.home), "x", "y")):
+        for arguments in ((), ("relative",), ("--dry-run",), ("--force", str(self.home)), (str(self.home), "x")):
             self.assertEqual(self.main(*arguments)[0], 2, arguments)
 
         large = self.tmp / "large.md"
         large.write_bytes(b"\n" * (64 * 1024 + 1))
 
         for example in (self.tmp / "missing.md", large):
-            status, output, errors = self.main(str(self.home), str(example))
+            # The example is the checkout's own file, never an argument; the test points the module at another one.
+            with mock.patch.object(self.seeder, "EXAMPLE", str(example)):
+                status, output, errors = self.main(str(self.home))
 
             self.assertEqual((status, output), (1, ""))
             self.assertTrue(errors.startswith("refused: ~/.config/ifdev-agent-team/config.md could not be created: "), errors)
@@ -459,7 +459,7 @@ class SeedCommandTests(SeedTestCase):
 
     def test_the_options_are_required(self) -> None:
         for options in ((), ("-I",), ("-S",)):
-            result = subprocess.run([sys.executable, *options, str(SEEDER), "--dry-run", str(self.home), str(REPO_ROOT / "config.example.md")],
+            result = subprocess.run([sys.executable, *options, str(SEEDER), "--dry-run", str(self.home)],
                                     env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=30, check=False)
 
             self.assertEqual((result.returncode, result.stdout), (2, ""))

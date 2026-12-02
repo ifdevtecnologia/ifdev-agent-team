@@ -348,7 +348,7 @@ targets_to_record() {
 # and only reports what it would do. An unsafe home directory or ~/.config skips the file with a
 # warning on stderr (exit 0); an unsafe ~/.config/ifdev-agent-team is refused on stderr (exit 1).
 run_seed_settings() {
-  python3 -I -S -B "$SCRIPT_DIR/lib/seed_settings.py" "$@" "$HOME" "$REPO_ROOT/config.example.md"
+  python3 -I -S -B "$SCRIPT_DIR/lib/seed_settings.py" "$@" "$HOME"
 }
 
 # Plans and preflights the selected targets; the Claude settings hooks only for claude.

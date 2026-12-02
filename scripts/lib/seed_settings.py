@@ -1,7 +1,8 @@
 """Creates the toolkit settings file from config.example.md when it is absent (decision record 0009, decision 7,
 as amended by the owner after review).
 
-Run by install.sh as `python3 -I -S -B seed_settings.py [--dry-run] <home> <example>`.
+Run by install.sh as `python3 -I -S -B seed_settings.py [--dry-run] <home>`; the example is the checkout's own
+config.example.md, found from this script's location.
 
 - A file that already exists, in any state, is left untouched and reported as present, whatever the state of the
   home directory or of ~/.config.
@@ -33,7 +34,9 @@ SHOWN_FILE = f"{SHOWN_DIRECTORY}/{FILE_NAME}"
 MAX_BYTES = 64 * 1024
 WRITABLE_BY_OTHERS = stat.S_IWGRP | stat.S_IWOTH
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-USAGE = "Usage: seed_settings.py [--dry-run] <home> <example>\n"
+# The checkout's example, two levels above scripts/lib/; never taken from the arguments.
+EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "config.example.md")
+USAGE = "Usage: seed_settings.py [--dry-run] <home>\n"
 
 
 class Refused(Exception):
@@ -245,15 +248,15 @@ def main(arguments: list[str]) -> int:
     dry_run = arguments[:1] == ["--dry-run"]
     positional = arguments[1:] if dry_run else arguments
 
-    if len(positional) != 2 or not positional[0].startswith("/"):
+    if len(positional) != 1 or not positional[0].startswith("/"):
         print(f"error: missing or unknown arguments\n{USAGE}", end="", file=sys.stderr)
 
         return 2
 
-    home, example = positional
+    home = positional[0]
 
     try:
-        result = seed(home, _read_example(example), dry_run)
+        result = seed(home, _read_example(EXAMPLE), dry_run)
     except Refused as refused:
         print(f"refused: {refused}; {SHOWN_FILE} was not created", file=sys.stderr)
 
