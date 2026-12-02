@@ -307,8 +307,8 @@ class GrammarTests(unittest.TestCase):
             self.assert_found(f"{repeated}{line}\n", (7, Message.DUPLICATE_PROJECT))
 
     def test_control_and_invisible_characters_are_refused_in_every_line(self) -> None:
-        for character in ("\t", "\r", "\0", "\x0b", "\x0c", "\x1b", "\x7f", "\x85", "\xa0", "\xad", "؜", " ", "​", "‮",
-                          "⁦", "﻿", *INVISIBLE):
+        for character in ("\t", "\r", "\0", "\x0b", "\x0c", "\x1b", "\x7f", "\x85", "\xa0", "\xad", "\u061c", "\u2028", "\u200b", "\u202e",
+                          "\u2066", "\ufeff", *INVISIBLE):
             with self.subTest(character=ascii(character)):
                 for section, line in (("Projects", f"- [ ] `/srv/{character}a`"), ("Phases", f"- Design: Claude{character}"),
                                       ("Benchmark", f"- Runs directory: `/srv/{character}a`")):
@@ -769,7 +769,7 @@ class GetTests(CommandTestCase):
     def test_an_invalid_variable_is_an_error_without_its_value(self) -> None:
         self.write()
         invalid = {"path": (VALUE, f"~/{VALUE}", f"/{VALUE}/", f"/a/../{VALUE}", f"//{VALUE}", "/", f"/{VALUE}\n", f"/{VALUE}\t",
-                            f"/{VALUE}​", f"/{VALUE}\udcff"),
+                            f"/{VALUE}\u200b", f"/{VALUE}\udcff"),
                    "switch": ("2", "on", "true", "01", " 1", "1\n", VALUE)}
 
         for name, variable in VARIABLES.items():

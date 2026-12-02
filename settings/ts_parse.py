@@ -40,7 +40,7 @@ from ts_schema import (
 # The code points that show nothing (Unicode's Default_Ignorable_Code_Point, and the blank Braille pattern)
 # and that str.isprintable() accepts.
 INVISIBLE = re.compile(
-    r"[͏ᅟᅠ឴឵᠋-᠏⠀ㅤ︀-️ﾠ\U000e0100-\U000e01ef]"
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
 )
 ANY_TITLE = re.compile(r"# Toolkit settings v[0-9]+")
 COMMENT_START = "<!--"
