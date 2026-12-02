@@ -40,8 +40,11 @@ CODEX_LINKED = {
     **{f".agents/skills/{skill}": f"core/skills/{skill}" for skill in SKILLS},
     ".codex/notify/agent-notify.sh": "scripts/agent-notify.sh",
     SHARED_ADAPTER: "targets/codex/notify/agent-notify-codex.sh",
+    ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
 CODEX_MANAGED = {**CODEX_LINKED, **CODEX_COPIED}
+# Destinations both targets own.
+SHARED = sorted(set(MANAGED) & set(CODEX_MANAGED))
 CODEX = ("--target", "codex")
 OVERRIDE = ".codex/AGENTS.override.md"
 COPIES_STATE = ".ifdev-ai-tools/copies"
@@ -204,8 +207,8 @@ class CodexInstallTests(CodexTestCase):
 
         self.assertEqual(self.links(), self.expected_links(MANAGED, CODEX_LINKED))
         self.assert_copies()
-        # The shared adapter is one destination, linked once.
-        self.assertIn(f"{len(MANAGED) + len(CODEX_LINKED) - 1} linked, {len(CODEX_COPIED)} copied", result.stdout)
+        # A shared item is one destination, linked once.
+        self.assertIn(f"{len(MANAGED) + len(CODEX_LINKED) - len(SHARED)} linked, {len(CODEX_COPIED)} copied", result.stdout)
         self.assertEqual(self.state(), "claude\ncodex\n")
 
 
@@ -242,14 +245,16 @@ class CodexUninstallTests(CodexTestCase):
 
         dry = self.run_script("uninstall.sh", *CODEX, "--dry-run")
         self.assert_ok(dry)
-        self.assertIn(f"kept (shared with a target that stays installed): ~/{SHARED_ADAPTER}", dry.stdout)
+        for rel in SHARED:
+            self.assertIn(f"kept (shared with a target that stays installed): ~/{rel}", dry.stdout)
 
         result = self.run_script("uninstall.sh", *CODEX)
 
         self.assert_ok(result)
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn(f"kept (shared with a target that stays installed): ~/{SHARED_ADAPTER}", result.stdout)
-        self.assertIn(f"done: {len(CODEX_MANAGED) - 1} removed", result.stdout)
+        for rel in SHARED:
+            self.assertIn(f"kept (shared with a target that stays installed): ~/{rel}", result.stdout)
+        self.assertIn(f"done: {len(CODEX_MANAGED) - len(SHARED)} removed", result.stdout)
         self.assertEqual((self.home / SETTINGS_JSON).read_text(), settings)
         self.assertEqual(self.state(), "claude\n")
 
@@ -261,7 +266,7 @@ class CodexUninstallTests(CodexTestCase):
         self.assert_ok(result)
         self.assertEqual(self.links(), self.expected_links(CODEX_LINKED))
         self.assert_copies()
-        self.assertIn(f"done: {len(MANAGED) - 1} removed", result.stdout)
+        self.assertIn(f"done: {len(MANAGED) - len(SHARED)} removed", result.stdout)
         # Only the claude target owns the settings hooks.
         hooks = json.loads((self.home / SETTINGS_JSON).read_text()).get("hooks", {})
         self.assertNotIn("agent-notify-hook.sh", json.dumps(hooks))
@@ -295,7 +300,8 @@ class CodexUninstallTests(CodexTestCase):
 
         dry = self.run_script("uninstall.sh", *CODEX, "--dry-run")
         self.assert_ok(dry)
-        self.assertIn(f"kept (shared with a target that stays installed): ~/{SHARED_ADAPTER}", dry.stdout)
+        for rel in SHARED:
+            self.assertIn(f"kept (shared with a target that stays installed): ~/{rel}", dry.stdout)
         self.assertIn("would record targets: claude", dry.stdout)
         self.assertEqual(snapshot(self.home), before)
 
@@ -314,8 +320,9 @@ class CodexUninstallTests(CodexTestCase):
 
         self.assert_ok(result)
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn(f"kept (shared with a target that stays installed): ~/{SHARED_ADAPTER}", result.stdout)
-        self.assertIn(f"done: {len(CODEX_MANAGED) - 1} removed", result.stdout)
+        for rel in SHARED:
+            self.assertIn(f"kept (shared with a target that stays installed): ~/{rel}", result.stdout)
+        self.assertIn(f"done: {len(CODEX_MANAGED) - len(SHARED)} removed", result.stdout)
         self.assertEqual(self.state(), "claude\n")
 
     def test_bare_uninstall_without_state_removes_every_targets_links(self) -> None:

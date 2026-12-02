@@ -338,7 +338,7 @@ class NotManagedTests(unittest.TestCase):
         home.mkdir()
         ignore = shutil.ignore_patterns("__pycache__", "results")
 
-        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "benchmark"):
+        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "benchmark"):
             shutil.copytree(REPO_ROOT / name, repo / name, symlinks=True, ignore=ignore)
 
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)}

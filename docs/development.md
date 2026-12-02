@@ -17,7 +17,7 @@ Sources are tool-neutral and live in `core/`; files that only one tool needs liv
 
 The text in `core/` refers to rules, skills and roles by name ("the `testing` rule", "the `web-dev` skill", "the `reviewer` role"); each target's adapter and agent footer say where that tool finds them (for Claude Code, `~/.claude/rules/<name>.md` and `~/.claude/skills/<name>/SKILL.md`). Agents in `core/agents/` declare `read_only: true` or `false` instead of tool lists; each target maps it to its own permissions.
 
-Installed paths for the `claude` target (thirty-four links):
+Installed paths for the `claude` target (thirty-five links):
 
 ```
 core/
@@ -35,6 +35,8 @@ core/
   skills/safe-refactor/              -> ~/.claude/skills/safe-refactor (refactoring without behavior change)
   skills/e2e-testing/                -> ~/.claude/skills/e2e-testing (acceptance and end-to-end tests)
   skills/process-metrics/            -> ~/.claude/skills/process-metrics (with references/; process records on the issue)
+second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (reads and checks the personal AI settings, decision
+                                        record 0008; shared with codex; see docs/second-ai.md)
 targets/
   claude/adapter.md                  Claude-specific note placed first in dist/claude/CLAUDE.md
   claude/agent-footer.md             Claude-specific note appended to every generated agent
@@ -68,7 +70,7 @@ sonar-project.properties             SonarQube Cloud analysis settings
 .github/workflows/validate.yml       CI: lint, syntax, validator, tests with coverage and SonarQube Cloud
 ```
 
-Installed paths for the `codex` target (twelve links and eighteen copies; the notify adapter is shared with `claude`):
+Installed paths for the `codex` target (thirteen links and eighteen copies; the notify adapter and the `second-ai` runtime are shared with `claude`):
 
 ```
 dist/codex/AGENTS.md                 -> ~/.codex/AGENTS.md (Codex adapter + core/instructions.md + the three rules)
@@ -77,6 +79,7 @@ dist/codex/agents/<role>.toml        => ~/.codex/agents/<role>.toml (copied, not
 core/skills/<name>/                  -> ~/.agents/skills/<name> (the nine skills; work-session has agents/openai.yaml)
 scripts/agent-notify.sh              -> ~/.codex/notify/agent-notify.sh (shared notifier)
 targets/codex/notify/agent-notify-codex.sh -> ~/.codex/notify/agent-notify-codex.sh (shared with claude)
+second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (shared with claude)
 targets/codex/adapter.md, agent-footer.md  Codex-specific notes placed first in AGENTS.md and appended to every agent
 ```
 
@@ -95,7 +98,7 @@ The authoritative list is `MANAGED_ITEMS` in `scripts/lib/common.sh` (source, de
 ```bash
 python3 -m pip install -r requirements-dev.txt   # once; pinned development tools
 git ls-files -z '*.sh' | xargs -0 shellcheck    # shell lint (.shellcheckrc)
-ruff check scripts tests benchmark process-metrics   # Python lint (ruff.toml)
+ruff check scripts tests benchmark process-metrics second-ai   # Python lint (ruff.toml)
 for script in scripts/*.sh scripts/lib/*.sh; do bash -n "$script"; done
 python3 scripts/build_targets.py --check
 ./scripts/validate.sh
@@ -115,11 +118,11 @@ Lint and coverage notes:
 
 - **ShellCheck** checks every tracked `*.sh` file. `.shellcheckrc` only lets it follow `source` directives relative to the sourcing script. Intentional exceptions are inline `# shellcheck disable=SCxxxx` comments with their reason (for example `~/` in messages is display text, not a path to expand). Fixes must keep the scripts Bash 3.2 compatible.
 - **Ruff** runs `ruff check` with the rules in `ruff.toml` (pycodestyle errors, Pyflakes, import order, bugbear and pyupgrade for Python 3.9). Line length (E501) and `ruff format` are not enforced: the formatter would rewrap most files.
-- **Coverage** (`.coveragerc`) measures `scripts/`, `benchmark/` and `process-metrics/` with branch coverage and repository-relative paths. It also measures the Python scripts that the tests start as subprocesses (`patch = subprocess`): those inheriting the environment directly, and those started with a minimal environment (`PATH` and `HOME`), which receive only coverage's own `COVERAGE_PROCESS_CONFIG` through `coverage_env()` in `tests/subprocess_coverage.py`, and only under `coverage run`, so a plain test run is unchanged. The validator and installer tests run copies of `scripts/` in temporary fixtures; `[paths]` maps those copies back to `scripts/` when the data is combined. The upgrade tests' clones of other commits and the shell scripts are not measured. No minimum percentage is enforced yet.
+- **Coverage** (`.coveragerc`) measures `scripts/`, `benchmark/`, `process-metrics/` and `second-ai/` with branch coverage and repository-relative paths. It also measures the Python scripts that the tests start as subprocesses (`patch = subprocess`): those inheriting the environment directly, and those started with a minimal environment (`PATH` and `HOME`), which receive only coverage's own `COVERAGE_PROCESS_CONFIG` through `coverage_env()` in `tests/subprocess_coverage.py`, and only under `coverage run`, so a plain test run is unchanged. The validator and installer tests run copies of `scripts/` in temporary fixtures; `[paths]` maps those copies back to `scripts/` when the data is combined. The upgrade tests' clones of other commits and the shell scripts are not measured. No minimum percentage is enforced yet.
 
 ### SonarQube Cloud
 
-The `sonar` job runs its steps only when the `SONAR_TOKEN` secret exists, so pull requests from forks (which do not receive the repository's secrets) and repositories without the secret skip the analysis and stay green. It runs in its own job, after `validate`, so the token never shares a runner with the repository's tests and scripts: it only checks out the sources, downloads the coverage report and runs the scanner. `sonar-project.properties` holds the organization and project keys, the analyzed directories (`scripts`, `targets`, `benchmark`, `process-metrics`, tests in `tests`) and the coverage report path. One-time setup by the repository owner:
+The `sonar` job runs its steps only when the `SONAR_TOKEN` secret exists, so pull requests from forks (which do not receive the repository's secrets) and repositories without the secret skip the analysis and stay green. It runs in its own job, after `validate`, so the token never shares a runner with the repository's tests and scripts: it only checks out the sources, downloads the coverage report and runs the scanner. `sonar-project.properties` holds the organization and project keys, the analyzed directories (`scripts`, `targets`, `benchmark`, `process-metrics`, `second-ai`, tests in `tests`) and the coverage report path. One-time setup by the repository owner:
 
 1. Sign in at [sonarcloud.io](https://sonarcloud.io) with GitHub, import the repository into the `ifdevtecnologia` organization and check that the organization and project keys it shows match `sonar-project.properties` (fix the file if they differ).
 2. In the project's **Administration → Analysis Method**, turn off **Automatic Analysis** before adding the secret: CI analysis and automatic analysis cannot both run, and the CI step fails while automatic analysis is on.

@@ -16,6 +16,7 @@ from test_install import MANAGED, TARGETS_STATE
 from test_status import ALL, ALL_ITEMS, CLAUDE_ITEMS, ITEM_LINE, StatusTestCase
 
 SHARED_ADAPTER = ".codex/notify/agent-notify-codex.sh"
+SHARED_RUNTIME = ".local/share/ifdev-agent-team/second-ai"
 
 
 class StatusAcceptanceTests(StatusTestCase):
@@ -127,9 +128,9 @@ class StatusAcceptanceTests(StatusTestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         items = self.items(result)
         self.assertIn("targets: codex (recorded: claude)", result.stdout)
-        self.assertEqual(items[SHARED_ADAPTER], "ok")
+        # Both targets own these two, so the claude install has already linked them.
         self.assertEqual(
-            {rel: state for rel, state in items.items() if rel != SHARED_ADAPTER and state != "missing"}, {}
+            {rel: state for rel, state in items.items() if state != "missing"}, {SHARED_ADAPTER: "ok", SHARED_RUNTIME: "ok"}
         )
 
 

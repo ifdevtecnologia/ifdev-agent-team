@@ -157,6 +157,7 @@ Keep the checkout where it is: the links point into it. The Codex custom agents 
 | [docs/notifications.md](docs/notifications.md) | Desktop, sound and bell notifications for Claude Code and Codex |
 | [docs/customization.md](docs/customization.md) | Adapting a project: `AGENTS.md`, overrides, project reviewers |
 | [docs/process-metrics.md](docs/process-metrics.md) | Process records on issues: choosing the mode, what is collected, deleting records |
+| [docs/second-ai.md](docs/second-ai.md) | Personal AI settings: the file and its check |
 | [docs/development.md](docs/development.md) | Working on this repository: layout, validator, context budget |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution rules |
 | [CHANGELOG.md](CHANGELOG.md) | Changes and upgrade notes |
