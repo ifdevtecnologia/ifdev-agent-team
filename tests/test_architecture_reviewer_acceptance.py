@@ -38,8 +38,22 @@ CODEX_REL = f".codex/agents/{ROLE}.toml"
 CLAUDE_SOURCE = f"dist/claude/agents/{ROLE}.md"
 CODEX_SOURCE = f"dist/codex/agents/{ROLE}.toml"
 DOING = board("Doing", at("09:30"))
-NUMBER_WORDS = {"thirty-two": 32, "thirty-three": 33, "thirty-six": 36, "thirty-seven": 37, "eighteen": 18,
-                "nineteen": 19}
+UNITS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+
+
+def number_from_words(words: str) -> int:
+    """The value of an English number below one hundred written in words, such as "thirty-seven"."""
+    tens, hyphen, unit = words.partition("-")
+
+    if tens in TENS and (not hyphen or unit in UNITS[1:10]):
+        return TENS[tens] + UNITS.index(unit)
+
+    if not unit and words in UNITS[1:]:
+        return UNITS.index(words)
+
+    raise ValueError(f"not a number in words below one hundred: {words!r}")
 
 
 class GeneratedAgentTests(unittest.TestCase):
@@ -110,7 +124,7 @@ class InstalledAgentTests(CodexTestCase):
         stated = re.search(r"\(claude: ([a-z-]+) items .*?; codex: ([a-z-]+) items .*?The ([a-z-]+) Codex custom agents",
                            usage)
         self.assertIsNotNone(stated, usage)
-        self.assertEqual([NUMBER_WORDS.get(word) for word in stated.groups()],
+        self.assertEqual([number_from_words(word) for word in stated.groups()],
                          [int(claude_links), int(codex_links) + int(codex_copies), int(codex_copies)])
 
 
