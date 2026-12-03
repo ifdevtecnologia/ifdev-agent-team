@@ -40,7 +40,7 @@ issue <repo>#<n> phase=execute
 
 `<repo>` is the repository name in lowercase with every character outside `a-z`, `0-9` and `-` replaced by `-`, at most 32 characters. The line stays in the local prompt and never enters a record. The main agent states the current `cycle` in the prompt body. Roles never look for the mode themselves.
 
-A role whose prompt starts with that line ends its report with its own record block: its `invocation` record and, for a reviewer or `qa`, one `finding` line per new finding listed in the report, classified and labelled as [the findings guide](references/findings.md) says:
+A role whose prompt starts with that line ends its report with its own record block: its `invocation` record and, for `qa` or a reviewer role that the reference allows in `finding` records, one `finding` line per new finding listed in the report, classified and labelled as [the findings guide](references/findings.md) says:
 
 ````text
 ```process-metrics v1

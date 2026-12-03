@@ -19,6 +19,7 @@ from pathlib import Path
 
 from test_install import (
     ADDED_COUNT,
+    ADDED_SINCE_0004,
     LEGACY_SOURCES,
     MANAGED,
     MANAGED_COUNT,
@@ -127,7 +128,14 @@ class GitPullUpgradeTests(unittest.TestCase):
         self.assertIn("reviewer.md", names)
         for name in names:
             with self.subTest(agent=name):
-                text = (self.home / ".claude/agents" / name).read_text()
+                destination = f".claude/agents/{name}"
+
+                if destination in ADDED_SINCE_0004:
+                    # An agent added since then is linked only when the installer runs again.
+                    self.assertFalse(os.path.lexists(self.home / destination), destination)
+                    continue
+
+                text = (self.home / destination).read_text()
                 frontmatter = text.split("---", 2)[1]
                 disallowed = re.search(r"^disallowedTools:\s*(.+)$", frontmatter, re.MULTILINE)
                 self.assertIsNotNone(disallowed, frontmatter)

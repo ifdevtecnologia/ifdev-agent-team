@@ -27,6 +27,7 @@ MANAGED = {
     ".claude/agents/po.md": "dist/claude/agents/po.md",
     ".claude/agents/analyst.md": "dist/claude/agents/analyst.md",
     ".claude/agents/architect.md": "dist/claude/agents/architect.md",
+    ".claude/agents/architecture-reviewer.md": "dist/claude/agents/architecture-reviewer.md",
     ".claude/agents/ux.md": "dist/claude/agents/ux.md",
     ".claude/agents/designer.md": "dist/claude/agents/designer.md",
     ".claude/agents/devops.md": "dist/claude/agents/devops.md",
@@ -58,7 +59,7 @@ MANAGED = {
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai"}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/agents/architecture-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai"}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",

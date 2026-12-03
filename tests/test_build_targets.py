@@ -120,6 +120,21 @@ ONE_OFF_WORDING = {
             " it, by hand (the installer only creates it when absent).\n- Do not change permissions, settings or hooks to get"
             " around a restriction",
         ),
+        # Issue #118: the architecture reviewer after the Architect and in the global agents list.
+        ("Analyst, Architect, UX designer,", "Analyst, Architect, Architecture reviewer, UX designer,"),
+        (
+            "say so in the report. The main agent takes its blocking questions to the user before implementing,",
+            "say so in the report. Whenever it runs, the `architecture-reviewer` agent then reviews the proposal,"
+            " read-only, given the proposal and its context but not the requester's opinion, and returns numbered"
+            " findings with a verdict (approved, approved with reservations or redo); material findings go back to the"
+            " `architect` before the decision goes to the owner. The main agent takes the blocking questions of both"
+            " to the user before implementing,",
+        ),
+        (
+            "`architect` (read-only technical decisions), ",
+            "`architect` (read-only technical decisions), `architecture-reviewer` (read-only review of the architect's"
+            " proposal), ",
+        ),
     ),
     "agents/db-reviewer.md": (
         (
@@ -134,6 +149,8 @@ ONE_OFF_WORDING = {
         ),
     ),
 }
+# Agents created after decision record 0004, with no old file to compare: each is generated like the others.
+AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md"}
 for _agent, (_pointer, _heading) in POINTERS.items():
     ONE_OFF_WORDING[f"agents/{_agent}.md"] = (
         *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
@@ -162,7 +179,9 @@ class GoldenTest(unittest.TestCase):
         self.footer = (REPO_ROOT / "targets/claude/agent-footer.md").read_text(encoding="utf-8")
 
     def test_the_same_agents_are_generated(self) -> None:
-        self.assertEqual(self.old_agents, sorted(p.name for p in (REPO_ROOT / "dist/claude/agents").iterdir()))
+        generated = sorted(p.name for p in (REPO_ROOT / "dist/claude/agents").iterdir())
+        self.assertEqual(sorted({*self.old_agents, *AGENTS_ADDED_SINCE_0004}), generated)
+        self.assertEqual(set(self.old_agents) & AGENTS_ADDED_SINCE_0004, set())
 
     def test_agent_frontmatter_including_tool_lists_is_unchanged(self) -> None:
         for name in self.old_agents:

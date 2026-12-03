@@ -1,4 +1,4 @@
-"""Role taxonomy of the per-role costs (plan §4.7): `main`, the 18 agents of the team and `other`.
+"""Role taxonomy of the per-role costs (plan §4.7): `main`, the 19 agents of the team and `other`.
 
 Shared measurement code (decision record 0007): standard library only, importing no other harness
 module. The order is the one of the `process-metrics` records-v1 role vocabulary, and a test fails
@@ -14,6 +14,7 @@ AGENT_ROLES = (
     "metrics-analyst",
     "analyst",
     "architect",
+    "architecture-reviewer",
     "ux",
     "designer",
     "debugger",
@@ -33,6 +34,6 @@ ROLES = (MAIN, *AGENT_ROLES, OTHER)
 
 
 def role_of(agent_type: object) -> str:
-    """The role of a subagent type: one of the 18 agent names, or `other` for anything else
+    """The role of a subagent type: one of the 19 agent names, or `other` for anything else
     (`general-purpose`, a namespaced plugin agent, a non-string value)."""
     return agent_type if isinstance(agent_type, str) and agent_type in AGENT_ROLES else OTHER

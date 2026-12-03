@@ -2,7 +2,7 @@
 
 An agent team (process, rules, roles and skills) for coding agents: Claude Code and OpenAI Codex.
 
-One reviewed, versioned set of **global** defaults: a delivery process (Analyze → Plan → Implement → Test → Review → Document), engineering, testing and Git rules, eighteen senior roles from product owner to QA, and general-purpose and stack skills. The installer links them into your home directory, so every machine and every tool uses the same content. Each project keeps its own instructions on top.
+One reviewed, versioned set of **global** defaults: a delivery process (Analyze → Plan → Implement → Test → Review → Document), engineering, testing and Git rules, nineteen senior roles from product owner to QA, and general-purpose and stack skills. The installer links them into your home directory, so every machine and every tool uses the same content. Each project keeps its own instructions on top.
 
 🧩 process · 📏 rules · 👥 roles · 🧰 skills · 🔔 notifications · 🔒 safe, idempotent install
 
@@ -10,7 +10,7 @@ One reviewed, versioned set of **global** defaults: a delivery process (Analyze 
 
 - 🧭 **A team process**: who runs when, from requirements to a pull request a human merges ([`core/instructions.md`](core/instructions.md)).
 - 📏 **Three rules**, defined once: [engineering principles](core/rules/engineering-principles.md), [testing](core/rules/testing.md) and the [Git workflow](core/rules/git-workflow.md).
-- 👥 **Eighteen roles**, each started in a fresh context, read-only where it should be ([`core/agents/`](core/agents/)).
+- 👥 **Nineteen roles**, each started in a fresh context, read-only where it should be ([`core/agents/`](core/agents/)).
 - 🧰 **Nine skills**: local verification, work sessions, safe refactoring, end-to-end tests, process metrics and stack guidance.
 - 🔔 **Notifications** when an agent finishes, is blocked or needs you.
 - 🔒 **A safe installer**: symlinks instead of copies (except the Codex custom agents, which Codex only loads as regular files), backups instead of deletion, a dry run, no elevated privileges.
@@ -25,6 +25,7 @@ flowchart TD
     po["po / metrics-analyst"]
     analyst[analyst]
     design["architect / ux / designer"]
+    archreview[architecture-reviewer]
     debugger[debugger]
     dev["dev (or devops)"]
     writer[tech-writer]
@@ -38,6 +39,8 @@ flowchart TD
     po -.-> analyst
     request -.->|"needs requirements"| analyst
     analyst -.->|"needs a decision or screens"| design
+    design -.->|"whenever the architect runs"| archreview
+    archreview -.->|"material findings"| design
     request -.->|"unknown cause"| debugger
     request --> dev
     analyst -.-> dev
@@ -65,6 +68,7 @@ Documentation-only or trivial changes stop at the Reviewer. The full criteria ar
 | 📊 | [`metrics-analyst`](core/agents/metrics-analyst.md) | Success metrics, tracking plans, experiments | ✍️ analytics documents only |
 | 🔍 | [`analyst`](core/agents/analyst.md) | Requirements with numbered, testable acceptance criteria | 👁️ |
 | 🏛️ | [`architect`](core/agents/architect.md) | Options, decision record draft, contracts, slicing | 👁️ |
+| 🧐 | [`architecture-reviewer`](core/agents/architecture-reviewer.md) | Independent review of the architect's proposal, with a verdict | 👁️ |
 | 🧭 | [`ux`](core/agents/ux.md) | Flows, screen states, copy, prototypes | ✍️ design files only |
 | 🎨 | [`designer`](core/agents/designer.md) | Logos, visual identity, brand assets | ✍️ design files only |
 | 🐞 | [`debugger`](core/agents/debugger.md) | Reproduces a bug and finds the root cause | 👁️ |

@@ -69,6 +69,17 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   file yet: another AI, a model or an effort for a phase and the second validation are reported as
   "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
+- `architecture-reviewer` global agent, for Claude Code (`~/.claude/agents/architecture-reviewer.md`)
+  and Codex (`~/.codex/agents/architecture-reviewer.toml`): a read-only senior reviewer of the
+  `architect`'s proposal that runs right after the Architect, whenever it runs. It judges the proposal
+  on its merits, without the requester's opinion: viable and missing options, coherence with the
+  accepted decision records and the current architecture, boundaries and contracts, risks,
+  reversibility and migration, cost and performance, a testable slicing and the specialized
+  reviewers the diff will need. It returns numbered findings with severity, the quoted excerpt and a
+  suggested fix, and a verdict (approved, approved with reservations or redo); material findings go
+  back to the `architect` before the decision goes to the owner. In `process-metrics` it records only
+  its invocation, with the verdict `none`, like the `architect`: it neither estimates nor records
+  findings.
 
 ### Changed
 - `issues.csv` of the `process-metrics` extractor has three new columns,
@@ -146,6 +157,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    `~/.config/ifdev-agent-team` is in that state, the installer (not the uninstaller) refuses before
    changing anything: fix it first (`./scripts/install.sh --dry-run` shows `skipped` or `refused` and
    the reason).
+6. Rerun `./scripts/install.sh` to link the new `architecture-reviewer` agent for Claude Code and copy
+   it for Codex. Until you do, the global instructions name an agent that is not installed: the main
+   agent reports it and runs the review in a separate context, as for any unavailable role. If you
+   read `process-metrics v1` records with your own tools, accept `architecture-reviewer` in `role`.
 
 ## 0.2.0 - 2026-11-12
 

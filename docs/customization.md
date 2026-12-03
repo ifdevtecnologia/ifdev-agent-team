@@ -25,7 +25,7 @@ The AIs, models and efforts you prefer, and your notification and directory sett
 | --- | --- |
 | Lifecycle, team roles and when each role runs ([`core/instructions.md`](../core/instructions.md)) | Stack, architecture and module layout |
 | Engineering principles, testing and Git rules ([`core/rules/`](../core/rules/)) | Build, lint, test and validation commands |
-| The eighteen team roles ([`core/agents/`](../core/agents/)) | Domain and business rules, glossary |
+| The nineteen team roles ([`core/agents/`](../core/agents/)) | Domain and business rules, glossary |
 | General-purpose and stack skills ([`core/skills/`](../core/skills/)) | Rules for one area of the code |
 | Changelog convention, safety and delivery limits | Project reviewers and procedures |
 

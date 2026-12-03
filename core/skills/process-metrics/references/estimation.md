@@ -59,7 +59,7 @@ The report ends with a `process-metrics v1` block of exactly one line, `estimate
 
 ## The step (main agent)
 
-The step runs after the `po`, `analyst`, `architect`, `ux` and `debugger` (those that run) and before any implementation, including the main agent's own. The item stays in To Do throughout.
+The step runs after the `po`, `analyst`, `architect`, `architecture-reviewer`, `ux` and `debugger` (those that run) and before any implementation, including the main agent's own. The item stays in To Do throughout.
 
 1. **Start the estimators**, each in a fresh context, with the first line `issue <repo>#<n> phase=estimate`, the package and whether a product owner ran, never another role's estimate. `requested_by` is `po` whenever the product owner's package fed the step, including when you hold the Dev role, and `dev` otherwise:
    - **with a product owner** (`requested_by` `po`): in parallel, the holder of the Dev role, `reviewer`, the package's specialized reviewers and `qa` when it applies. A role list returned on this path is ignored;

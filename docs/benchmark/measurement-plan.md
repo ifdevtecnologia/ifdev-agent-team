@@ -146,7 +146,7 @@ A **synthetic** row of the verdict table (the format, not a result):
 | Column | Type | Note |
 |---|---|---|
 | `round_id`, `run_id`, `task_id`, `condition` | ID | join with `runs.csv` |
-| `role` | role taxonomy | `main`, the 18 agent names of [the team](../team.md), or `other`; an unknown `subagent_type` becomes `other` |
+| `role` | role taxonomy | `main`, the 19 agent names of [the team](../team.md), or `other`; an unknown `subagent_type` becomes `other` |
 | `invocations` | int | |
 | `input_tokens`, `output_tokens`, `cache_creation_tokens`, `cache_read_tokens` | int | from the transcripts |
 | `cost_usd_est` | float | tokens × the price table |
