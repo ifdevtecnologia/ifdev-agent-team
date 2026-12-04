@@ -187,12 +187,9 @@ def _text(value: dict[str, Any], key: str) -> str:
     if len(value[key]) > BOUNDS[key]:
         raise BadAnswer()
 
-    text = clean(value[key])
-
-    # Also once cleaned, because a redaction can be longer than what it replaces: a result stays valid as earlier
-    # findings.
-    if len(text) > BOUNDS[key]:
-        raise BadAnswer()
+    # Cut to the bound once cleaned, because a redaction can be longer than what it replaces: a result stays valid as
+    # earlier findings, which are cleaned and cut again.
+    text = clean(value[key])[:BOUNDS[key]]
 
     # Also once decoded, when JSON escapes (\u002d) or hidden characters kept the raw answer from showing the marker.
     if RECORD_MARKER.search(value[key]) or RECORD_MARKER.search(text):

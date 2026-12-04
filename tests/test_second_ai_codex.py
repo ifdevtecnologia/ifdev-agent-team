@@ -577,6 +577,21 @@ class InterpreterTests(CodexTestCase):
 
         self.refused(("sys", "executable", str(self.repo / "tools/python3")), repo=linked)
 
+    def test_plan_is_usual_in_any_interpreter_when_the_reviewing_ai_conducts_the_session(self) -> None:
+        # same_ai: no second validation would run, so plan prints its JSON; run still refuses.
+        venv = (("sys", "prefix", str(self.tmp / "venv")),)
+        status, output, errors = self.call("plan", "--conductor", "codex", "--repo", str(self.repo), adapters=RUNTIME,
+                                           patches=venv)
+
+        self.assertEqual((status, errors), (0, ""))
+        self.assertEqual(json.loads(output)["second_validation"]["review"]["reason"], "same_ai")
+
+        status, output, errors = self.call("run", "--kind", "review", "--conductor", "codex", "--repo", str(self.repo),
+                                           "--base", self.base, "--brief", str(self.brief), adapters=RUNTIME, patches=venv)
+
+        self.assertEqual((status, output, errors), (2, "", INTERPRETER))
+        self.assert_nothing_started()
+
     def test_check_is_unchanged(self) -> None:
         status, output, _ = self.call("check", patches=(("sys", "prefix", str(self.tmp / "venv")),))
 
@@ -1061,11 +1076,24 @@ class Cycle2PreviousTests(CodexTestCase):
             self.assertEqual((status, output), (2, ""))
             self.assertIn("error: the previous findings file is too large", errors)
 
-    def test_a_text_that_redaction_makes_too_long_is_discarded(self) -> None:
-        # F13: a result keeps every text within its bound, so that it is valid as earlier findings.
+    def test_a_text_that_redaction_makes_too_long_is_cut_to_its_bound(self) -> None:
+        # F13, F25: a result keeps every text within its bound, so that it is valid as earlier findings; the answer is
+        # kept. The cut ends inside a redaction ("pwd=["), which the earlier findings redact and cut again.
         self.set_mode(answer=answer(findings=[finding(explanation="pwd=x " * 333)]))
+        first = self.run_review()
 
-        self.assert_not_run(self.run_review(), "bad_output")
+        self.assertEqual(first["status"], "done")
+        explanation = first["result"]["findings"][0]["explanation"]
+        self.assertEqual(len(explanation), 2000)
+        self.assertTrue(explanation.startswith("pwd=[redacted] "))
+        self.assertNotIn("pwd=x", explanation)
+
+        path = self.tmp / "previous.json"
+        path.write_text(json.dumps({"findings": [{"id": "S1", **first["result"]["findings"][0]}]}))
+        self.set_mode(answer=answer(findings=[], confirmations=[{"id": "S1", "status": "fixed", "note": ""}]))
+        second = self.run_review("--previous", str(path))
+
+        self.assertEqual((second["status"], second["result"]["confirmations"][0]["id"]), ("done", "S1"))
 
     def test_with_earlier_findings_the_schema_itself_lists_confirmations(self) -> None:
         # F17

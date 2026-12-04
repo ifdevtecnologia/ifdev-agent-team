@@ -57,7 +57,7 @@ class UsageProblem(Exception):
 
 
 class ForeignInterpreter(Exception):
-    """`plan` refuses the interpreter (sa_gate.foreign_interpreter) once the settings ask for a second validation."""
+    """`plan` refuses the interpreter (sa_gate.foreign_interpreter) once a second validation of Review would run."""
 
 
 def _result(reason: str | None, **fields: Any) -> dict[str, Any]:
@@ -315,8 +315,9 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
 
     settings = loaded.settings
 
-    # Without a second validation of Review, the plan is the usual one in any interpreter.
-    if sa_gate.review_reason(settings, conductor) != "off" and sa_gate.foreign_interpreter(repository):
+    # When no second validation of Review would run (off, or its AI conducts the session), the plan is the usual one in
+    # any interpreter.
+    if sa_gate.review_reason(settings, conductor) is None and sa_gate.foreign_interpreter(repository):
         raise ForeignInterpreter()
 
     project, around, git_reason = _identity(repository)

@@ -110,14 +110,14 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   use gives the new reason `model_unavailable`. The efforts `max` and `ultra` are accepted for Codex. `run`
   takes `--previous <file>` (at most 2 MiB) with the earlier findings of the second AI, and the answer then
   confirms each one (`fixed`, `not_fixed` or `unclear`); a text of the result that redaction makes longer
-  than its bound discards the answer, so a result is always valid as `--previous`. For a project that is
+  than its bound is cut to it, so a result is always valid as `--previous`. For a project that is
   not listed, `plan` prints `consent_text`, the question to ask you before you add its line by hand: what
   is sent, the provider, what Codex keeps locally, that the line allows whichever AI the Review line names,
   and how to stop. `plan` and `run` refuse (exit 2), before importing any module of the checkout, a toolkit
   checkout whose files are links, belong to another user or can be written by others, by a group other
   than your own private group or through an access control list, and check each module again on the file
   they read; `run` also refuses a Python of a virtual environment or of the repository, and `plan` does so
-  only when the settings ask for a second validation of Review. The new `second-ai` skill, installed for Claude Code
+  only when a second validation of Review would run (not when it is off or its AI conducts the session). The new `second-ai` skill, installed for Claude Code
   (`~/.claude/skills/second-ai`) and Codex (`~/.agents/skills/second-ai`), and one sentence in the global
   instructions tell the main agent to run `plan` at the start of a task and, where it is ready, one run
   per review cycle beside the `reviewer`, to verify its findings and report it; it never replaces a
