@@ -37,8 +37,9 @@ core/
   skills/process-metrics/            -> ~/.claude/skills/process-metrics (with references/; process records on the issue)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (reads and checks the toolkit settings file,
                                         decision record 0009; shared with codex; see docs/second-ai.md)
-second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (runtime of the second validation; its check is the
-                                        one of settings/, decision record 0008; shared with codex)
+second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (runtime of the second validation: check, which is
+                                        the one of settings/, plan and run, with the sa_*.py engine; an AI's adapter is
+                                        sa_adapter_<ai>.py, none yet; decision record 0008; shared with codex)
 config.example.md                    defaults copied by install.sh to ~/.config/ifdev-agent-team/config.md when it is absent
                                         (never a link, never overwritten or removed)
 targets/

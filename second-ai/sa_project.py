@@ -1,0 +1,157 @@
+"""The project of a second validation (decision records 0008 and 0009): its identity (the path of the main working
+tree and the normalized origin), the project's own opt-out line and the consent of the settings file."""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+from typing import NamedTuple
+from urllib.parse import urlsplit
+
+import sa_git
+from ts_parse import is_origin, parse
+from ts_schema import NO_ORIGIN, PROJECTS, TITLE, Project, Settings, SettingsError
+
+OPT_OUT = "second-ai: off"
+INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+MAX_INSTRUCTIONS = 1024 * 1024
+SCP_LIKE = re.compile(r"[^@/]+@([^:/]+):(.+)")
+
+ALLOWED = "allowed"
+FORBIDDEN = "forbidden"
+NOT_LISTED = "not_listed"
+
+
+class Identity(NamedTuple):
+    # The realpath of the main working tree: every linked worktree shares it.
+    path: str
+    # The realpath of the working tree that is validated.
+    toplevel: str
+    # "host/owner/repository", NO_ORIGIN without any remote, or None when the origin cannot be written that way.
+    origin: str | None
+
+
+def identity(directory: str) -> Identity | None:
+    """The identity of the Git working tree at <directory>, or None when it is not one that is supported (a bare
+    repository, a separate Git directory, or a working tree that its repository does not list)."""
+    toplevel = sa_git.text(directory, "rev-parse", "--show-toplevel")
+
+    if not toplevel or sa_git.text(directory, "rev-parse", "--is-bare-repository") != "false":
+        return None
+
+    listing = sa_git.run(toplevel, "worktree", "list", "--porcelain")
+
+    if listing.returncode != 0:
+        return None
+
+    lines = os.fsdecode(listing.stdout).split("\n")
+    worktrees = [os.path.realpath(line[len("worktree "):]) for line in lines if line.startswith("worktree ")]
+    toplevel = os.path.realpath(toplevel)
+
+    # The main working tree comes first; a planted .git file does not make its directory one of the worktrees.
+    if not worktrees or "bare" in lines or toplevel not in worktrees:
+        return None
+
+    main = worktrees[0]
+    common = sa_git.text(toplevel, "rev-parse", "--git-common-dir")
+
+    if common is None or os.path.realpath(os.path.join(toplevel, common)) != os.path.realpath(os.path.join(main, ".git")):
+        return None
+
+    return Identity(main, toplevel, _origin(main))
+
+
+def _origin(directory: str) -> str | None:
+    remotes = sa_git.run(directory, "remote")
+
+    if remotes.returncode != 0:
+        return None
+
+    if not remotes.stdout.strip():
+        return NO_ORIGIN
+
+    url = sa_git.text(directory, "config", "--get", "remote.origin.url")
+
+    return None if url is None else normalized_origin(url)
+
+
+def normalized_origin(url: str) -> str | None:
+    """`host/owner/repository` of a remote URL: lowercase host, without scheme, user and ".git". A port, a local path
+    or any other form cannot be written in a project line, so it gives None."""
+    scp = SCP_LIKE.fullmatch(url)
+
+    if scp and "://" not in url:
+        host, path = scp[1], scp[2]
+    else:
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return None
+
+        if parts.scheme not in ("https", "http", "ssh", "git") or port is not None or not parts.hostname:
+            return None
+
+        host, path = parts.hostname, parts.path
+
+    path = path.strip("/")
+    origin = f"{host.lower()}/{path[:-len('.git')] if path.endswith('.git') else path}"
+
+    return origin if is_origin(origin) and origin != NO_ORIGIN else None
+
+
+def opted_out(main: str) -> bool:
+    """Whether the root AGENTS.md or CLAUDE.md of the main working tree has the exact line `second-ai: off`."""
+    return any(OPT_OUT in _lines(os.path.join(main, name)) for name in INSTRUCTION_FILES)
+
+
+def _lines(path: str) -> list[str]:
+    try:
+        # O_NONBLOCK: opening a FIFO must not wait for a writer.
+        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return []
+
+    with os.fdopen(handle, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return []
+
+        data = stream.read(MAX_INSTRUCTIONS)
+
+    return [line[:-1] if line.endswith("\r") else line for line in data.decode("utf-8", "replace").split("\n")]
+
+
+def _within(path: str, parent: str) -> bool:
+    return path == parent or path.startswith(parent.rstrip("/") + "/")
+
+
+def consent(project: Identity, settings: Settings) -> str:
+    """ALLOWED, FORBIDDEN or NOT_LISTED. A forbidden line also covers the directories below it and its aliases through
+    links; an allowed line matches the main working tree's realpath and the origin exactly."""
+    places = (project.path, project.toplevel)
+
+    for line in settings.projects:
+        if line.origin is None and any(_within(place, forbidden) for place in places
+                                       for forbidden in (line.path, os.path.realpath(line.path))):
+            return FORBIDDEN
+
+    allowed = Project(project.path, project.origin)
+
+    return ALLOWED if project.origin is not None and allowed in settings.projects else NOT_LISTED
+
+
+def proposed_line(project: Identity) -> str | None:
+    """The line that would allow the project, only when the settings reader reads it back as exactly this path and
+    origin; None when the project cannot be allowed by a line."""
+    if project.origin is None:
+        return None
+
+    line = f"- [x] `{project.path}` origin `{project.origin}`"
+
+    try:
+        settings = parse(f"{TITLE}\n## {PROJECTS}\n{line}\n".encode())
+    except SettingsError:
+        return None
+
+    return line if settings.projects == [Project(project.path, project.origin)] else None

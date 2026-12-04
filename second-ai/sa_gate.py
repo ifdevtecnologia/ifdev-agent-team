@@ -1,0 +1,100 @@
+"""Whether a second validation may start (decision records 0008 and 0009): the nesting mark, the settings file, the
+switch of the second validation, the conducting AI, the project's opt-out and the consent. Every refusal is one
+reason of a closed list, and nothing here starts the second AI."""
+
+from __future__ import annotations
+
+import os
+import stat
+from typing import NamedTuple
+
+import sa_project
+from sa_process import NESTED_VARIABLE
+from ts_parse import parse
+from ts_read import check_home_variable, own_home, read_file
+from ts_schema import Settings, SettingsError
+
+REVIEW = "Review"
+
+
+class Loaded(NamedTuple):
+    # None when the settings can be used.
+    reason: str | None
+    settings: Settings | None
+
+
+def nested() -> bool:
+    """Whether this runs inside a second validation, whose process gets the mark."""
+    return bool(os.environ.get(NESTED_VARIABLE))
+
+
+def load_settings(home: str | None) -> Loaded:
+    """The settings, or the reason they cannot be used: no_file or settings_invalid. <home> is for tests only."""
+    try:
+        selected = own_home() if home is None else home
+        check_home_variable(selected, os.environ.get("HOME"))
+
+        if not _safe_directories(selected):
+            return Loaded("settings_invalid", None)
+
+        data = read_file(selected)
+    except SettingsError:
+        return Loaded("settings_invalid", None)
+
+    if data is None:
+        return Loaded("no_file", None)
+
+    try:
+        return Loaded(None, parse(data))
+    except SettingsError:
+        return Loaded("settings_invalid", None)
+
+
+def _safe_directories(home: str) -> bool:
+    """The home directory and ~/.config, followed through links, belong to the user and only the user can write in
+    them: otherwise someone else could replace the settings directory."""
+    for path in (home, os.path.join(home, ".config")):
+        try:
+            status = os.stat(path)
+        except FileNotFoundError:
+            # Without ~/.config there is no file.
+            if path != home:
+                continue
+
+            return False
+        except OSError:
+            return False
+
+        if status.st_uid != os.geteuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return False
+
+    return True
+
+
+def review_reason(settings: Settings, conductor: str) -> str | None:
+    """off when the second validation of Review is not ticked, same_ai when its AI conducts the session."""
+    review = settings.second.get(REVIEW)
+
+    if review is None or not review.ticked:
+        return "off"
+
+    if review.reference.name == conductor:
+        return "same_ai"
+
+    return None
+
+
+def project_reason(project: sa_project.Identity | None, settings: Settings) -> str | None:
+    """project_off, project_forbidden or no_consent, in that order; None when the project is allowed."""
+    if project is None:
+        return "no_consent"
+
+    if sa_project.opted_out(project.path):
+        return "project_off"
+
+    consent = sa_project.consent(project, settings)
+
+    if consent == sa_project.FORBIDDEN:
+        return "project_forbidden"
+
+    return None if consent == sa_project.ALLOWED else "no_consent"

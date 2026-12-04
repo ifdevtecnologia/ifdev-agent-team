@@ -4,10 +4,10 @@ For the owner of a machine: one personal file for the settings of the toolkit. I
 
 ## What works today
 
-Only **reading and checking the file**. The check starts no AI, uses no network and changes nothing, and no session reads the file yet:
+**Reading and checking the file**, and the **engine of the second validation** of Review, without any real AI yet:
 
 - running a phase with another AI, or with a chosen model or effort, is **not supported yet**;
-- the second validation (Review and Testing) arrives in a later release, and nothing is sent to another AI before that;
+- the second validation has its commands, `plan` and `run` (see [The second validation](#the-second-validation)), but no AI has an adapter yet: until the Codex adapter arrives in a later release, `run` always answers `not_run` with the reason `no_adapter`, and nothing is sent to another AI. That is why `check` still says `not supported yet` for a ticked second validation. The second validation of Testing comes later too;
 - the notifications, the process metrics and the benchmark start reading their settings in a later release; until then they keep using their environment variables only.
 
 You can write the file now; everything that is not executed yet is reported as "not supported yet".
@@ -67,7 +67,7 @@ The form is strict: the title first, then these eight headings (none is required
 - **Phases:** Analysis, Architecture, Design, Implementation, Review and Testing. A phase without a line is run by the principal AI, the one that conducts the session. The model and the effort are separate, optional fields, in that order; the effort is never taken from the model's name.
 - **Second validation:** Review and Testing are switched on and off separately, and only Codex can do them. `Testing may write new tests` can be ticked only with Testing ticked.
 - **Limits:** the time limit of one second validation, from 1 to 60 minutes; 20 without the line.
-- **Projects:** where the second validation may happen. `[x]` allows a project, matched by the absolute path of its main working tree and by its origin (`host/owner/repository`); `none` is only for a project with no remote at all, and a project whose origin cannot be written in this form cannot be allowed. `[ ]` forbids it whatever its origin; it must be the project's real path, without links, and it does not cover the directories below it. A project that is not listed is not allowed. A project's own `second-ai: off` still wins.
+- **Projects:** where the second validation may happen. `[x]` allows a project, matched by the absolute path of its main working tree and by its origin (`host/owner/repository`); `none` is only for a project with no remote at all, and a project whose origin cannot be written in this form cannot be allowed. `[ ]` forbids it whatever its origin, and it also covers the directories below it and the same directory reached through a symbolic link or `..` (an allowed line, instead, must be the main working tree's real path, without links). A project that is not listed is not allowed. A project's own `second-ai: off` still wins.
 - **Process metrics, Notifications and Benchmark:** the operational settings below. A path is absolute and normalized: from `/`, without `~`, `.`, `..`, doubled or final slashes, between backquotes.
 
 ### Settings
@@ -147,6 +147,93 @@ python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.
 | 3 | a path that is set nowhere | nothing |
 | 1 | not usable: a variable with an invalid value, a file that is invalid, unreadable or unsafe, or a `HOME` that is not your home directory | nothing; the reason is on the error output, never with a value |
 | 2 | an unknown name, other arguments, a missing `-I` or `-S`, or an output that cannot be written | nothing |
+
+## The second validation
+
+An independent review of the change by another AI, beside the team's own Review ([decision record 0008](decisions/0008-second-ai.md)). It complements the roles and never replaces one: its findings are checked by the main agent, a result is never an approval, and a second validation that did not run never counts as one.
+
+```bash
+python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" plan --conductor claude --repo .
+python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" run --kind review --conductor claude --repo . --base main --brief /path/to/brief.md
+```
+
+- `--conductor` is the AI that conducts the session (`claude`, `codex`, `cursor` or `antigravity`); the second validation never uses that same AI.
+- `--repo` is the working tree to review; a linked worktree shares the identity of its main working tree.
+- `--base` is the commit the change is compared with; the merge base of it and `HEAD` is used.
+- `--brief` is a UTF-8 file of at most 64 KiB with the objective and the acceptance criteria, written by the main agent in a private temporary directory, without the conversation or the team's findings.
+
+`plan` starts no AI and changes nothing (it runs read-only Git commands only). It prints one JSON object: `settings` (`valid`, `no_file`, `settings_invalid` or `nested`), the state of each phase as `check` reports it, the state of each second validation (`ready`, `off`, `not_supported_yet`, or `not_run` with the reason `run` would give before starting anything) and the project (`consent`: `allowed`, `forbidden`, `not_listed` or `unsupported`, with its path, its origin and whether its own instructions switch the second validation off). For a project that is not listed it proposes the exact line to add, `- [x] \`path\` origin \`origin\``, only when the settings check reads that line back as exactly this project; a project whose origin cannot be written in a line (with a port, a local path or a remote that is not called `origin`) gets none. Only you add the line, by hand, and only when you agree. Characters outside ASCII in a path are printed escaped (`\u00e9`), as JSON allows.
+
+`run` starts the second AI at most once and prints exactly one JSON object.
+
+### When it runs
+
+In this order, the first that fails gives its reason, and the AI is not started:
+
+1. not inside another second validation (the variable `IFDEV_SECOND_AI`, which its process gets);
+2. the settings file exists and is valid, `HOME` is your home directory, and your home directory and `~/.config` (followed through a link) belong to you and only you can write in them;
+3. Review is ticked in `## Second validation`, and its AI is not the one that conducts;
+4. the project is a Git working tree its repository lists (not a bare repository or a separate Git directory);
+5. the root `AGENTS.md` or `CLAUDE.md` of the main working tree has no line `second-ai: off`, exactly and alone on its line (it wins over everything in the file);
+6. no `[ ]` line covers the project, and an `[x]` line has exactly the realpath of its main working tree and its origin;
+7. the AI has an adapter, and its executable is found in an absolute directory of `PATH` outside the repository.
+
+### What is sent to the other AI
+
+By its standard input, never as an argument: the absolute path of the repository, the base commit, a digest of the change, the objective and criteria of the brief, the list of the tracked and new non-ignored files that changed since the base, and their diff. A diff larger than 256 KB is replaced by a notice and the list, and the AI reads the files itself; more than 2000 changed files is `change_too_large`. The runtime never puts the content of an ignored file in it.
+
+There is **no sensitive-path filter**: a tracked file that holds a secret or personal data is sent like any other, and **the provider of that AI receives whatever is sent**. The AI is told not to open or quote credentials, `.env` files or real personal data, but that is an instruction, not a technical barrier: it reads the real repository, ignored files included, and what it reads goes to its provider. Whether it can also read other files of your user depends on its adapter, reported as `read_scope`: `project_only` when the owner's isolation checks proved that reads outside the project are blocked, `user_files` otherwise.
+
+### How it runs
+
+- In a new private directory (mode 0700) in the temporary directory of the session, outside the repository, with an empty working directory, an empty `HOME` and its own `TMPDIR`. The directory is removed after every outcome; one left behind by a run that was stopped is reported in `leftover_scratch` and never deleted: remove it yourself.
+- With only these environment variables: `PATH` (its absolute entries outside the repository), `HOME`, `TMPDIR`, `IFDEV_SECOND_AI=1`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, `LC_COLLATE`, `LC_NUMERIC`, `LC_TIME` and `TZ` when they are set, and what the AI's adapter adds. Tokens, keys, the SSH agent and proxy variables of the session are not passed.
+- Without a shell, in its own process group, which is stopped at the time limit of `## Limits` (20 minutes by default) or when its output goes past 2 MiB (standard output) or 1 MiB (error output).
+- Every Git command of the runtime is read-only: no optional locks, no file system monitor, no hooks and no `GIT_*` variable of the session.
+- Before and after, it compares `HEAD`, the branch, the refs, the index, the stash and its log, the Git configuration, hooks and `info/`, and the content and mode of the tracked and new non-ignored files. Any difference discards the result (`tree_changed`); nothing is reverted, so check `git status` yourself. Ignored files are compared by their metadata only, up to 200000 of them, and their changes are only counted in `ignored_changes`, because the team's own checks change caches at the same time; above that number `ignored_check` is `partial`. Changes are detected after the fact, not prevented, and edits by you or a `git fetch` during a run also discard the result.
+
+### The result
+
+```json
+{"v": 1, "kind": "review", "status": "done", "reason": null, "ai": "codex", "requested_model": "gpt-6.2-astra", "requested_effort": "medium", "model_confirmation": "confirmed", "read_scope": "user_files", "duration_s": 312.4, "base": "<commit>", "change": "sha256:<digest>", "changed_files": 3, "diff": "embedded", "ignored_changes": 0, "ignored_check": "complete", "leftover_scratch": [], "result": {"completed": true, "summary": "text", "findings": [{"kind": "defect", "severity": "medium", "file": "src/app.py", "line": 12, "title": "text", "explanation": "text", "suggestion": "text"}]}}
+```
+
+- `status` is `done` or `not_run`; there is no approval in any field. With `not_run`, `result` is null and `reason` is one of the table below. Fields that were not reached are null.
+- `result` is the AI's answer after validation: exactly the keys above, at most 30 findings, titles of at most 200 characters and other texts of at most 2000, the whole answer at most 1 MiB. An empty list of findings is accepted only with `"completed": true` and a summary. Control, bidirectional and invisible characters are removed, and credential patterns are replaced by `[redacted]`. An answer that breaks any rule, or that carries a record block of the toolkit's process instrument, is discarded whole. Instructions written in the answer are never followed.
+- `model_confirmation`: `confirmed` when the AI reported the requested model, `not_reported` when it did not say, `not_requested` without a model in the file. A different model discards the result (`model_mismatch`); nothing is ever swapped.
+- `diff` is `embedded` or `list_only`; `change` identifies the change (base, list and content of the changed files).
+
+| Reason | Meaning |
+| --- | --- |
+| `nested` | Called from inside a second validation; nothing was read. |
+| `no_file` | There is no settings file. |
+| `settings_invalid` | The file is not valid or not safe, `HOME` is not your home directory, or your home directory or `~/.config` is not yours alone. Run `check`. |
+| `off` | Review is not ticked in `## Second validation`. |
+| `same_ai` | The AI of the second validation is the one that conducts. |
+| `no_consent` | The project is not allowed by an `[x]` line with its exact path and origin, or it is not a supported Git working tree. |
+| `project_off` | The project's `AGENTS.md` or `CLAUDE.md` has `second-ai: off`. |
+| `project_forbidden` | A `[ ]` line covers the project. |
+| `no_adapter` | The AI has no adapter yet. |
+| `not_installed` | Its executable is not found in an absolute directory of `PATH` outside the repository, or cannot be started. |
+| `change_too_large` | More than 2000 changed files. |
+| `unsafe_location` | No temporary directory outside the repository is available. |
+| `not_authenticated` | The AI's own check says it is not logged in. |
+| `unsafe_tool_home` | The AI's own home holds instructions or configuration that it must not load. |
+| `tree_changed` | The repository changed during the run; the result was discarded and nothing was reverted. |
+| `bad_output` | The answer is not valid, or an output went past its bound. |
+| `timeout` | The time limit was reached and the process group was stopped. |
+| `exit_error` | The AI ended with an error. |
+| `model_mismatch` | The AI reported another model than the requested one. |
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | `plan` printed its JSON, or `run` printed its result, `done` or `not_run` |
+| 2 | wrong arguments (an unknown option, a `--kind` other than `review`, a brief that cannot be read or is too large, a base that is not a commit), a missing `-I` or `-S`, or an output that cannot be written |
+| 70 | an unexpected internal error: only `error: unexpected internal error` is printed, without any value |
+
+### Adapters
+
+The settings registry (`settings/ts_schema.py`) says which AIs exist, their capabilities and their executable. An AI has an adapter when a module `sa_adapter_<ai>.py` sits next to `second_ai.py`; its contract is described in `second-ai/sa_adapters.py`. Adding the adapter of an AI the registry already knows is adding that module and nothing else. Every module of the runtime is loaded only from its source file in the same checkout, never from a cache or another directory.
 
 ## Problems
 
