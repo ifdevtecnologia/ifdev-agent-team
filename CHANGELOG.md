@@ -98,18 +98,26 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   (`-s read-only`), ephemeral, without your Codex configuration, with the model and effort of the file
   and the prompt by standard input, using its own login in a dedicated home that you create and log in
   to once, `~/.local/state/ifdev-agent-team/codex-home` (mode 0700, never created by the toolkit). Before
-  that it checks, without calling a model, that the home is yours alone and holds no instructions or
-  configuration (`unsafe_tool_home`) and that Codex is logged in there (`not_authenticated`). Codex can
+  that it checks, without calling a model, that the home and the directories on the way to it are yours
+  alone and that it holds no instructions, configuration (`.env` included), custom skills or plugins
+  (`unsafe_tool_home`), and that Codex is logged in there (`not_authenticated`; a login check that hangs
+  or is killed gives `exit_error`). Codex keeps its login, a login log, caches and state databases in that
+  home; the toolkit deletes nothing there (see the guide to clean it). Codex can
   read the whole project, ignored files and Git history included, and the other files of your user
-  (`read_scope: user_files`, verified on 2026-12-04 with codex-cli 0.167.2); what it reads goes to its
-  provider under your account's terms. Its events do not name the model, so the model is reported as
-  not confirmed. A model the account cannot use gives the new reason `model_unavailable`. `run` takes
-  `--previous <file>` with the earlier findings of the second AI, and the answer then confirms each one
-  (`fixed`, `not_fixed` or `unclear`). For a project that is not listed, `plan` prints `consent_text`,
-  the question to ask you before you add its line by hand. `plan` and `run` refuse (exit 2) a Python of
-  a virtual environment or of the repository, and a toolkit checkout whose `second-ai` or `settings`
-  files belong to another user or can be written by others or by a group other than your own private
-  group. The new `second-ai` skill, installed for Claude Code
+  (`read_scope: user_files`, verified on 2026-12-04 with codex-cli 0.167.2); what it reads goes to OpenAI
+  under your account's terms. Its events do not name the model, so the model is reported as
+  not confirmed; a long stream of events no longer discards a valid answer. A model the account cannot
+  use gives the new reason `model_unavailable`. The efforts `max` and `ultra` are accepted for Codex. `run`
+  takes `--previous <file>` (at most 2 MiB) with the earlier findings of the second AI, and the answer then
+  confirms each one (`fixed`, `not_fixed` or `unclear`); a text of the result that redaction makes longer
+  than its bound discards the answer, so a result is always valid as `--previous`. For a project that is
+  not listed, `plan` prints `consent_text`, the question to ask you before you add its line by hand: what
+  is sent, the provider, what Codex keeps locally, that the line allows whichever AI the Review line names,
+  and how to stop. `plan` and `run` refuse (exit 2), before importing any module of the checkout, a toolkit
+  checkout whose files are links, belong to another user or can be written by others, by a group other
+  than your own private group or through an access control list, and check each module again on the file
+  they read; `run` also refuses a Python of a virtual environment or of the repository, and `plan` does so
+  only when the settings ask for a second validation of Review. The new `second-ai` skill, installed for Claude Code
   (`~/.claude/skills/second-ai`) and Codex (`~/.agents/skills/second-ai`), and one sentence in the global
   instructions tell the main agent to run `plan` at the start of a task and, where it is ready, one run
   per review cycle beside the `reviewer`, to verify its findings and report it; it never replaces a
@@ -212,7 +220,9 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    own terminal (see `docs/second-ai.md`), then tick `Review: Codex` and allow the project by hand.
    `plan` and `run` refuse a checkout whose `second-ai` or `settings` files others, or a group shared
    with other users, can write; group write by your own private group (a umask of 002 with one group
-   per user) is accepted. With a shared group, run `chmod -R g-w` on those two directories.
+   per user) is accepted. With a shared group, run `chmod -R g-w` on those two directories. The
+   directories on the way to the dedicated home (`~/.local`, `~/.local/state` and
+   `~/.local/state/ifdev-agent-team`) must not be writable by the group or others (`chmod go-w`).
 
 ## 0.2.0 - 2026-11-12
 
