@@ -1116,8 +1116,8 @@ class GitTests(EngineTestCase):
                 self.assertFalse(marker.exists())
 
     def test_git_planted_in_the_superproject_of_a_submodule_is_never_used(self) -> None:
-        # F40, F42: --repo is a submodule or a directory in it; every working tree around it is excluded, not only the
-        # nearest one, before Git is first called.
+        # F40, F42: --repo is a submodule or a directory in it; its superproject is excluded too, before Git is first
+        # called, while the user's configuration kept in the superproject applies from that first call (F44).
         superproject = self.tmp / "super"
         superproject.mkdir()
         git(superproject, "init", "--quiet")
@@ -1130,30 +1130,73 @@ class GitTests(EngineTestCase):
         planted = tools / "git"
         planted.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
         planted.chmod(0o755)
-        env = {**self.env, "PATH": f"{tools}:{self.bin}:/usr/bin:/bin"}
+        (superproject / "user.gitconfig").write_text("[core]\n\tquotePath = false\n")
+        log = self.tmp / "git.log"
+        wrapper_dir = _git_wrapper(self.tmp, log)
+        env = {**self.env, "PATH": f"{tools}:{wrapper_dir}:{self.bin}:/usr/bin:/bin",
+               "GIT_CONFIG_GLOBAL": str(superproject / "user.gitconfig")}
 
-        for repo in (submodule, submodule / "src"):
+        # A submodule of the submodule: its Git directory is under the submodule's, and both trees are excluded.
+        git(submodule, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", str(self.repo), "inner")
+
+        for repo in (submodule, submodule / "src", submodule / "inner"):
             with self.subTest(repo=repo.name):
                 self.run_review(env=env, repo=repo)
                 self.plan(env=env, repo=repo)
                 self.assertFalse(marker.exists())
 
-        with self.subTest(repo="nested"):
-            # A supported repository inside another working tree: also excluded once its identity is known, while the
-            # user's configuration kept in that other working tree still applies.
-            nested = superproject / "nested"
-            git(superproject, "clone", "--quiet", str(self.repo), "nested")
-            git(nested, "remote", "set-url", "origin", f"https://{ORIGIN}.git")
-            self.write_settings(self.settings_text(projects=f"- [x] `{nested}` origin `{ORIGIN}`"))
-            (superproject / "user ignore").write_text("secret.cfg\n")
-            (superproject / "user.gitconfig").write_text(f"[core]\n\texcludesFile = {superproject / 'user ignore'}\n")
-            (nested / "secret.cfg").write_text("SYNTHETIC-USER-IGNORED-9a1c\n")
-            env["GIT_CONFIG_GLOBAL"] = str(superproject / "user.gitconfig")
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertTrue(calls)
+        self.assertEqual({env_received.get("GIT_CONFIG_GLOBAL") for _, env_received in calls},
+                         {str(superproject / "user.gitconfig")})
 
-            self.assertEqual(self.run_review(env=env, repo=nested)["status"], "done")
-            self.assertNotIn("SYNTHETIC-USER-IGNORED", self.records()[-1]["prompt"])
-            self.assertEqual(self.plan(env=env, repo=nested)["second_validation"]["review"]["state"], "ready")
-            self.assertFalse(marker.exists())
+    def test_an_unrelated_working_tree_around_the_repository_keeps_its_tools(self) -> None:
+        # F44: a dotfiles repository at the home directory holds the repository without being its superproject; the
+        # Git found under it is used, and the user's configuration kept in it applies.
+        dotfiles = self.tmp / "dotfiles home"
+        dotfiles.mkdir()
+        git(dotfiles, "init", "--quiet")
+        nested = dotfiles / "projects/nested"
+        nested.parent.mkdir()
+        git(nested.parent, "clone", "--quiet", str(self.repo), "nested")
+        git(nested, "remote", "set-url", "origin", f"https://{ORIGIN}.git")
+        self.write_settings(self.settings_text(projects=f"- [x] `{nested}` origin `{ORIGIN}`"))
+        (dotfiles / "user ignore").write_text("secret.cfg\n")
+        (dotfiles / "user.gitconfig").write_text(f"[core]\n\texcludesFile = {dotfiles / 'user ignore'}\n")
+        (nested / "secret.cfg").write_text("SYNTHETIC-USER-IGNORED-9a1c\n")
+        log = self.tmp / "git.log"
+        wrapper_dir = _git_wrapper(dotfiles, log)
+        env = {**self.env, "PATH": f"{wrapper_dir}:{self.bin}:/usr/bin:/bin",
+               "GIT_CONFIG_GLOBAL": str(dotfiles / "user.gitconfig")}
+
+        for repo in (nested, nested / "src"):
+            with self.subTest(repo=repo.name):
+                repo.mkdir(exist_ok=True)
+
+                self.assertEqual(self.run_review(env=env, repo=repo)["status"], "done")
+                self.assertNotIn("SYNTHETIC-USER-IGNORED", self.records()[-1]["prompt"])
+                self.assertEqual(self.plan(env=env, repo=repo)["second_validation"]["review"]["state"], "ready")
+
+        self.assertTrue(log.exists() and log.read_text())
+
+    def test_an_ai_cli_planted_in_a_superproject_never_runs(self) -> None:
+        # F44: the AI's executable is looked up, and the AI's PATH built, outside the same working trees around the
+        # repository as Git's. No supported repository has a superproject today, so the trees found are synthetic.
+        superproject = self.tmp / "super"
+        tools = superproject / "tools"
+        tools.mkdir(parents=True)
+        marker = self.tmp / "planted cli ran"
+        planted = tools / "codex"
+        planted.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        planted.chmod(0o755)
+        env = {**self.env, "PATH": f"{tools}:{self.bin}:/usr/bin:/bin"}
+        patches = (("sa_git", "enclosing", lambda directory: ((str(self.repo),), (str(superproject),))),)
+
+        self.assertEqual(self.plan(env=env, patches=patches)["second_validation"]["review"]["state"], "ready")
+        self.assertEqual(self.run_review(env=env, patches=patches)["status"], "done")
+        self.assertEqual(self.records()[0]["executable"], str(self.bin / "codex"))
+        self.assertNotIn(str(tools), self.records()[0]["env"]["PATH"])
+        self.assertFalse(marker.exists())
 
     def test_a_git_file_with_a_nul_byte_is_not_an_internal_error(self) -> None:
         # F41: the pointer of a `.git` file names no path; Git is asked as for any other directory.

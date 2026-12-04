@@ -87,7 +87,7 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     if reason:
         return _result(reason, **described)
 
-    project, reason = _identity(request.repository)
+    project, around, reason = _identity(request.repository)
     reason = reason or sa_gate.project_reason(project, settings)
 
     if reason:
@@ -99,7 +99,7 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         return _result("no_adapter", **described)
 
     described["read_scope"] = adapter.READ_SCOPE
-    reason, executable = _tools(reference, project)
+    reason, executable = _tools(reference, project, around)
 
     if reason:
         return _result(reason, **described)
@@ -130,35 +130,40 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         prompt = sa_prompt.compose(project.toplevel, change, request.brief, sa_project.INSTRUCTION_FILES)
         job = Job(KIND, project.toplevel, reference.model, reference.effort, scratch.work)
 
-        return _validate(adapter, executable, job, prompt, scratch, repositories, seconds, reference, described)
+        return _validate(adapter, executable, job, prompt, scratch, (*repositories, *around), seconds, reference,
+                         described)
     finally:
         sa_process.remove_scratch(scratch)
 
 
-def _identity(repository: str) -> tuple[sa_project.Identity | None, str | None]:
-    """(project, reason): the project's identity, with Git chosen outside it, or not_installed without Git and
-    repository_unreadable when Git hangs."""
+def _identity(repository: str) -> tuple[sa_project.Identity | None, tuple[str, ...], str | None]:
+    """(project, around, reason): the project's identity, with Git chosen outside it and the working trees <around>
+    it, or not_installed without Git and repository_unreadable when Git hangs."""
+    # Found before Git is first asked where they are; the user's own configuration kept in a superproject applies
+    # from the first call.
+    own, outer = sa_git.enclosing(repository)
+    around = (*own, *outer)
+
     try:
-        # Also the working trees around a subdirectory or a submodule, before Git is first asked where they are.
-        around = sa_git.enclosing(repository)
-        sa_git.select((repository, *around))
+        sa_git.select((repository, *own), outer)
         project = sa_project.identity(repository)
 
         if project is not None:
             sa_git.select((repository, project.path, project.toplevel), around)
     except sa_git.GitMissing:
-        return None, "not_installed"
+        return None, around, "not_installed"
     except sa_git.GitError:
-        return None, "repository_unreadable"
+        return None, around, "repository_unreadable"
 
-    return project, None
+    return project, around, None
 
 
-def _tools(reference: AIReference, project: sa_project.Identity) -> tuple[str | None, str | None]:
-    """(reason, executable): the AI's executable outside the repository, the user's own Git configuration read from
-    outside it, and a Git configuration without filters, which `git diff` would start."""
+def _tools(reference: AIReference, project: sa_project.Identity, around: tuple[str, ...]) -> tuple[str | None, str | None]:
+    """(reason, executable): the AI's executable outside the repository and the working trees <around> it, the user's
+    own Git configuration read from outside the repository, and a Git configuration without filters, which `git diff`
+    would start."""
     repositories = (project.path, project.toplevel)
-    executable = sa_git.find(KNOWN_AIS[reference.name].executable, repositories)
+    executable = sa_git.find(KNOWN_AIS[reference.name].executable, (*repositories, *around))
 
     if executable is None:
         return "not_installed", None
@@ -282,10 +287,10 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
         return {**output, "settings": loaded.reason, "second_validation": _not_run(loaded.reason)}
 
     settings = loaded.settings
-    project, git_reason = _identity(repository)
+    project, around, git_reason = _identity(repository)
     output["phases"] = {phase: _phase(settings.phases.get(phase), conductor) for phase in PHASES}
     output["project"] = _project(project, settings)
-    output["second_validation"] = {"review": _review(settings, conductor, project, git_reason, options),
+    output["second_validation"] = {"review": _review(settings, conductor, project, around, git_reason, options),
                                    "testing": _testing(settings)}
 
     return output
@@ -314,8 +319,8 @@ def _project(project: sa_project.Identity | None, settings: Settings) -> dict[st
     }
 
 
-def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, git_reason: str | None,
-            options: Options) -> dict[str, Any]:
+def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, around: tuple[str, ...],
+            git_reason: str | None, options: Options) -> dict[str, Any]:
     """The gates of `run` up to its executable and the Git filters, in the same order; nothing is started."""
     reason = sa_gate.review_reason(settings, conductor)
 
@@ -325,7 +330,7 @@ def _review(settings: Settings, conductor: str, project: sa_project.Identity | N
     reference = settings.second[sa_gate.REVIEW].reference
     reason = reason or git_reason or sa_gate.project_reason(project, settings)
     adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory)
-    reason = reason or (None if adapter else "no_adapter") or _tools(reference, project)[0]
+    reason = reason or (None if adapter else "no_adapter") or _tools(reference, project, around)[0]
 
     return {"state": "not_run" if reason else "ready", "reason": reason, "ai": reference.name.lower(),
             "model": reference.model, "effort": reference.effort, "read_scope": adapter.READ_SCOPE if adapter else None}

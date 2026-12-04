@@ -81,49 +81,66 @@ def select(repositories: tuple[str, ...], around: tuple[str, ...] = ()) -> None:
     _selected.update(executable=executable, path=os.pathsep.join(path_entries(excluded)), repositories=repositories)
 
 
-def enclosing(directory: str) -> tuple[str, ...]:
-    """Every directory from <directory> up to the root that has a `.git`, found without Git: the working tree that Git
-    would read and any that holds it (a submodule's superproject), so that a Git planted anywhere in them is excluded
-    before the first call. Excluding one too many is safe. For a linked worktree, also its main working tree, read
-    from its `.git` file and the `commondir` of its Git directory."""
-    found: list[str] = []
+def enclosing(directory: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(own, outer), found without Git so that a Git planted in them is excluded before the first call. <own> is the
+    nearest directory from <directory> up that has a `.git` (the working tree Git would read) and, for a linked
+    worktree, its main working tree. <outer> holds, while each tree is a submodule (its `.git` file names a Git
+    directory under the `modules/` of a working tree further up), that superproject and its main working tree. An
+    unrelated working tree around it, such as a dotfiles repository at the home directory, is in neither."""
+    own: tuple[str, ...] = ()
+    outer: list[str] = []
+    pointer = None
     current = directory
 
     while True:
         dot_git = os.path.join(current, ".git")
 
         if os.path.lexists(dot_git):
-            found += [current, *_main_worktree(dot_git)]
+            if not own:
+                own, pointer = (current, *_main_worktree(dot_git)), _pointer(dot_git)
+            elif within(pointer, os.path.join(_common_directory(dot_git), "modules")):
+                outer += [current, *_main_worktree(dot_git)]
+                pointer = _pointer(dot_git)
 
         parent = os.path.dirname(current)
 
-        if parent == current:
-            return tuple(found)
+        if (own and pointer is None) or parent == current:
+            return own, tuple(outer)
 
         current = parent
 
 
 def _main_worktree(dot_git: str) -> tuple[str, ...]:
-    """The realpath of the main working tree (the parent of the common Git directory) of the worktree whose `.git`
-    file is <dot_git>; nothing for a `.git` directory, a file that does not name a common directory or a common
-    directory not named `.git` (a submodule's, under its superproject's `.git/modules`)."""
+    """The main working tree (the parent of the common Git directory) of the worktree whose `.git` file is
+    <dot_git>; nothing for a `.git` directory, a file that does not name a common directory or a common directory not
+    named `.git` (a submodule's, under its superproject's `.git/modules`)."""
+    pointer = _pointer(dot_git)
+
+    if pointer is None or not _first_line(os.path.join(pointer, "commondir")):
+        return ()
+
+    common = _common_directory(dot_git)
+
+    return (os.path.dirname(common),) if os.path.basename(common) == ".git" else ()
+
+
+def _pointer(dot_git: str) -> str | None:
+    """The realpath of the Git directory that the `.git` file <dot_git> names, or None for anything else."""
     line = _first_line(dot_git)
 
     if line is None or not line.startswith("gitdir: "):
-        return ()
+        return None
 
-    git_directory = os.path.join(os.path.dirname(dot_git), line[len("gitdir: "):])
+    return os.path.realpath(os.path.join(os.path.dirname(dot_git), line[len("gitdir: "):]))
+
+
+def _common_directory(dot_git: str) -> str:
+    """The realpath of the common Git directory of the `.git` entry <dot_git>: the one its `commondir` names, or the
+    Git directory itself."""
+    git_directory = _pointer(dot_git) or os.path.realpath(dot_git)
     common = _first_line(os.path.join(git_directory, "commondir"))
 
-    if not common:
-        return ()
-
-    common_directory = os.path.realpath(os.path.join(git_directory, common))
-
-    if os.path.basename(common_directory) != ".git":
-        return ()
-
-    return (os.path.dirname(common_directory),)
+    return os.path.realpath(os.path.join(git_directory, common)) if common else git_directory
 
 
 def _first_line(path: str) -> str | None:
