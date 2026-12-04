@@ -323,7 +323,7 @@ class _Parser:
         if not is_normalized_path(project.path):
             self._add(number, Message.PROJECT_PATH)
 
-        if project.origin is not None and not _is_origin(project.origin):
+        if project.origin is not None and not is_origin(project.origin):
             self._add(number, Message.PROJECT_ORIGIN)
 
         self._add_if_seen(number, Message.DUPLICATE_PROJECT, project.path)
@@ -363,7 +363,7 @@ def _value(kind: str, text: str) -> Value | Message:
     return match[1] if match and is_normalized_path(match[1]) else Message.SETTING_PATH
 
 
-def _is_origin(origin: str) -> bool:
+def is_origin(origin: str) -> bool:
     """`none`, or the origin without scheme, user, port and ".git": none of them can be written."""
     if origin == NO_ORIGIN:
         return True

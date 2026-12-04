@@ -137,7 +137,8 @@ class SameCheckoutTests(SecondAITestCase):
         for path in sorted((REPO_ROOT / "settings").glob("*.py")):
             self.assertNotIn("second_ai", path.read_text(encoding="utf-8"), path.name)
 
-        self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), ["second_ai.py"])
+        command = load_command("second_ai")
+        self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), sorted(["second_ai.py", *(f"{name}.py" for name in command.ENGINE_MODULES)]))
 
 
 if __name__ == "__main__":

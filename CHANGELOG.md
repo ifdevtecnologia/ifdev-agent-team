@@ -65,6 +65,30 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   settings in effect or every problem with its line and without its values, and prints one
   operational setting in effect (`get`), where a non-empty environment variable wins over the file.
   The home directory comes from the user database, and a `HOME` that points elsewhere is refused.
+- Engine of the second validation of Review (`second_ai.py plan` and `second_ai.py run --kind review`
+  in `~/.local/share/ifdev-agent-team/second-ai`), still without any real AI: no AI has an adapter yet, so
+  `run` answers `not_run` with the reason `no_adapter` and nothing is sent anywhere. `plan` starts no AI
+  and prints, as JSON, the phases, the second validations, the project's consent and, for an unlisted
+  project, the exact line you may add by hand. `run` checks every gate (nesting, a valid and safe settings
+  file, Review ticked, not the conducting AI, Git, the project's `second-ai: off`, the consent, the adapter
+  and its executable, and no clean or process filter in the repository's own Git configuration; one that
+  you installed in your user's or the system's configuration, like Git LFS's, does not block), then starts the AI once, by
+  standard input, in a private scratch directory with an empty `HOME` and an allowlisted environment (no
+  tokens, SSH agent or proxies), stops its process group at the time limit, when its output is too large or
+  when the command is interrupted, discards the result when the repository changed (compared by file
+  metadata, so a file that is only touched counts as changed), and prints one JSON result, `done` with the
+  validated, cleaned and redacted answer or `not_run` with one reason of a closed list; an unexpected error
+  exits 70 without values. Git runs read-only, with a minimal environment that still points it at your own
+  Git configuration and global ignore rules (`XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`
+  outside the repository, or the last two set but empty to read no such file; one of them set inside the
+  repository gives `unsafe_git_config`), and a time
+  limit per command; it needs Git 2.26 or newer. It
+  sends the objective, the criteria, the base commit, the changed files and their diff, never the content
+  of an ignored file or the old content of a deleted one, and has no sensitive-path filter: new files that
+  Git does not ignore are sent whole, and the AI's provider receives whatever is sent; check `git status`
+  first (see `docs/second-ai.md`).
+  A `[ ]` project line now also covers the directories below it and the same directory reached through a
+  symbolic link or `..`.
   The check starts no AI and no session, notification, process metrics run or benchmark reads the
   file yet: another AI, a model or an effort for a phase and the second validation are reported as
   "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and

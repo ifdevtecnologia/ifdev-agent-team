@@ -73,6 +73,16 @@ What the second AI sees:
    untracked content are compared before and after; a difference discards the result and nothing is
    reverted. Ignored files are compared by metadata, and changes are reported by count without
    discarding, because the primary roles change caches at the same time.
+
+   **Amendment (2026-12-04).** Tracked and untracked non-ignored files, and the Git files of this
+   decision, are compared by file metadata (type and mode, size, modification and change times,
+   inode), not by content, so the comparison reads no file and stays fast in large repositories.
+   Any change to such a file is still detected, because every write changes the change time; in
+   exchange, a file that is only touched also discards the result, and a file system with coarse
+   change times (FAT, some network file systems) can miss a write made in the same tick. An ignored
+   directory is one entry, and a new or changed `.gitignore` or `.gitattributes` among the ignored
+   entries discards the result. The configuration and hooks of submodules and the configuration of
+   linked worktrees are compared too. The status of this record stays Accepted.
 9. **Answer.** Bounded JSON validated by the runtime, with control characters removed and credential
    patterns redacted. The main agent lists each problem once, checks findings raised only by the
    second AI and decides. A model mismatch discards the result; an unreported model is stated as not
