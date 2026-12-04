@@ -139,12 +139,13 @@ def _identity(repository: str) -> tuple[sa_project.Identity | None, str | None]:
     """(project, reason): the project's identity, with Git chosen outside it, or not_installed without Git and
     repository_unreadable when Git hangs."""
     try:
-        # Also the working tree around a subdirectory, before Git is first asked where that working tree is.
-        sa_git.select((repository, *sa_git.enclosing(repository)))
+        # Also the working trees around a subdirectory or a submodule, before Git is first asked where they are.
+        around = sa_git.enclosing(repository)
+        sa_git.select((repository, *around))
         project = sa_project.identity(repository)
 
         if project is not None:
-            sa_git.select((repository, project.path, project.toplevel))
+            sa_git.select((repository, project.path, project.toplevel), around)
     except sa_git.GitMissing:
         return None, "not_installed"
     except sa_git.GitError:

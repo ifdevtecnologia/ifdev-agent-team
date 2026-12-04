@@ -1115,6 +1115,79 @@ class GitTests(EngineTestCase):
                 self.assertEqual(self.run_review(env=env, repo=repo)["status"], "done")
                 self.assertFalse(marker.exists())
 
+    def test_git_planted_in_the_superproject_of_a_submodule_is_never_used(self) -> None:
+        # F40, F42: --repo is a submodule or a directory in it; every working tree around it is excluded, not only the
+        # nearest one, before Git is first called.
+        superproject = self.tmp / "super"
+        superproject.mkdir()
+        git(superproject, "init", "--quiet")
+        git(superproject, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", str(self.repo), "sub")
+        submodule = superproject / "sub"
+        (submodule / "src").mkdir()
+        tools = superproject / "tools"
+        tools.mkdir()
+        marker = self.tmp / "planted git ran"
+        planted = tools / "git"
+        planted.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        planted.chmod(0o755)
+        env = {**self.env, "PATH": f"{tools}:{self.bin}:/usr/bin:/bin"}
+
+        for repo in (submodule, submodule / "src"):
+            with self.subTest(repo=repo.name):
+                self.run_review(env=env, repo=repo)
+                self.plan(env=env, repo=repo)
+                self.assertFalse(marker.exists())
+
+        with self.subTest(repo="nested"):
+            # A supported repository inside another working tree: also excluded once its identity is known, while the
+            # user's configuration kept in that other working tree still applies.
+            nested = superproject / "nested"
+            git(superproject, "clone", "--quiet", str(self.repo), "nested")
+            git(nested, "remote", "set-url", "origin", f"https://{ORIGIN}.git")
+            self.write_settings(self.settings_text(projects=f"- [x] `{nested}` origin `{ORIGIN}`"))
+            (superproject / "user ignore").write_text("secret.cfg\n")
+            (superproject / "user.gitconfig").write_text(f"[core]\n\texcludesFile = {superproject / 'user ignore'}\n")
+            (nested / "secret.cfg").write_text("SYNTHETIC-USER-IGNORED-9a1c\n")
+            env["GIT_CONFIG_GLOBAL"] = str(superproject / "user.gitconfig")
+
+            self.assertEqual(self.run_review(env=env, repo=nested)["status"], "done")
+            self.assertNotIn("SYNTHETIC-USER-IGNORED", self.records()[-1]["prompt"])
+            self.assertEqual(self.plan(env=env, repo=nested)["second_validation"]["review"]["state"], "ready")
+            self.assertFalse(marker.exists())
+
+    def test_a_git_file_with_a_nul_byte_is_not_an_internal_error(self) -> None:
+        # F41: the pointer of a `.git` file names no path; Git is asked as for any other directory.
+        planted = self.tmp / "planted"
+        planted.mkdir()
+        (planted / ".git").write_bytes(b"gitdir: a\0b\n")
+
+        self.assert_not_run(self.run_review(repo=planted), "no_consent")
+        self.assertEqual(self.plan(repo=planted)["second_validation"]["review"]["reason"], "no_consent")
+
+    def test_an_empty_global_or_system_config_variable_reads_no_file(self) -> None:
+        # F39: set but empty, GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM tell Git to read no file, so a filter in
+        # ~/.gitconfig never starts; an empty XDG_CONFIG_HOME counts as unset and is not passed on.
+        marker = self.tmp / "global filter ran"
+        (self.home / ".gitconfig").write_text(f"[filter \"synthetic\"]\n\tclean = touch '{marker}' && cat\n")
+        (self.repo / ".gitattributes").write_text("app.txt filter=synthetic\n")
+        (self.repo / "app.txt").write_text("changed\n")
+        log = self.tmp / "git.log"
+        wrapper_dir = _git_wrapper(self.tmp, log)
+        empty = {"GIT_CONFIG_GLOBAL": "", "GIT_CONFIG_SYSTEM": "", "XDG_CONFIG_HOME": ""}
+        env = {**self.env, "PATH": f"{self.bin}:{wrapper_dir}:/usr/bin:/bin", **empty}
+
+        self.assertEqual(self.run_review(env=env)["status"], "done")
+        self.assertFalse(marker.exists())
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertTrue(calls)
+
+        for _, env_received in calls:
+            self.assertEqual({name: env_received.get(name) for name in empty},
+                             {"GIT_CONFIG_GLOBAL": "", "GIT_CONFIG_SYSTEM": "", "XDG_CONFIG_HOME": None})
+
+        self.assertEqual(self.run_review(env={**env, "GIT_CONFIG_GLOBAL": str(self.home / ".gitconfig")})["status"], "done")
+        self.assertTrue(marker.exists())
+
     def test_without_git_nothing_starts_and_the_reason_is_not_installed(self) -> None:
         # F27: only the fake AI CLI is in PATH.
         env = {**self.env, "PATH": str(self.bin)}

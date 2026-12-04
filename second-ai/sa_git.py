@@ -19,6 +19,8 @@ SECONDS = 300
 # Where the user's own Git configuration and global ignore rules are, passed only when they point outside the
 # repository; GIT_CONFIG_NOSYSTEM is a switch, not a place.
 USER_CONFIG = ("XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
+# Set but empty, these two tell Git to read no file (an empty XDG_CONFIG_HOME counts as unset), so they are passed on.
+NO_FILE = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
 # A `.git` file and a `commondir` hold one path.
 MAX_POINTER = 4096
 # The Git executable, the PATH it gets and the repositories they are outside of, chosen by select().
@@ -66,39 +68,45 @@ def find(name: str, repositories: tuple[str, ...]) -> str | None:
     return None
 
 
-def select(repositories: tuple[str, ...]) -> None:
-    """Chooses, once for the calls that follow, the Git executable outside <repositories>. Raises GitMissing."""
-    executable = find("git", repositories)
+def select(repositories: tuple[str, ...], around: tuple[str, ...] = ()) -> None:
+    """Chooses, once for the calls that follow, the Git executable and its PATH outside <repositories> and the working
+    trees <around> them; the user's configuration is passed to Git when it is outside <repositories>. Raises
+    GitMissing."""
+    excluded = (*repositories, *around)
+    executable = find("git", excluded)
 
     if executable is None:
         raise GitMissing("git is not installed")
 
-    _selected.update(executable=executable, path=os.pathsep.join(path_entries(repositories)), repositories=repositories)
+    _selected.update(executable=executable, path=os.pathsep.join(path_entries(excluded)), repositories=repositories)
 
 
 def enclosing(directory: str) -> tuple[str, ...]:
-    """The nearest directory from <directory> up that has a `.git`, found without Git: the working tree that Git
-    would read, so that a Git planted anywhere in it is excluded before the first call. For a linked worktree, also
-    its main working tree, read from its `.git` file and the `commondir` of its Git directory."""
+    """Every directory from <directory> up to the root that has a `.git`, found without Git: the working tree that Git
+    would read and any that holds it (a submodule's superproject), so that a Git planted anywhere in them is excluded
+    before the first call. Excluding one too many is safe. For a linked worktree, also its main working tree, read
+    from its `.git` file and the `commondir` of its Git directory."""
+    found: list[str] = []
     current = directory
 
     while True:
         dot_git = os.path.join(current, ".git")
 
         if os.path.lexists(dot_git):
-            return (current, *_main_worktree(dot_git))
+            found += [current, *_main_worktree(dot_git)]
 
         parent = os.path.dirname(current)
 
         if parent == current:
-            return ()
+            return tuple(found)
 
         current = parent
 
 
 def _main_worktree(dot_git: str) -> tuple[str, ...]:
     """The realpath of the main working tree (the parent of the common Git directory) of the worktree whose `.git`
-    file is <dot_git>; nothing for a `.git` directory or a file that does not name a common directory."""
+    file is <dot_git>; nothing for a `.git` directory, a file that does not name a common directory or a common
+    directory not named `.git` (a submodule's, under its superproject's `.git/modules`)."""
     line = _first_line(dot_git)
 
     if line is None or not line.startswith("gitdir: "):
@@ -110,11 +118,17 @@ def _main_worktree(dot_git: str) -> tuple[str, ...]:
     if not common:
         return ()
 
-    return (os.path.dirname(os.path.realpath(os.path.join(git_directory, common))),)
+    common_directory = os.path.realpath(os.path.join(git_directory, common))
+
+    if os.path.basename(common_directory) != ".git":
+        return ()
+
+    return (os.path.dirname(common_directory),)
 
 
 def _first_line(path: str) -> str | None:
-    """The first line of the regular file <path>, read up to MAX_POINTER bytes, or None."""
+    """The first line of the regular file <path>, read up to MAX_POINTER bytes, or None; also None when it holds a NUL
+    byte, which no path can."""
     try:
         # O_NONBLOCK: opening a FIFO must not wait for a writer.
         handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -125,11 +139,13 @@ def _first_line(path: str) -> str | None:
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             return None
 
-        return os.fsdecode(os.read(handle, MAX_POINTER)).split("\n", 1)[0].rstrip("\r")
+        line = os.fsdecode(os.read(handle, MAX_POINTER)).split("\n", 1)[0].rstrip("\r")
     except OSError:
         return None
     finally:
         os.close(handle)
+
+    return None if "\0" in line else line
 
 
 def environment() -> dict[str, str]:
@@ -147,7 +163,7 @@ def environment() -> dict[str, str]:
 
     # Without them, a file the user ignores only in $XDG_CONFIG_HOME/git/ignore would be sent whole.
     for name in USER_CONFIG:
-        if _outside(os.environ.get(name, ""), _selected["repositories"]):
+        if _outside(os.environ.get(name, ""), _selected["repositories"]) or (name in NO_FILE and os.environ.get(name) == ""):
             env[name] = os.environ[name]
 
     return env
