@@ -75,6 +75,9 @@ Run it with python3 -I -S -B. Exit status of check: 0 valid or no file, 1 proble
 Exit status of get: 0 value printed, 1 unusable variable, file or HOME, 2 usage or output error, 3 path not set.
 """
 NOT_SUPPORTED = "not supported yet"
+# The second validations that the second-ai engine of the same checkout runs.
+RUN_SECOND = ("Review",)
+RUNS_SECOND = "runs when another AI conducts, in an allowed project"
 PRINCIPAL = "the principal AI"
 NOT_USED = f"{SHOWN_PATH}: not usable, so nothing in it is used"
 READABLE_NOTICE = f"notice: others can read {SHOWN_PATH}; run chmod 600 on it to keep its paths private"
@@ -116,8 +119,12 @@ def _second_lines(settings: Settings) -> list[str]:
 
     for name in SECOND_VALIDATIONS:
         second = settings.second.get(name)
-        state = f"{_described(second.reference)} ({NOT_SUPPORTED})" if second and second.ticked else "off"
-        lines.append(f"- {name}: {state}")
+        if not second or not second.ticked:
+            lines.append(f"- {name}: off")
+
+            continue
+
+        lines.append(f"- {name}: {_described(second.reference)} ({RUNS_SECOND if name in RUN_SECOND else NOT_SUPPORTED})")
 
     may_write = f"yes ({NOT_SUPPORTED})" if settings.may_write_tests else "no"
 
@@ -164,8 +171,9 @@ def _operational_lines(settings: Settings) -> list[str]:
 
 def _settings_lines(settings: Settings) -> list[str]:
     return [
-        "Nothing in this file changes a session yet: another AI, a model or an effort for a phase and the second",
-        f"validation are {NOT_SUPPORTED}, and the notifications, the process metrics and the benchmark do not read it yet.",
+        "Only the second validation of Review changes a session yet: another AI, a model or an effort for a phase and",
+        f"the second validation of Testing are {NOT_SUPPORTED}, and the notifications, the process metrics and the",
+        "benchmark do not read it yet.",
         "",
         "AIs:",
         *(_ai_line(name, settings.ais.get(name, False)) for name in KNOWN_AIS),
