@@ -111,18 +111,18 @@ def _output(toplevel: str, *arguments: str) -> str:
     return f"{output.returncode}:{hashlib.sha256(output.stdout).hexdigest()};"
 
 
-def _metadata(path: str) -> tuple:
-    """Type and mode, size, modification and change times in nanoseconds, and inode; never follows a link. A write
-    always changes the change time, even when the modification time is put back."""
+def _metadata(path: str) -> tuple[int, int, int, int, int] | None:
+    """Type and mode, size, modification and change times in nanoseconds, and inode, or None when the path does not
+    exist; never follows a link. A write always changes the change time, even when the modification time is put back."""
     try:
         status = os.lstat(path)
     except FileNotFoundError:
-        return ("missing",)
+        return None
 
     return (status.st_mode, status.st_size, status.st_mtime_ns, status.st_ctime_ns, status.st_ino)
 
 
-def _tree(directory: str) -> dict[str, tuple]:
+def _tree(directory: str) -> dict[str, tuple[int, ...] | None]:
     """The metadata of every entry below <directory>, without following links."""
     found = {}
 
@@ -134,7 +134,7 @@ def _tree(directory: str) -> dict[str, tuple]:
     return found
 
 
-def _modules(directory: str) -> dict[str, tuple]:
+def _modules(directory: str) -> dict[str, tuple[int, ...] | None]:
     """The configuration and hooks of the submodules' Git directories (a submodule's name may hold slashes, so every
     directory is looked at, except the object, ref and log stores)."""
     found = {}
@@ -153,7 +153,7 @@ def _modules(directory: str) -> dict[str, tuple]:
     return found
 
 
-def _worktrees(directory: str) -> dict[str, tuple]:
+def _worktrees(directory: str) -> dict[str, tuple[int, ...] | None]:
     """The configuration of each linked worktree."""
     try:
         names = sorted(os.listdir(directory))
