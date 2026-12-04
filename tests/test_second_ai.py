@@ -138,7 +138,9 @@ class SameCheckoutTests(SecondAITestCase):
             self.assertNotIn("second_ai", path.read_text(encoding="utf-8"), path.name)
 
         command = load_command("second_ai")
-        self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), sorted(["second_ai.py", *(f"{name}.py" for name in command.ENGINE_MODULES)]))
+        # The adapters are loaded by sa_adapters.load() from their own files, not by the source finder.
+        engine = sorted(path.name for path in RUNTIME.glob("*.py") if not path.name.startswith("sa_adapter_"))
+        self.assertEqual(engine, sorted(["second_ai.py", *(f"{name}.py" for name in command.ENGINE_MODULES)]))
 
 
 if __name__ == "__main__":

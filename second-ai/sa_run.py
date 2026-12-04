@@ -25,8 +25,8 @@ KIND = "review"
 REASONS = (
     "nested", "no_file", "settings_invalid", "off", "same_ai", "not_installed", "repository_unreadable", "no_consent",
     "project_off", "project_forbidden", "no_adapter", "unsafe_git_config", "unsafe_filters", "change_too_large",
-    "unsafe_location", "not_authenticated", "unsafe_tool_home", "tree_changed", "bad_output", "timeout", "exit_error",
-    "model_mismatch",
+    "unsafe_location", "not_authenticated", "unsafe_tool_home", "tree_changed", "bad_output", "timeout",
+    "model_unavailable", "exit_error", "model_mismatch",
 )
 # Reading the repository failed: Git failed or took too long, or a file could not be read.
 UNREADABLE = (sa_git.GitError, OSError)
@@ -37,6 +37,8 @@ class Request(NamedTuple):
     repository: str
     base: str
     brief: str
+    # The findings of the second AI's earlier answer (sa_answer.previous), or None.
+    previous: list[dict[str, Any]] | None = None
 
 
 class Options(NamedTuple):
@@ -127,11 +129,12 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     scratch = sa_process.make_scratch(base)
 
     try:
-        prompt = sa_prompt.compose(project.toplevel, change, request.brief, sa_project.INSTRUCTION_FILES)
-        job = Job(KIND, project.toplevel, reference.model, reference.effort, scratch.work)
+        prompt = sa_prompt.compose(project.toplevel, change, request.brief, sa_project.INSTRUCTION_FILES, request.previous)
+        job = Job(KIND, project.toplevel, reference.model, reference.effort, scratch.work, loaded.home)
+        previous = None if request.previous is None else frozenset(finding["id"] for finding in request.previous)
 
-        return _validate(adapter, executable, job, prompt, scratch, (*repositories, *around), seconds, reference,
-                         described)
+        return _validate(adapter, executable, job, (prompt, previous), scratch, (*repositories, *around), seconds,
+                         reference, described)
     finally:
         sa_process.remove_scratch(scratch)
 
@@ -180,9 +183,13 @@ def _tools(reference: AIReference, project: sa_project.Identity, around: tuple[s
     return None, executable
 
 
-def _validate(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_process.Scratch,
-              repositories: tuple[str, ...], seconds: float, reference: AIReference, described: dict[str, Any]) -> dict[str, Any]:
-    """Starts the AI between two fingerprints of the repository and judges what came out."""
+def _validate(adapter: Any, executable: str, job: Job, question: tuple[bytes, frozenset[str] | None],
+              scratch: sa_process.Scratch, repositories: tuple[str, ...], seconds: float, reference: AIReference,
+              described: dict[str, Any]) -> dict[str, Any]:
+    """Starts the AI between two fingerprints of the repository and judges what came out. <question> is the prompt
+    and the identifiers of the earlier findings it lists, if any."""
+    prompt, previous = question
+
     try:
         before = sa_guard.fingerprint(job.repository)
     except UNREADABLE:
@@ -206,7 +213,7 @@ def _validate(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: s
         return _result(reason, **described)
 
     try:
-        result = sa_answer.validate(answer.text) if isinstance(answer.text, str) else None
+        result = sa_answer.validate(answer.text, previous) if isinstance(answer.text, str) else None
     except sa_answer.BadAnswer:
         result = None
 
@@ -235,7 +242,7 @@ def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_p
 
             return Completed(-1 if outcome.returncode is None else outcome.returncode, outcome.stdout, outcome.stderr)
 
-        reason = adapter.preflight(probe)
+        reason = adapter.preflight(job, probe)
 
         if reason is not None and reason not in sa_adapters.PREFLIGHT_REASONS:
             raise sa_adapters.AdapterError("the adapter returned an unknown reason")
@@ -253,15 +260,27 @@ def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_p
     if outcome.timed_out:
         return "timeout", None, outcome.seconds
 
+    completed = Completed(outcome.returncode, outcome.stdout, outcome.stderr)
+
     if outcome.returncode != 0:
-        return "exit_error", None, outcome.seconds
+        return _failure(adapter, completed), None, outcome.seconds
 
     try:
-        answer = adapter.parse(Completed(outcome.returncode, outcome.stdout, outcome.stderr))
+        answer = adapter.parse(job, completed)
     except ValueError:
         return "bad_output", None, outcome.seconds
 
     return None, answer, outcome.seconds
+
+
+def _failure(adapter: Any, completed: Completed) -> str:
+    """The adapter's reason for a known failure, or exit_error."""
+    reason = adapter.failure(completed)
+
+    if reason is not None and reason not in sa_adapters.FAILURE_REASONS:
+        raise sa_adapters.AdapterError("the adapter returned an unknown reason")
+
+    return reason or "exit_error"
 
 
 def _confirmation(requested: str | None, reported: str | None) -> str:
@@ -289,7 +308,7 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
     settings = loaded.settings
     project, around, git_reason = _identity(repository)
     output["phases"] = {phase: _phase(settings.phases.get(phase), conductor) for phase in PHASES}
-    output["project"] = _project(project, settings)
+    output["project"] = {**_project(project, settings), "consent_text": _consent_text(settings, conductor, project, options)}
     output["second_validation"] = {"review": _review(settings, conductor, project, around, git_reason, options),
                                    "testing": _testing(settings)}
 
@@ -317,6 +336,23 @@ def _project(project: sa_project.Identity | None, settings: Settings) -> dict[st
         "consent": consent, "path": project.path, "origin": project.origin, "opt_out": sa_project.opted_out(project.path),
         "proposed_line": sa_project.proposed_line(project) if consent == sa_project.NOT_LISTED else None,
     }
+
+
+def _consent_text(settings: Settings, conductor: str, project: sa_project.Identity | None, options: Options) -> str | None:
+    """The question for a project that is not listed, only when a line could allow it and the second validation of
+    Review would otherwise run there, by the read scope of its AI's adapter."""
+    if project is None or sa_gate.review_reason(settings, conductor) or sa_project.opted_out(project.path) \
+            or sa_project.consent(project, settings) != sa_project.NOT_LISTED:
+        return None
+
+    line = sa_project.proposed_line(project)
+    reference = settings.second[sa_gate.REVIEW].reference
+    adapter = None if line is None else sa_adapters.load(reference.name, options.adapter_directory)
+
+    if adapter is None:
+        return None
+
+    return sa_project.consent_text(reference.name, adapter.READ_SCOPE, adapter.VERIFIED, line)
 
 
 def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, around: tuple[str, ...],

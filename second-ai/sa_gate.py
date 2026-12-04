@@ -21,6 +21,8 @@ class Loaded(NamedTuple):
     # None when the settings can be used.
     reason: str | None
     settings: Settings | None
+    # The home directory the settings were read from, when they can be used.
+    home: str | None = None
 
 
 def nested() -> bool:
@@ -45,7 +47,7 @@ def load_settings(home: str | None) -> Loaded:
         return Loaded("no_file", None)
 
     try:
-        return Loaded(None, parse(data))
+        return Loaded(None, parse(data), selected)
     except SettingsError:
         return Loaded("settings_invalid", None)
 

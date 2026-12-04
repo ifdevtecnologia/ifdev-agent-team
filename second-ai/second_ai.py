@@ -42,8 +42,11 @@ sys.meta_path.insert(0, _SourceFinder)
 # and -B only avoids writing it: no cache is found below this path.
 sys.pycache_prefix = os.devnull
 
+import grp  # noqa: E402
 import json  # noqa: E402
+import pwd  # noqa: E402
 import signal  # noqa: E402
+import stat  # noqa: E402
 
 import toolkit_settings  # noqa: E402
 from ts_schema import KNOWN_AIS  # noqa: E402
@@ -59,6 +62,7 @@ USAGE = """\
 Usage: second_ai.py check
        second_ai.py plan --conductor <ai> --repo <directory>
        second_ai.py run --kind review --conductor <ai> --repo <directory> --base <commit> --brief <file>
+                        [--previous <findings>]
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
@@ -66,22 +70,35 @@ Usage: second_ai.py check
   -h, --help  show this help
 
 <ai> is the AI that conducts the session (claude, codex, cursor or antigravity). <file> holds the objective and the
-acceptance criteria, in UTF-8, at most 64 KiB. Run it with python3 -I -S -B. Exit status: 0 for a check without
-problems, any plan and any run result (also "not_run"), 1 problems of the file (check), 2 usage or output error,
-70 unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
+acceptance criteria, in UTF-8, at most 64 KiB. <findings> is a JSON file, at most 64 KiB, with the findings of the
+second AI's earlier answer, each with an "id" S1, S2...: the answer then confirms each one. Run it with the system's
+python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without problems, any plan and any run
+result (also "not_run"), 1 problems of the file (check), 2 usage or output error, or a refused interpreter or
+installation (plan and run), 70 unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by
+SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
 RUN_OPTIONS = ("--kind", "--conductor", "--repo", "--base", "--brief")
+OPTIONAL_RUN_OPTIONS = ("--previous",)
+# Fixed messages of the two refusals of plan and run, without any value.
+INTERPRETER = ("run this command with the system's python3, outside a virtual environment and outside the "
+               "repository and the working trees around it")
+INSTALLATION = ("the files of the toolkit's second-ai and settings directories must belong to you, and only you may "
+                "write in them (your own private group may)")
 
 
 class _Usage(Exception):
     """The arguments cannot be used. The message never repeats them: they may hold a value."""
 
 
-def _options(arguments: "list[str]", names: "tuple[str, ...]") -> "dict[str, str]":
+class _Refused(Exception):
+    """The interpreter or the installation cannot be trusted with a second validation. A fixed message."""
+
+
+def _options(arguments: "list[str]", names: "tuple[str, ...]", optional: "tuple[str, ...]" = ()) -> "dict[str, str]":
     pairs = dict(zip(arguments[::2], arguments[1::2]))
 
-    if len(arguments) != 2 * len(names) or sorted(pairs) != sorted(names):
+    if len(arguments) % 2 or len(arguments) != 2 * len(pairs) or not set(names) <= set(pairs) <= {*names, *optional}:
         raise _Usage("missing or unknown arguments")
 
     conductor = CONDUCTORS.get(pairs["--conductor"].lower())
@@ -95,20 +112,86 @@ def _options(arguments: "list[str]", names: "tuple[str, ...]") -> "dict[str, str
     return {**pairs, "--conductor": conductor, "--repo": os.path.realpath(pairs["--repo"])}
 
 
-def _brief(path: str) -> str:
+def _read(path: str, name: str) -> bytes:
     try:
         with open(path, "rb") as stream:
             data = stream.read(MAX_BRIEF + 1)
     except OSError:
-        raise _Usage("the brief cannot be read") from None
+        raise _Usage(f"the {name} cannot be read") from None
 
     if len(data) > MAX_BRIEF:
-        raise _Usage("the brief is larger than 64 KiB")
+        raise _Usage(f"the {name} is larger than 64 KiB")
+
+    return data
+
+
+def _brief(path: str) -> str:
+    data = _read(path, "brief")
 
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         raise _Usage("the brief is not UTF-8 text") from None
+
+
+def _previous(path: "str | None") -> "list | None":
+    if path is None:
+        return None
+
+    import sa_answer
+
+    try:
+        return sa_answer.previous(_read(path, "previous findings file"))
+    except sa_answer.BadPrevious:
+        raise _Usage("the previous findings are not valid") from None
+
+
+def _check_interpreter(repository: str) -> None:
+    """F2: Python must not come from a virtual environment, whose startup the options do not control, nor from the
+    repository or the working trees around it, which the AI's own process never uses either."""
+    import sa_git
+
+    own, outer = sa_git.enclosing(repository)
+    executable = os.path.realpath(sys.executable) if sys.executable else ""
+
+    if sys.prefix != sys.base_prefix or not executable or any(
+            sa_git.within(executable, os.path.realpath(tree)) for tree in (repository, *own, *outer)):
+        raise _Refused(INTERPRETER)
+
+
+def _check_installation(adapter_directory: str) -> None:
+    """F3: the directories of the engine and of the settings, and every source file they may load, adapters
+    included, belong to the user, and only the user can write in them, or also the user's own private group (a
+    umask of 002 with one group per user, common on Linux)."""
+    adapters = sorted(os.path.join(adapter_directory, name) for name in os.listdir(adapter_directory)
+                      if name.startswith("sa_adapter_") and name.endswith(".py"))
+    sources = [os.path.join(SETTINGS if name in SETTINGS_MODULES else RUNTIME, f"{name}.py") for name in MODULES]
+    private: dict[int, bool] = {}
+
+    for path in (RUNTIME, SETTINGS, adapter_directory, os.path.join(RUNTIME, "second_ai.py"), *sources, *adapters):
+        status = os.stat(path)
+
+        if status.st_uid != os.geteuid() or status.st_mode & stat.S_IWOTH:
+            raise _Refused(INSTALLATION)
+
+        if status.st_mode & stat.S_IWGRP and not private.setdefault(status.st_gid, _private_group(status.st_gid)):
+            raise _Refused(INSTALLATION)
+
+
+def _private_group(gid: int) -> bool:
+    """Whether <gid> is the effective group and no other user is in it, as a supplementary member or by their
+    primary group, from the system's group and user databases. When that cannot be read, it is not."""
+    if gid != os.getegid():
+        return False
+
+    try:
+        user = pwd.getpwuid(os.geteuid()).pw_name
+        members = grp.getgrgid(gid).gr_mem
+        others = [entry.pw_name for entry in pwd.getpwall() if entry.pw_gid == gid and entry.pw_name != user]
+    except (KeyError, OSError):
+        return False
+
+    return not others and all(member == user for member in members)
 
 
 def _print(value: object) -> None:
@@ -143,22 +226,39 @@ def main(arguments: "list[str]", home: "str | None" = None, *, adapter_directory
     try:
         if command == "plan":
             values = _options(rest, PLAN_OPTIONS)
+            _check(values["--repo"], options.adapter_directory)
             _print(sa_run.plan(values["--conductor"], values["--repo"], options))
         else:
-            values = _options(rest, RUN_OPTIONS)
+            values = _options(rest, RUN_OPTIONS, OPTIONAL_RUN_OPTIONS)
 
             # The second validation of Testing comes in a later release.
             if values["--kind"] != sa_run.KIND:
                 raise _Usage("only --kind review is supported")
 
-            request = sa_run.Request(values["--conductor"], values["--repo"], values["--base"], _brief(values["--brief"]))
+            _check(values["--repo"], options.adapter_directory)
+            request = sa_run.Request(values["--conductor"], values["--repo"], values["--base"], _brief(values["--brief"]),
+                                     _previous(values.get("--previous")))
             _print(sa_run.run(request, options))
     except (_Usage, sa_run.UsageProblem) as error:
         print(f"error: {error}\n{USAGE}", end="", file=sys.stderr)
 
         return toolkit_settings.USAGE_ERROR
+    except _Refused as error:
+        print(f"error: {error}", file=sys.stderr)
+
+        return toolkit_settings.USAGE_ERROR
 
     return toolkit_settings.VALID
+
+
+def _check(repository: str, adapter_directory: str) -> None:
+    """Before plan or run reads anything else. A file of the installation that cannot be checked refuses too."""
+    _check_interpreter(repository)
+
+    try:
+        _check_installation(adapter_directory)
+    except OSError:
+        raise _Refused(INSTALLATION) from None
 
 
 class _Stopped(BaseException):

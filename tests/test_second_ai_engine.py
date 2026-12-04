@@ -23,6 +23,7 @@ from second_ai_support import (
     MODEL,
     OPTIONS,
     ORIGIN,
+    PYTHON,
     REPO_ROOT,
     RUNTIME,
     SECRETS,
@@ -32,6 +33,7 @@ from second_ai_support import (
     finding,
     git,
     module,
+    safe_modes,
 )
 
 
@@ -112,11 +114,14 @@ class GateTests(EngineTestCase):
         self.assert_not_run(self.run_review(env={**self.env, "HOME": str(other)}), "settings_invalid")
         self.assert_nothing_started()
 
-    def test_the_real_install_has_no_adapter(self) -> None:
-        # AC26
-        self.assertEqual(sorted(RUNTIME.glob("sa_adapter_*.py")), [])
-        self.assert_not_run(self.run_review(adapters=RUNTIME), "no_adapter")
-        self.assertEqual(self.plan(adapters=RUNTIME)["second_validation"]["review"]["reason"], "no_adapter")
+    def test_the_real_install_has_only_the_codex_adapter(self) -> None:
+        # #109 AC26, #110 AC12: plan reports the real adapter ready; run stops at its own checks, here a dedicated
+        # home that does not exist, before starting anything.
+        self.assertEqual(sorted(path.name for path in RUNTIME.glob("sa_adapter_*.py")), ["sa_adapter_codex.py"])
+        self.assertEqual(self.plan(adapters=RUNTIME)["second_validation"]["review"],
+                         {"state": "ready", "reason": None, "ai": "codex", "model": MODEL, "effort": "medium",
+                          "read_scope": "user_files"})
+        self.assert_not_run(self.run_review(adapters=RUNTIME), "unsafe_tool_home")
         self.assert_nothing_started()
 
 
@@ -313,7 +318,7 @@ class PlanTests(EngineTestCase):
                                                                "effort": "medium", "read_scope": "project_only"})
         self.assertEqual(plan["second_validation"]["testing"], {"state": "off"})
         self.assertEqual(plan["project"], {"consent": "allowed", "path": str(self.repo), "origin": ORIGIN, "opt_out": False,
-                                           "proposed_line": None})
+                                           "proposed_line": None, "consent_text": None})
 
     def test_the_phases_are_reported_like_check_does(self) -> None:
         self.write_settings(self.settings_text().replace(
@@ -559,9 +564,15 @@ class ProcessTests(EngineTestCase):
         self.assertEqual(set(probe) & set(SECRETS), set())
 
     def test_an_interrupted_run_stops_the_ai_and_removes_its_scratch(self) -> None:
-        # AC11, AC13 (F13): the real command, stopped while the AI runs.
+        # AC11, AC13 (F13): the real command, stopped while the AI runs, from a copy that the installation check accepts.
+        checkout = self.tmp / "checkout"
+
+        for name in ("second-ai", "settings"):
+            shutil.copytree(REPO_ROOT / name, checkout / name, ignore=shutil.ignore_patterns("__pycache__"))
+
+        script = safe_modes(checkout) / "second-ai" / "second_ai.py"
         harness = (f"import functools, sys; sys.argv = ['second_ai.py', *sys.argv[1:]]; import importlib.util as u; "
-                   f"s = u.spec_from_file_location('second_ai', {str(RUNTIME / 'second_ai.py')!r}); m = u.module_from_spec(s); "
+                   f"s = u.spec_from_file_location('second_ai', {str(script)!r}); m = u.module_from_spec(s); "
                    f"sys.modules['second_ai'] = m; s.loader.exec_module(m); "
                    f"m.main = functools.partial(m.main, home={str(self.home)!r}, adapter_directory={str(self.adapters)!r}, "
                    f"timeout_seconds=120); sys.exit(m.toolkit_settings.run(m.guarded))")
@@ -575,7 +586,7 @@ class ProcessTests(EngineTestCase):
                 pid_file = self.tmp / f"child-{signum}.pid"
                 self.set_mode(actions=[["child", str(pid_file)], ["sleep", 600]])
                 command = subprocess.Popen(
-                    [sys.executable, *OPTIONS, "-c", harness, "run", "--kind", "review", "--conductor", "claude", "--repo",
+                    [PYTHON, *OPTIONS, "-c", harness, "run", "--kind", "review", "--conductor", "claude", "--repo",
                      str(self.repo), "--base", self.base, "--brief", str(self.brief)],
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=env, cwd=self.tmp,
                     preexec_fn=_default_signals,
@@ -1555,6 +1566,7 @@ class FailureTests(EngineTestCase):
                 return real_main(arguments, str(self.home), adapter_directory=str(self.adapters))
 
             with mock.patch.object(command, "main", main), mock.patch.object(module("sa_change"), "build", failing), \
+                    mock.patch.object(command, "_check_installation", lambda directory: None), \
                     mock.patch.dict(os.environ, self.env, clear=True), mock.patch("tempfile.tempdir", str(self.scratch_base)), \
                     mock.patch("sys.stdout") as stdout, mock.patch("sys.stderr") as stderr:
                 status = command.guarded(["run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo), "--base", self.base,
@@ -1573,7 +1585,7 @@ class RealCommandTests(EngineTestCase):
     reads the real home: its HOME is a temporary directory, which the command refuses."""
 
     def run_command(self, script: Path, *arguments: str, env: dict[str, str] | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, *OPTIONS, str(script), *arguments], capture_output=True, encoding="utf-8", timeout=60,
+        return subprocess.run([PYTHON, *OPTIONS, str(script), *arguments], capture_output=True, encoding="utf-8", timeout=60,
                               check=False, cwd=cwd or self.tmp,
                               env=env or {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
 
@@ -1583,7 +1595,7 @@ class RealCommandTests(EngineTestCase):
         for name in ("second-ai", "settings"):
             shutil.copytree(REPO_ROOT / name, checkout / name, ignore=shutil.ignore_patterns("__pycache__"))
 
-        return checkout
+        return safe_modes(checkout)
 
     def test_every_engine_module_is_listed_and_loaded_from_its_source_only(self) -> None:
         # AC27
@@ -1591,7 +1603,8 @@ class RealCommandTests(EngineTestCase):
             listed = set(command.MODULES)
 
         files = {path.stem for path in (REPO_ROOT / "second-ai").glob("*.py")} | {path.stem for path in (REPO_ROOT / "settings").glob("*.py")}
-        self.assertEqual(listed, files - {"second_ai"})
+        # The adapters are loaded by sa_adapters.load() from their own source files.
+        self.assertEqual(listed, {name for name in files if not name.startswith("sa_adapter_")} - {"second_ai"})
 
         checkout = self.checkout()
         planted = "raise SystemExit('planted code ran')\n"
@@ -1629,7 +1642,7 @@ class RealCommandTests(EngineTestCase):
 
     def test_the_real_command_prints_one_json_object_and_exits_0_for_not_run(self) -> None:
         # AC25: HOME is not the user's home, so nothing is read.
-        script = RUNTIME / "second_ai.py"
+        script = self.checkout() / "second-ai" / "second_ai.py"
         result = self.run_command(script, "run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo), "--base", self.base,
                                   "--brief", str(self.brief))
 
@@ -1653,7 +1666,7 @@ class RealCommandTests(EngineTestCase):
                    f"sys.modules['second_ai'] = m; s.loader.exec_module(m); "
                    f"sys.exit(m.toolkit_settings.run(lambda a: m.main(a, {str(self.home)!r})))")
         result = subprocess.run(
-            [sys.executable, *OPTIONS, "-c", harness, "run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo),
+            [PYTHON, *OPTIONS, "-c", harness, "run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo),
              "--base", self.base, "--brief", str(self.brief)],
             capture_output=True, encoding="utf-8", timeout=60, check=False, cwd=self.tmp,
             env={"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8", "TMPDIR": str(self.scratch_base)},
@@ -1663,7 +1676,7 @@ class RealCommandTests(EngineTestCase):
         self.assertEqual(json.loads(result.stdout)["status"], "done")
         self.assertEqual(len(self.records()), 1)
         self.assert_scratch_removed()
-        self.assertEqual(sorted(path.name for path in (REPO_ROOT / "second-ai").glob("sa_adapter_*")), [])
+        self.assertEqual(sorted(path.name for path in (REPO_ROOT / "second-ai").glob("sa_adapter_*")), ["sa_adapter_codex.py"])
 
 
 class DocumentationTests(unittest.TestCase):

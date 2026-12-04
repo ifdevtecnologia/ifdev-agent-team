@@ -5,15 +5,18 @@ that module: nothing else in the engine or the settings changes.
 
 An adapter module defines:
 
-- `READ_SCOPE`: what the AI's commands can read, as verified by the owner's isolation checks, `project_only` or
+- `READ_SCOPE`: what the AI's commands can read, as verified by the isolation checks, `project_only` or
   `user_files`. The result reports it and never claims more.
+- `VERIFIED`: when and with which version of the AI's CLI the read scope was verified, for the consent text.
 - `command(job) -> Command`: the arguments after the executable and the environment variables the AI needs. The
   prompt always goes by standard input; a shell is never used. It is called first, and must start nothing.
-- `preflight(probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's executable
-  with those arguments in the same isolated environment as the run, the variables of `command(job)` included
-  (10 seconds, bounded output). It returns None, or one of PREFLIGHT_REASONS.
-- `parse(completed) -> Answer`: the JSON text of the answer and the model the AI reported, if any. It raises
-  ValueError when the output cannot be read, which is `bad_output`.
+- `preflight(job, probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's
+  executable with those arguments in the same isolated environment as the run, the variables of `command(job)`
+  included (10 seconds, bounded output). It returns None, or one of PREFLIGHT_REASONS.
+- `parse(job, completed) -> Answer`: the JSON text of the answer and the model the AI reported, if any, after an
+  exit status 0. It raises ValueError when the output cannot be read, which is `bad_output`.
+- `failure(completed) -> str | None`: after another exit status, one of FAILURE_REASONS when the output shows that
+  known failure, or None, which is `exit_error`. Nothing is retried.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ from typing import NamedTuple
 
 READ_SCOPES = ("project_only", "user_files")
 PREFLIGHT_REASONS = ("not_authenticated", "unsafe_tool_home")
+FAILURE_REASONS = ("model_unavailable",)
+FUNCTIONS = ("preflight", "command", "parse", "failure")
 PREFIX = "sa_adapter_"
 
 
@@ -38,6 +43,8 @@ class Job(NamedTuple):
     effort: str | None
     # The private directory the process starts in.
     scratch: str
+    # The home directory of the user, the one the settings were read from.
+    home: str
 
 
 class Command(NamedTuple):
@@ -77,9 +84,8 @@ def load(ai: str, directory: str) -> ModuleType | None:
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    if getattr(module, "READ_SCOPE", None) not in READ_SCOPES or not all(
-        callable(getattr(module, function, None)) for function in ("preflight", "command", "parse")
-    ):
+    if getattr(module, "READ_SCOPE", None) not in READ_SCOPES or not isinstance(getattr(module, "VERIFIED", None), str) \
+            or not all(callable(getattr(module, function, None)) for function in FUNCTIONS):
         raise AdapterError("the adapter does not follow the contract")
 
     return module

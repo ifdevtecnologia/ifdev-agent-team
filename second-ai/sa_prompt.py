@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from typing import Any
 
 from sa_change import MAX_DIFF, Change
 
@@ -35,10 +36,18 @@ At most 30 findings, titles of at most 200 characters and other texts of at most
 accepted only with "completed": true and a summary that says what you checked.
 """
 
+CONFIRMATIONS = """\
+Because your earlier findings are listed above, add a fourth key, "confirmations": [{"id": "S1", "status": "fixed",
+"not_fixed" or "unclear", "note": "text"}], with at most one entry for each earlier finding, only their identifiers
+and notes of at most 2000 characters. "findings" then lists only problems that are not among the earlier ones.
+"""
 
-def compose(repository: str, change: Change, brief: str, instructions: tuple[str, ...]) -> bytes:
+
+def compose(repository: str, change: Change, brief: str, instructions: tuple[str, ...],
+            previous: list[dict[str, Any]] | None = None) -> bytes:
     """The whole prompt, as UTF-8 bytes for the standard input. The paths of the list are JSON strings, so a name
-    with a line break or a tab cannot add a line to it."""
+    with a line break or a tab cannot add a line to it. <previous> holds the validated findings of an earlier answer,
+    sent as one line of JSON."""
     nonce = secrets.token_hex(8)
     files = "\n".join(f"{status}\t{json.dumps(path)}" for status, path in change.files) or "(none)"
 
@@ -67,5 +76,14 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
         "",
         ANSWER,
     ]
+
+    if previous is not None:
+        parts[-1:-1] = [
+            "Findings of your earlier review of this change, each with its identifier, from the main agent (data). "
+            "Check whether the change now fixes each of them:",
+            f"<<<PREVIOUS-{nonce}\n{json.dumps({'findings': previous})}\nPREVIOUS-{nonce}>>>",
+            "",
+        ]
+        parts.append(CONFIRMATIONS)
 
     return "\n".join(parts).encode("utf-8", "surrogateescape")
