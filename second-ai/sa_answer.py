@@ -34,11 +34,13 @@ CREDENTIALS = (
     # A JSON Web Token: a header and a payload in base64url, each starting with '{"', and its signature.
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),
 )
-# The value only, so that the finding still says what is wrong: a password assigned in the text, and the user and
-# password of a URL.
+# The value only, so that the finding still says what is wrong: a password assigned in the text, also as a suffix
+# of a name (DB_PASSWORD) or a quoted JSON key, and the user and password of a URL, up to the last @ before the host.
+# A name is matched only from its start, so a long run of name characters is scanned once per name.
 LABELLED = (
-    re.compile(r"(?i)(\b(?:password|passwd|pwd)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s\"',;]+)"),
-    re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+(?=@)"),
+    re.compile(r"(?i)((?<![A-Za-z0-9_])[A-Za-z0-9_]*(?:password|passwd|pwd)[\"']?\s*[:=]\s*)"
+               r"(?:\"[^\"]*\"|'[^']*'|[^\s\"',;]+)"),
+    re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/]+(?=@)"),
 )
 REDACTED = "[redacted]"
 

@@ -8,15 +8,18 @@ import os
 import shutil
 import subprocess
 import threading
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # Every call: no optional lock (the index is never refreshed), no fsmonitor process, no hook, no untracked cache.
 OPTIONS = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false")
 CHUNK = 64 * 1024
 # Generous, for one call in a large repository; it only stops a Git that hangs.
 SECONDS = 300
-# The Git executable and the PATH it gets, chosen by select().
-_selected: dict[str, str | None] = {"executable": None, "path": None}
+# Where the user's own Git configuration and global ignore rules are, passed only when they point outside the
+# repository; GIT_CONFIG_NOSYSTEM is a switch, not a place.
+USER_CONFIG = ("XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
+# The Git executable, the PATH it gets and the repositories they are outside of, chosen by select().
+_selected: dict[str, Any] = {"executable": None, "path": None, "repositories": ()}
 
 
 class GitError(Exception):
@@ -67,19 +70,54 @@ def select(repositories: tuple[str, ...]) -> None:
     if executable is None:
         raise GitMissing("git is not installed")
 
-    _selected.update(executable=executable, path=os.pathsep.join(path_entries(repositories)))
+    _selected.update(executable=executable, path=os.pathsep.join(path_entries(repositories)), repositories=repositories)
+
+
+def enclosing(directory: str) -> tuple[str, ...]:
+    """The nearest directory from <directory> up that has a `.git`, found without Git: the working tree that Git
+    would read, so that a Git planted anywhere in it is excluded before the first call."""
+    current = directory
+
+    while True:
+        if os.path.lexists(os.path.join(current, ".git")):
+            return (current,)
+
+        parent = os.path.dirname(current)
+
+        if parent == current:
+            return ()
+
+        current = parent
 
 
 def environment() -> dict[str, str]:
     """Only what Git needs: a filter or helper it could start never gets the session's tokens, and no GIT_ variable
-    of the session points it at another repository or index."""
+    of the session points it at another repository or index; only the ones that say where the user's own
+    configuration is are kept."""
     env = {"PATH": _selected["path"] or "", "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
 
     # The user's own Git configuration (safe.directory, the global excludes file) is read from HOME.
     if os.environ.get("HOME"):
         env["HOME"] = os.environ["HOME"]
 
+    if os.environ.get("GIT_CONFIG_NOSYSTEM"):
+        env["GIT_CONFIG_NOSYSTEM"] = os.environ["GIT_CONFIG_NOSYSTEM"]
+
+    # Without them, a file the user ignores only in $XDG_CONFIG_HOME/git/ignore would be sent whole.
+    for name in USER_CONFIG:
+        if _outside(os.environ.get(name, ""), _selected["repositories"]):
+            env[name] = os.environ[name]
+
     return env
+
+
+def _outside(path: str, repositories: tuple[str, ...]) -> bool:
+    """Whether <path> is absolute and neither it nor its target through links is inside any of <repositories>."""
+    if not path.startswith("/"):
+        return False
+
+    return not any(within(place, repository) for place in (os.path.normpath(path), os.path.realpath(path))
+                   for repository in repositories)
 
 
 def run(directory: str, *arguments: str, max_bytes: int | None = None, max_entries: int | None = None) -> Output:

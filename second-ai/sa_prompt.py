@@ -43,8 +43,9 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
     files = "\n".join(f"{status}\t{json.dumps(path)}" for status, path in change.files) or "(none)"
 
     if change.diff is None:
+        # --irreversible-delete: the suggested command, like the runtime's own diff, names a deleted file only.
         diff = (f"The diff is larger than {MAX_DIFF // 1024} KB, so it is not included. Read the changed files and run "
-                f"`git -C <repository> diff {change.base} -- <file>` for the tracked ones.")
+                f"`git -C <repository> diff --irreversible-delete {change.base} -- <file>` for the tracked ones.")
     else:
         diff = f"<<<DIFF-{nonce}\n{change.diff}\nDIFF-{nonce}>>>"
 

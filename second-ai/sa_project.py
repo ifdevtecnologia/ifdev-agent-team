@@ -16,6 +16,8 @@ from ts_schema import NO_ORIGIN, PROJECTS, TITLE, Project, Settings, SettingsErr
 OPT_OUT = "second-ai: off"
 INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
 MAX_INSTRUCTIONS = 1024 * 1024
+# The scopes of the Git configuration that the repository cannot write.
+USER_SCOPES = ("global", "system")
 SCP_LIKE = re.compile(r"[^@/]+@([^:/]+):(.+)")
 
 ALLOWED = "allowed"
@@ -103,15 +105,21 @@ def normalized_origin(url: str) -> str | None:
 
 
 def has_filters(toplevel: str) -> bool:
-    """Whether the Git configuration in effect for <toplevel> (system, user, repository) defines a clean or process
-    filter: `git diff` would start that command on the working tree's files. Raises sa_git.GitError."""
-    output = sa_git.run(toplevel, "config", "--get-regexp", r"^filter\..*\.(clean|process)$")
+    """Whether the repository's own Git configuration (its local, worktree or command scope) defines a clean or process
+    filter: `git diff` would start that command on the working tree's files. The ones of the user's and the system's
+    configuration (`git lfs install`) are the user's own choice, and run with Git's minimal environment. Raises
+    sa_git.GitError."""
+    output = sa_git.run(toplevel, "config", "-z", "--name-only", "--show-scope", "--get-regexp",
+                        r"^filter\..*\.(clean|process)$")
 
     # 1: no such variable.
     if output.returncode not in (0, 1):
         raise sa_git.GitError("git failed")
 
-    return output.returncode == 0 and bool(output.stdout.strip())
+    # Pairs of a scope and a name; any scope but these two, known or not, counts.
+    scopes = sa_git.entries(output.stdout)[0::2]
+
+    return output.returncode == 0 and any(scope not in USER_SCOPES for scope in scopes)
 
 
 def opted_out(main: str) -> bool:
