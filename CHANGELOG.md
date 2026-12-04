@@ -66,8 +66,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   operational setting in effect (`get`), where a non-empty environment variable wins over the file.
   The home directory comes from the user database, and a `HOME` that points elsewhere is refused.
 - Engine of the second validation of Review (`second_ai.py plan` and `second_ai.py run --kind review`
-  in `~/.local/share/ifdev-agent-team/second-ai`), still without any real AI: no AI has an adapter yet, so
-  `run` answers `not_run` with the reason `no_adapter` and nothing is sent anywhere. `plan` starts no AI
+  in `~/.local/share/ifdev-agent-team/second-ai`), with Codex as its first AI (next entry); an AI without
+  an adapter gives `not_run` with the reason `no_adapter` and nothing is sent anywhere. `plan` starts no AI
   and prints, as JSON, the phases, the second validations, the project's consent and, for an unlisted
   project, the exact line you may add by hand. `run` checks every gate (nesting, a valid and safe settings
   file, Review ticked, not the conducting AI, Git, the project's `second-ai: off`, the consent, the adapter
@@ -89,10 +89,31 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   first (see `docs/second-ai.md`).
   A `[ ]` project line now also covers the directories below it and the same directory reached through a
   symbolic link or `..`.
-  The check starts no AI and no session, notification, process metrics run or benchmark reads the
-  file yet: another AI, a model or an effort for a phase and the second validation are reported as
+  The check starts no AI and no notification, process metrics run or benchmark reads the
+  file yet: another AI, a model or an effort for a phase and the second validation of Testing are reported as
   "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
+- Second validation of Review by Codex: when `## Second validation` ticks `Review: Codex` and you
+  allowed the project, `second_ai.py run --kind review` starts `codex exec` once, read-only
+  (`-s read-only`), ephemeral, without your Codex configuration, with the model and effort of the file
+  and the prompt by standard input, using its own login in a dedicated home that you create and log in
+  to once, `~/.local/state/ifdev-agent-team/codex-home` (mode 0700, never created by the toolkit). Before
+  that it checks, without calling a model, that the home is yours alone and holds no instructions or
+  configuration (`unsafe_tool_home`) and that Codex is logged in there (`not_authenticated`). Codex can
+  read the whole project, ignored files and Git history included, and the other files of your user
+  (`read_scope: user_files`, verified on 2026-12-04 with codex-cli 0.167.2); what it reads goes to its
+  provider under your account's terms. Its events do not name the model, so the model is reported as
+  not confirmed. A model the account cannot use gives the new reason `model_unavailable`. `run` takes
+  `--previous <file>` with the earlier findings of the second AI, and the answer then confirms each one
+  (`fixed`, `not_fixed` or `unclear`). For a project that is not listed, `plan` prints `consent_text`,
+  the question to ask you before you add its line by hand. `plan` and `run` refuse (exit 2) a Python of
+  a virtual environment or of the repository, and a toolkit checkout whose `second-ai` or `settings`
+  files belong to another user or can be written by others or by a group other than your own private
+  group. The new `second-ai` skill, installed for Claude Code
+  (`~/.claude/skills/second-ai`) and Codex (`~/.agents/skills/second-ai`), and one sentence in the global
+  instructions tell the main agent to run `plan` at the start of a task and, where it is ready, one run
+  per review cycle beside the `reviewer`, to verify its findings and report it; it never replaces a
+  role, approves or blocks the delivery. See `docs/second-ai.md`.
 - `architecture-reviewer` global agent, for Claude Code (`~/.claude/agents/architecture-reviewer.md`)
   and Codex (`~/.codex/agents/architecture-reviewer.toml`): a read-only senior reviewer of the
   `architect`'s proposal that runs right after the Architect, whenever it runs. It judges the proposal
@@ -185,6 +206,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    it for Codex. Until you do, the global instructions name an agent that is not installed: the main
    agent reports it and runs the review in a separate context, as for any unavailable role. If you
    read `process-metrics v1` records with your own tools, accept `architecture-reviewer` in `role`.
+7. Rerun `./scripts/install.sh` to link the new `second-ai` skill for each installed target; until you
+   do, the global instructions name a skill that is not installed and the main agent continues without
+   it. To use the second validation by Codex, create its dedicated home and log in there once, in your
+   own terminal (see `docs/second-ai.md`), then tick `Review: Codex` and allow the project by hand.
+   `plan` and `run` refuse a checkout whose `second-ai` or `settings` files others, or a group shared
+   with other users, can write; group write by your own private group (a umask of 002 with one group
+   per user) is accepted. With a shared group, run `chmod -R g-w` on those two directories.
 
 ## 0.2.0 - 2026-11-12
 

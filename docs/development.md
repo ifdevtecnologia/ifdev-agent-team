@@ -17,7 +17,7 @@ Sources are tool-neutral and live in `core/`; files that only one tool needs liv
 
 The text in `core/` refers to rules, skills and roles by name ("the `testing` rule", "the `web-dev` skill", "the `reviewer` role"); each target's adapter and agent footer say where that tool finds them (for Claude Code, `~/.claude/rules/<name>.md` and `~/.claude/skills/<name>/SKILL.md`). Agents in `core/agents/` declare `read_only: true` or `false` instead of tool lists; each target maps it to its own permissions.
 
-Installed paths for the `claude` target (thirty-seven links):
+Installed paths for the `claude` target (thirty-eight links):
 
 ```
 core/
@@ -35,11 +35,12 @@ core/
   skills/safe-refactor/              -> ~/.claude/skills/safe-refactor (refactoring without behavior change)
   skills/e2e-testing/                -> ~/.claude/skills/e2e-testing (acceptance and end-to-end tests)
   skills/process-metrics/            -> ~/.claude/skills/process-metrics (with references/; process records on the issue)
+  skills/second-ai/                  -> ~/.claude/skills/second-ai (flow of the second validation by another AI)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (reads and checks the toolkit settings file,
                                         decision record 0009; shared with codex; see docs/second-ai.md)
 second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (runtime of the second validation: check, which is
                                         the one of settings/, plan and run, with the sa_*.py engine; an AI's adapter is
-                                        sa_adapter_<ai>.py, none yet; decision record 0008; shared with codex)
+                                        sa_adapter_<ai>.py, only sa_adapter_codex.py; decision record 0008; shared with codex)
 config.example.md                    defaults copied by install.sh to ~/.config/ifdev-agent-team/config.md when it is absent
                                         (never a link, never overwritten or removed)
 targets/
@@ -76,13 +77,13 @@ sonar-project.properties             SonarQube Cloud analysis settings
 .github/workflows/validate.yml       CI: lint, syntax, validator, tests with coverage and SonarQube Cloud
 ```
 
-Installed paths for the `codex` target (fourteen links and nineteen copies; the notify adapter and the `settings` and `second-ai` runtimes are shared with `claude`):
+Installed paths for the `codex` target (fifteen links and nineteen copies; the notify adapter and the `settings` and `second-ai` runtimes are shared with `claude`):
 
 ```
 dist/codex/AGENTS.md                 -> ~/.codex/AGENTS.md (Codex adapter + core/instructions.md + the three rules)
 dist/codex/agents/<role>.toml        => ~/.codex/agents/<role>.toml (copied, not linked: Codex does not load a
                                         symlinked agent; one per role, nineteen; checksums in ~/.ifdev-ai-tools/copies)
-core/skills/<name>/                  -> ~/.agents/skills/<name> (the nine skills; work-session has agents/openai.yaml)
+core/skills/<name>/                  -> ~/.agents/skills/<name> (the ten skills; work-session has agents/openai.yaml)
 scripts/agent-notify.sh              -> ~/.codex/notify/agent-notify.sh (shared notifier)
 targets/codex/notify/agent-notify-codex.sh -> ~/.codex/notify/agent-notify-codex.sh (shared with claude)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (shared with claude)

@@ -95,6 +95,7 @@ No role commits, pushes or deploys; delivery belongs to the main agent and follo
 | [`safe-refactor`](core/skills/safe-refactor/SKILL.md) | Refactor without changing behavior |
 | [`e2e-testing`](core/skills/e2e-testing/SKILL.md) | Acceptance and end-to-end tests from acceptance criteria |
 | [`process-metrics`](core/skills/process-metrics/SKILL.md) | Process records for the task's issue, in the mode each project chooses ([on, local or off](docs/process-metrics.md)) |
+| [`second-ai`](core/skills/second-ai/SKILL.md) | Second review of the change by another AI, where your [toolkit settings](docs/second-ai.md) and the project allow it |
 | [`web-dev`](core/skills/web-dev/SKILL.md), [`flutter-dev`](core/skills/flutter-dev/SKILL.md), [`supabase-dev`](core/skills/supabase-dev/SKILL.md), [`java-spring-dev`](core/skills/java-spring-dev/SKILL.md) | Stack guidance, read only when a change touches that stack |
 
 ## 🔌 Supported tools
@@ -161,7 +162,7 @@ Keep the checkout where it is: the links point into it. The installer also creat
 | [docs/notifications.md](docs/notifications.md) | Desktop, sound and bell notifications for Claude Code and Codex |
 | [docs/customization.md](docs/customization.md) | Adapting a project: `AGENTS.md`, overrides, project reviewers |
 | [docs/process-metrics.md](docs/process-metrics.md) | Process records on issues: choosing the mode, what is collected, deleting records |
-| [docs/second-ai.md](docs/second-ai.md) | Toolkit settings: the personal `config.md`, its check and `get` |
+| [docs/second-ai.md](docs/second-ai.md) | Toolkit settings: the personal `config.md`, its check and `get`, and the second validation by Codex |
 | [docs/development.md](docs/development.md) | Working on this repository: layout, validator, context budget |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution rules |
 | [CHANGELOG.md](CHANGELOG.md) | Changes and upgrade notes |

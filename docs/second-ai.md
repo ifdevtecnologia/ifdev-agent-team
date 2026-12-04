@@ -4,10 +4,10 @@ For the owner of a machine: one personal file for the settings of the toolkit. I
 
 ## What works today
 
-**Reading and checking the file**, and the **engine of the second validation** of Review, without any real AI yet:
+**Reading and checking the file**, and the **second validation of Review by Codex**:
 
 - running a phase with another AI, or with a chosen model or effort, is **not supported yet**;
-- the second validation has its commands, `plan` and `run` (see [The second validation](#the-second-validation)), but no AI has an adapter yet: until the Codex adapter arrives in a later release, `run` always answers `not_run` with the reason `no_adapter`, and nothing is sent to another AI. That is why `check` still says `not supported yet` for a ticked second validation. The second validation of Testing comes later too;
+- the second validation of Review runs with Codex, through its commands `plan` and `run` (see [The second validation](#the-second-validation)) and the `second-ai` skill, which tells the main agent when to run them (see [In a session](#in-a-session)). Codex needs its own login, made once by you (see [Codex](#codex)). The second validation of Testing comes in a later release;
 - the notifications, the process metrics and the benchmark start reading their settings in a later release; until then they keep using their environment variables only.
 
 You can write the file now; everything that is not executed yet is reported as "not supported yet".
@@ -127,7 +127,7 @@ With a valid file, the output says:
 - **A phase with a model or an effort:** `not supported yet`, whichever AI conducts the session.
 - **A phase with only an AI:** `runs only when this AI conducts; with another AI conducting, not supported yet`. When that AI conducts, it is the same as leaving the phase out.
 - **A phase without a line:** `the principal AI`.
-- **Second validation:** `not supported yet` for what is ticked, `off` for the rest.
+- **Second validation:** for a ticked Review, `runs when another AI conducts, in an allowed project`; for a ticked Testing, `not supported yet`; `off` for the rest.
 - **Limits, projects and the operational settings:** the values of the file, `(default)` for a default and `not set` for a path without a value. An environment variable is not shown: `get` gives the value in effect.
 - **A notice first** when the group or others can read the file: run `chmod 600` on it.
 
@@ -157,12 +157,20 @@ python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" pl
 python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" run --kind review --conductor claude --repo . --base main --brief /path/to/brief.md
 ```
 
+`plan` and `run` refuse with exit status 2, before reading anything else, when the interpreter or the toolkit cannot be trusted with a second validation, with a fixed message and without any value:
+
+- Python runs in a virtual environment, or its real executable is inside the repository or the working trees around it: `error: run this command with the system's python3, outside a virtual environment and outside the repository and the working trees around it`;
+- the `second-ai` or `settings` directory of the checkout, or one of the source files they may load (the adapters included), belongs to another user, can be written by others, or can be written by a group that is not your own private group: `error: the files of the toolkit's second-ai and settings directories must belong to you, and only you may write in them (your own private group may)`. Your private group is your effective group when no other user belongs to it, neither as a member in the group database nor by having it as their primary group; when that cannot be read, the group counts as shared. So a checkout cloned with a umask of 002 on a system with one group per user (common on Linux) is accepted. When your group is shared, run `chmod -R g-w second-ai settings` in the checkout, and again when a `git pull` adds a file.
+
+`check` does neither.
+
 - `--conductor` is the AI that conducts the session (`claude`, `codex`, `cursor` or `antigravity`); the second validation never uses that same AI.
 - `--repo` is the working tree to review; a linked worktree shares the identity of its main working tree.
 - `--base` is the commit the change is compared with; the merge base of it and `HEAD` is used.
 - `--brief` is a UTF-8 file of at most 64 KiB with the objective and the acceptance criteria, written by the main agent in a private temporary directory, without the conversation or the team's findings.
+- `--previous` (optional) is a JSON file of at most 64 KiB with the findings of the second AI's earlier answer on the same change, `{"findings": [...]}`: at most 30, each exactly as the result gave it, plus an `"id"` `S1`, `S2` and so on, unique. They are checked and cleaned like an answer and sent as data, and the answer then says for each one whether it is fixed (see [The result](#the-result)). A file that breaks any of these rules is a usage error (exit 2), and the message repeats nothing of it.
 
-`plan` starts no AI and changes nothing (it runs read-only Git commands only). It prints one JSON object: `settings` (`valid`, `no_file`, `settings_invalid` or `nested`), the state of each phase as `check` reports it, the state of each second validation (`ready`, `off`, `not_supported_yet`, or `not_run` with the reason `run` would give before starting anything) and the project (`consent`: `allowed`, `forbidden`, `not_listed` or `unsupported`, with its path, its origin and whether its own instructions switch the second validation off). For a project that is not listed it proposes the exact line to add, `- [x] \`path\` origin \`origin\``, only when the settings check reads that line back as exactly this project; a project whose origin cannot be written in a line (with a port, a local path or a remote that is not called `origin`) gets none. Only you add the line, by hand, and only when you agree. Characters outside ASCII in a path are printed escaped (`\u00e9`), as JSON allows.
+`plan` starts no AI and changes nothing (it runs read-only Git commands only). It prints one JSON object: `settings` (`valid`, `no_file`, `settings_invalid` or `nested`), the state of each phase as `check` reports it, the state of each second validation (`ready`, `off`, `not_supported_yet`, or `not_run` with the reason `run` would give before starting anything) and the project (`consent`: `allowed`, `forbidden`, `not_listed` or `unsupported`, with its path, its origin and whether its own instructions switch the second validation off). For a project that is not listed it proposes the exact line to add, `- [x] \`path\` origin \`origin\``, only when the settings check reads that line back as exactly this project; a project whose origin cannot be written in a line (with a port, a local path or a remote that is not called `origin`) gets none. Only you add the line, by hand, and only when you agree. With that line, and only when Review is ticked, its AI is not the one that conducts, its adapter exists and the project does not switch the second validation off, `consent_text` holds the question the main agent shows you before you decide: what is sent, that the AI can read the whole project (ignored files and Git history included) and, depending on its adapter's `read_scope`, the other files of your user, that what it reads goes to its provider under the terms of the account logged in to it, that not opening secrets is an instruction and not a barrier, that changes are detected but not reverted, that the project's path may identify you or a client, and when the read scope was verified. It is null otherwise. Characters outside ASCII in a path are printed escaped (`\u00e9`), as JSON allows.
 
 `plan` evaluates the gates 1 to 8 of [When it runs](#when-it-runs), in the same order as `run`, and nothing else: it looks for the AI's executable without starting it, and it does not build the change, prepare the scratch directory or run the AI's own checks, so `run` may still answer `change_too_large`, `repository_unreadable`, `unsafe_location`, `not_authenticated`, `unsafe_tool_home` or an outcome of the run. `plan` answers `repository_unreadable` itself when a Git command cannot start or passes its limit, or the Git filters cannot be read. Like `check`, `plan` prints the project's path and origin: when an agent runs it, they enter that agent's session and reach its provider.
 
@@ -209,8 +217,9 @@ There is **no sensitive-path filter**: a tracked file that holds a secret or per
 - `status` is `done` or `not_run`; there is no approval in any field. With `not_run`, `result` is null and `reason` is one of the table below. Fields that were not reached are null.
 - `result` is the AI's answer after validation: exactly the keys above, at most 30 findings, titles of at most 200 characters and other texts of at most 2000, the whole answer at most 1 MiB. An empty list of findings is accepted only with `"completed": true` and a summary. Control, bidirectional and invisible characters are removed. An answer that breaks any rule, or that carries a record block of the toolkit's process instrument (also written with JSON escapes or hidden characters), is discarded whole. Instructions written in the answer are never followed.
 - Redaction is best effort. These credential formats are replaced by `[redacted]`: AWS access key IDs, GitHub tokens, Slack tokens (`xox…`, `xapp-…`), OpenAI and Anthropic keys (`sk-…`), Google API keys, private key blocks, bearer tokens, GitLab tokens (`glpat-…`), npm tokens (`npm_…`), Stripe live keys (`sk_live_…`, `rk_live_…`), JSON Web Tokens, the value after `password`, `passwd` or `pwd` with `=` or `:`, also at the end of a name (`DB_PASSWORD=`) or as a quoted key (`"password": `), and the user and password of a URL, even when the password holds an `@`. Other secrets, and personal data, are not redacted: read the answer before you copy it anywhere.
-- `file` is a path relative to the repository, or null: an absolute path or one with a `..` component becomes null. Confirming findings against an earlier answer comes in a later release.
-- `model_confirmation`: `confirmed` when the AI reported the requested model, `not_reported` when it did not say, `not_requested` without a model in the file. A different model discards the result (`model_mismatch`); nothing is ever swapped.
+- `file` is a path relative to the repository, or null: an absolute path or one with a `..` component becomes null.
+- With `--previous`, `result` also has `confirmations`, `[{"id": "S1", "status": "fixed", "note": "text"}]`, with `status` `fixed`, `not_fixed` or `unclear`, at most one per earlier finding and only of their identifiers, notes of at most 2000 characters, cleaned and redacted like the rest; `findings` then lists only new problems. An answer with an unknown or repeated identifier, without `confirmations` when it was asked for, or with them when it was not, is discarded whole (`bad_output`). Without `--previous` there is no `confirmations` key.
+- `model_confirmation`: `confirmed` when the AI reported the requested model, `not_reported` when it did not say (always for Codex, whose events do not name the model), `not_requested` without a model in the file. A different model discards the result (`model_mismatch`); nothing is ever swapped.
 - `diff` is `embedded` or `list_only` (the diff was larger than 256 KB, and the AI read the files and ran the suggested `git diff` itself); `change` identifies the change (base, list and content of the changed files).
 
 | Reason | Meaning |
@@ -230,24 +239,59 @@ There is **no sensitive-path filter**: a tracked file that holds a secret or per
 | `unsafe_filters` | The repository's own Git configuration defines a clean or process filter, which `git diff` would start. |
 | `change_too_large` | More than 2000 changed files. |
 | `unsafe_location` | No temporary directory outside the repository is available. |
-| `not_authenticated` | The AI's own check says it is not logged in. |
-| `unsafe_tool_home` | The AI's own home holds instructions or configuration that it must not load. |
+| `not_authenticated` | The AI's own check says it is not logged in (for Codex, `codex login status` in its dedicated home). |
+| `unsafe_tool_home` | The AI's own home is missing, is not a directory of yours alone (for Codex, mode 0700) or holds instructions or configuration that it must not load. It is never created. |
 | `tree_changed` | The repository changed during the run; the result was discarded and nothing was reverted. |
 | `bad_output` | The answer is not valid, or an output went past its bound. |
 | `timeout` | The time limit was reached and the process group was stopped. |
-| `exit_error` | The AI ended with an error. |
+| `model_unavailable` | The AI said that the account cannot use the requested model; nothing is retried. |
+| `exit_error` | The AI ended with another error; nothing is retried. |
 | `model_mismatch` | The AI reported another model than the requested one. |
 
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `plan` printed its JSON, or `run` printed its result, `done` or `not_run` |
-| 2 | wrong arguments (an unknown option, a `--kind` other than `review`, a brief that cannot be read or is too large, a base that is not a commit), a missing `-I` or `-S`, or an output that cannot be written |
+| 2 | wrong arguments (an unknown option, a `--kind` other than `review`, a brief or earlier findings that cannot be read, are too large or are not valid, a base that is not a commit), a missing `-I` or `-S`, a refused interpreter or installation, or an output that cannot be written |
 | 70 | an unexpected internal error: only `error: unexpected internal error` is printed, without any value |
 | 130, 143, 129 | interrupted by `SIGINT`, `SIGTERM` or `SIGHUP`: the AI's process group was stopped, its scratch directory removed, and only `error: interrupted` is printed |
 
+### Codex
+
+The adapter of Codex mirrors what the isolation checks of 2026-12-04 verified with codex-cli 0.167.2 ([decision record 0008](decisions/0008-second-ai.md), decision 6). It runs, once per run:
+
+```text
+codex exec -s read-only --ephemeral --ignore-user-config --skip-git-repo-check --json -o <scratch>/codex-answer.txt [-m <model>] [-c model_reasoning_effort="<effort>"] -
+```
+
+with the prompt on standard input, in the empty scratch directory, and `CODEX_HOME` set to its dedicated home, the only variable it adds. The sandbox is read-only for the commands Codex runs, which also have no network; `--ignore-user-config` keeps your own Codex configuration out, and no option that bypasses the sandbox or the approvals is ever passed. The final answer is read from the `-o` file: a missing, unreadable, non-UTF-8 or oversized file is `bad_output`.
+
+Codex uses its own login, in a dedicated home that you create and log in to once, in your own terminal (agents never run a login):
+
+```bash
+mkdir -p "$HOME/.local/state/ifdev-agent-team"
+mkdir -m 700 "$HOME/.local/state/ifdev-agent-team/codex-home"
+CODEX_HOME="$HOME/.local/state/ifdev-agent-team/codex-home" codex login --device-auth
+CODEX_HOME="$HOME/.local/state/ifdev-agent-team/codex-home" codex login status
+```
+
+The path is fixed. Before each run, without calling a model, the adapter checks that this home exists as a real directory of yours with mode 0700 and that it holds none of the names you could add to change what Codex loads (`AGENTS.md`, `AGENTS.override.md`, `config.toml`, a name starting with `hooks`, `rules`, `agents`, in any case), reading only their names (`unsafe_tool_home`); then it runs `codex login status` there (`not_authenticated` unless it says `Logged in`). That check reads only the local login file: a revoked login shows only in the run, as `exit_error`. The directories that Codex creates there itself (`skills`, `plugins`, `cache`, `log`, `tmp` and others, some with mode 0775) and its database and login files are accepted.
+
+What Codex can read: the whole project, ignored files and Git history included, and also the other files of your user on this computer, such as SSH keys, other projects and its own login file, because no setting was found that restricts its reads (`read_scope` is `user_files`). What it reads goes to OpenAI under the terms of the account you logged in with; the toolkit cannot see or prevent what is kept. Codex may use its own internal subagents, which cannot be switched off. Its events do not name the model it used, so `model_confirmation` is `not_reported`. A model your account cannot use gives `model_unavailable`; an effort the model does not accept gives `exit_error`.
+
+### In a session
+
+The `second-ai` skill, installed for Claude Code and Codex, holds the flow, and one sentence of the global instructions points to it at the start of a task that changes executable behavior:
+
+- the main agent runs `plan` once at the start of the task. Without a file, or with the second validations off, nothing changes. A phase that names another AI, model or effort is asked about once, before that phase, and is not run without an answer. A ticked Testing is reported as not run, `not supported yet`, without a question;
+- in a project that is not listed, it shows you `consent_text` once per session; only you add the line, by hand, and without your answer nothing runs. A project's `second-ai: off`, a `[ ]` line or a restriction of the session means no run and no question;
+- with Review `ready`, it starts one `run` per review cycle, in the background beside the `reviewer`, with a brief of only the objective and the acceptance criteria and the default branch as `--base`, and changes nothing in the working tree until the run returns. From the second cycle on it passes `--previous` with only the second AI's earlier findings;
+- it merges duplicate findings with the reviewer's, verifies in the code each one that only the second AI raised, accepts or refuses each with its reason, and never takes the result as an approval;
+- its report gives, per phase and cycle, the AI, the model (confirmed or not), the effort, and the result or `not run` with its reason. A second validation that did not run does not prevent COMPLETE. The decision on each finding stays in the session report; a pull request body gives only the counts;
+- when the change touches the `second-ai` or `settings` directories or the `second-ai` skill of the checkout that runs it, it asks you before each run, because the run would use the code under review.
+
 ### Adapters
 
-The settings registry (`settings/ts_schema.py`) says which AIs exist, their capabilities and their executable. An AI has an adapter when a module `sa_adapter_<ai>.py` sits next to `second_ai.py`; its contract is described in `second-ai/sa_adapters.py`. Adding the adapter of an AI the registry already knows is adding that module and nothing else. Its checks before the run (the login) see the same environment as the run, the variables the adapter adds included. Every module of the runtime is loaded only from its source file in the same checkout, never from a cache or another directory.
+The settings registry (`settings/ts_schema.py`) says which AIs exist, their capabilities and their executable. Codex is the only AI with an adapter, `second-ai/sa_adapter_codex.py`. An AI has an adapter when a module `sa_adapter_<ai>.py` sits next to `second_ai.py`; its contract is described in `second-ai/sa_adapters.py`. Adding the adapter of an AI the registry already knows is adding that module and nothing else. Its checks before the run (the login) see the same environment as the run, the variables the adapter adds included. Every module of the runtime is loaded only from its source file in the same checkout, never from a cache or another directory.
 
 ## Problems
 
