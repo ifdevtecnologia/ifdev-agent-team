@@ -1145,6 +1145,25 @@ class GitTests(EngineTestCase):
                 self.plan(env=env, repo=repo)
                 self.assertFalse(marker.exists())
 
+        # F45, F46: a submodule checked out in a linked worktree of the superproject has its Git directory under the
+        # worktree's own Git directory, not the common one; the worktree and the main tree are both excluded.
+        git(superproject, "commit", "--quiet", "-m", "synthetic")
+        worktree = self.tmp / "super worktree"
+        git(superproject, "worktree", "add", "--quiet", "--detach", str(worktree))
+        git(worktree, "-c", "protocol.file.allow=always", "submodule", "update", "--quiet", "--init", "sub")
+        (worktree / "tools").mkdir()
+        shutil.copy2(planted, worktree / "tools/git")
+        worktree_env = {**env, "PATH": f"{worktree / 'tools'}:{env['PATH']}"}
+
+        with self.subTest(repo="sub in a linked worktree"):
+            with engine():
+                outer = module("sa_git").enclosing(str(worktree / "sub"))[1]
+
+            self.assertEqual(outer, (str(worktree), str(superproject)))
+            self.run_review(env=worktree_env, repo=worktree / "sub")
+            self.plan(env=worktree_env, repo=worktree / "sub")
+            self.assertFalse(marker.exists())
+
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         self.assertTrue(calls)
         self.assertEqual({env_received.get("GIT_CONFIG_GLOBAL") for _, env_received in calls},

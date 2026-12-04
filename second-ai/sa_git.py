@@ -98,7 +98,7 @@ def enclosing(directory: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         if os.path.lexists(dot_git):
             if not own:
                 own, pointer = (current, *_main_worktree(dot_git)), _pointer(dot_git)
-            elif within(pointer, os.path.join(_common_directory(dot_git), "modules")):
+            elif _superproject_of(pointer, dot_git):
                 outer += [current, *_main_worktree(dot_git)]
                 pointer = _pointer(dot_git)
 
@@ -108,6 +108,14 @@ def enclosing(directory: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
             return own, tuple(outer)
 
         current = parent
+
+
+def _superproject_of(pointer: str, dot_git: str) -> bool:
+    """Whether the Git directory <pointer> lies under the `modules/` of the tree whose `.git` entry is <dot_git>: of
+    its own Git directory (a submodule checked out in a linked worktree) or of its common one."""
+    own = _pointer(dot_git) or os.path.realpath(dot_git)
+
+    return any(within(pointer, os.path.join(place, "modules")) for place in (own, _common_directory(dot_git)))
 
 
 def _main_worktree(dot_git: str) -> tuple[str, ...]:
