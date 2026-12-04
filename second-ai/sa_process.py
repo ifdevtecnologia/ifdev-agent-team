@@ -66,14 +66,13 @@ def leftovers(base: str) -> list[str]:
 
 
 def scratch_base(repositories: tuple[str, ...]) -> str:
-    """The temporary directory of the session, or /tmp when that one is inside the repository."""
-    for base in (tempfile.gettempdir(), "/tmp"):
-        real = os.path.realpath(base)
+    """The temporary directory of the session, when it exists outside the repository."""
+    real = os.path.realpath(tempfile.gettempdir())
 
-        if os.path.isdir(real) and not any(within(real, repository) for repository in repositories):
-            return real
+    if not os.path.isdir(real) or any(within(real, repository) for repository in repositories):
+        raise UnsafeLocation()
 
-    raise UnsafeLocation()
+    return real
 
 
 class Scratch(NamedTuple):

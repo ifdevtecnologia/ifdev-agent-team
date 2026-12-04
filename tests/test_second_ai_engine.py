@@ -428,10 +428,14 @@ class ProcessTests(EngineTestCase):
         inside.mkdir()
 
         with engine():
-            with mock.patch("tempfile.tempdir", str(inside)):
-                self.assertEqual(module("sa_process").scratch_base((str(self.repo),)), os.path.realpath("/tmp"))
+            with mock.patch("tempfile.tempdir", str(self.scratch_base)):
+                self.assertEqual(module("sa_process").scratch_base((str(self.repo),)), os.path.realpath(self.scratch_base))
 
-            with mock.patch("tempfile.tempdir", str(inside)), mock.patch("os.path.isdir", return_value=False):
+            with mock.patch("tempfile.tempdir", str(inside)):
+                with self.assertRaises(module("sa_process").UnsafeLocation):
+                    module("sa_process").scratch_base((str(self.repo),))
+
+            with mock.patch("os.path.isdir", return_value=False):
                 with self.assertRaises(module("sa_process").UnsafeLocation):
                     module("sa_process").scratch_base((str(self.repo),))
 
