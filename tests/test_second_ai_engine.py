@@ -981,12 +981,11 @@ class DetectionTests(EngineTestCase):
 
     def test_every_git_call_is_read_only(self) -> None:
         # AC19, F21: and Git gets only PATH, HOME, the locale and the forced GIT_ variables, no token of the session.
-        # F29: the user's own configuration is read from outside the repository, never from inside it.
+        # F29: the user's own configuration is read from outside the repository.
         log = self.tmp / "git.log"
         wrapper_dir = _git_wrapper(self.tmp, log)
         env = {**self.env, "PATH": f"{self.bin}:{wrapper_dir}:/usr/bin:/bin", "GIT_DIR": str(self.tmp / "elsewhere"),
-               "GIT_INDEX_FILE": str(self.tmp / "other-index"), "GIT_CONFIG_GLOBAL": str(self.tmp / "global.gitconfig"),
-               "GIT_CONFIG_SYSTEM": str(self.repo / "system.gitconfig"), "XDG_CONFIG_HOME": "relative/config"}
+               "GIT_INDEX_FILE": str(self.tmp / "other-index"), "GIT_CONFIG_GLOBAL": str(self.tmp / "global.gitconfig")}
         self.run_review(env=env)
         self.plan(env=env)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
@@ -1046,7 +1045,7 @@ class GitTests(EngineTestCase):
 
     def test_the_users_own_ignore_rules_outside_the_repository_are_applied(self) -> None:
         # F29: a file the user ignores only through XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM is never
-        # sent; the same variables pointing inside the repository are not passed to Git.
+        # sent.
         (self.repo / "secret.cfg").write_text("SYNTHETIC-USER-IGNORED-6d3b\n")
         (self.tmp / "xdg/git").mkdir(parents=True)
         (self.tmp / "xdg/git/ignore").write_text("secret.cfg\n")
@@ -1066,11 +1065,55 @@ class GitTests(EngineTestCase):
                 self.assertNotIn("secret.cfg", prompt)
                 self.assertNotIn("SYNTHETIC-USER-IGNORED", prompt)
 
-        for variable in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
-            with self.subTest(variable=variable, inside=True):
-                self.run_review(env={**self.env, variable: str(self.repo / "inside/user.gitconfig")})
+    def test_the_users_own_configuration_inside_the_repository_is_refused(self) -> None:
+        # F34: Git would run without it, and a file ignored only by it would be sent whole; a relative path is read
+        # from the repository, and a link into the repository counts too. Git never gets the variable.
+        (self.repo / "inside/git").mkdir(parents=True)
+        (self.repo / "inside/git/ignore").write_text("secret.cfg\n")
+        (self.repo / "inside/user.gitconfig").write_text("[core]\n\tquotePath = false\n")
+        (self.tmp / "link to inside").symlink_to(self.repo / "inside")
+        log = self.tmp / "git.log"
+        wrapper_dir = _git_wrapper(self.tmp, log)
+        cases = {"XDG_CONFIG_HOME": (str(self.repo / "inside"), "inside", str(self.tmp / "link to inside")),
+                 "GIT_CONFIG_GLOBAL": (str(self.repo / "inside/user.gitconfig"), "inside/user.gitconfig"),
+                 "GIT_CONFIG_SYSTEM": (str(self.tmp / "link to inside/user.gitconfig"),)}
 
-                self.assertIn("SYNTHETIC-USER-IGNORED", self.records()[-1]["prompt"])
+        for variable, values in cases.items():
+            for value in values:
+                with self.subTest(variable=variable, value=value):
+                    env = {**self.env, "PATH": f"{self.bin}:{wrapper_dir}:/usr/bin:/bin", variable: value}
+
+                    self.assert_not_run(self.run_review(env=env), "unsafe_git_config")
+                    self.assertEqual(self.plan(env=env)["second_validation"]["review"]["reason"], "unsafe_git_config")
+                    self.assert_nothing_started()
+
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertTrue(calls)
+        self.assertFalse([env for _, env in calls if set(env) & set(cases)])
+
+        with self.subTest(empty=True):
+            self.assertEqual(self.run_review(env={**self.env, "XDG_CONFIG_HOME": ""})["status"], "done")
+
+    def test_git_planted_in_the_main_working_tree_of_a_linked_worktree_is_never_used(self) -> None:
+        # F38: --repo is a linked worktree outside the main working tree; the main one is found from its .git file
+        # and the commondir of its Git directory, before Git is first called.
+        linked = self.tmp / "linked"
+        git(self.repo, "worktree", "add", "--quiet", str(linked))
+        tools = self.repo / "tools"
+        tools.mkdir()
+        marker = self.tmp / "planted git ran"
+        planted = tools / "git"
+        planted.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        planted.chmod(0o755)
+        env = {**self.env, "PATH": f"{tools}:{self.bin}:/usr/bin:/bin"}
+
+        for repo in (linked, linked / "src"):
+            with self.subTest(repo=repo.name):
+                repo.mkdir(exist_ok=True)
+
+                self.assertEqual(self.plan(env=env, repo=repo)["project"]["path"], str(self.repo))
+                self.assertEqual(self.run_review(env=env, repo=repo)["status"], "done")
+                self.assertFalse(marker.exists())
 
     def test_without_git_nothing_starts_and_the_reason_is_not_installed(self) -> None:
         # F27: only the fake AI CLI is in PATH.
@@ -1125,12 +1168,17 @@ class GitTests(EngineTestCase):
 
     def test_a_filter_the_user_installed_globally_or_for_the_system_does_not_block(self) -> None:
         # F33: like `git lfs install`; Git already runs with the minimal environment.
+        # F37: a filter that stores data under .git, as git-lfs does, runs while the change is built, before the first
+        # comparison, so that is not a change of the run.
         (self.home / ".gitconfig").write_text("[filter \"lfs\"]\n\tprocess = git-lfs filter-process\n\tclean = git-lfs clean -- %f\n")
         system = self.tmp / "system.gitconfig"
-        system.write_text("[filter \"synthetic\"]\n\tclean = cat\n")
+        system.write_text("[filter \"synthetic\"]\n\tclean = mkdir -p .git/synthetic-store && date >> .git/synthetic-store/log && cat\n")
+        (self.repo / ".gitattributes").write_text("app.txt filter=synthetic\n")
+        (self.repo / "app.txt").write_text("changed\n")
         env = {**self.env, "GIT_CONFIG_SYSTEM": str(system)}
 
         self.assertEqual(self.run_review(env=env)["status"], "done")
+        self.assertTrue((self.repo / ".git/synthetic-store/log").exists())
         self.assertEqual(self.plan(env=env)["second_validation"]["review"]["state"], "ready")
 
 

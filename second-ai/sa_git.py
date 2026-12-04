@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import threading
 from typing import Any, NamedTuple
@@ -18,6 +19,8 @@ SECONDS = 300
 # Where the user's own Git configuration and global ignore rules are, passed only when they point outside the
 # repository; GIT_CONFIG_NOSYSTEM is a switch, not a place.
 USER_CONFIG = ("XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
+# A `.git` file and a `commondir` hold one path.
+MAX_POINTER = 4096
 # The Git executable, the PATH it gets and the repositories they are outside of, chosen by select().
 _selected: dict[str, Any] = {"executable": None, "path": None, "repositories": ()}
 
@@ -75,12 +78,15 @@ def select(repositories: tuple[str, ...]) -> None:
 
 def enclosing(directory: str) -> tuple[str, ...]:
     """The nearest directory from <directory> up that has a `.git`, found without Git: the working tree that Git
-    would read, so that a Git planted anywhere in it is excluded before the first call."""
+    would read, so that a Git planted anywhere in it is excluded before the first call. For a linked worktree, also
+    its main working tree, read from its `.git` file and the `commondir` of its Git directory."""
     current = directory
 
     while True:
-        if os.path.lexists(os.path.join(current, ".git")):
-            return (current,)
+        dot_git = os.path.join(current, ".git")
+
+        if os.path.lexists(dot_git):
+            return (current, *_main_worktree(dot_git))
 
         parent = os.path.dirname(current)
 
@@ -88,6 +94,42 @@ def enclosing(directory: str) -> tuple[str, ...]:
             return ()
 
         current = parent
+
+
+def _main_worktree(dot_git: str) -> tuple[str, ...]:
+    """The realpath of the main working tree (the parent of the common Git directory) of the worktree whose `.git`
+    file is <dot_git>; nothing for a `.git` directory or a file that does not name a common directory."""
+    line = _first_line(dot_git)
+
+    if line is None or not line.startswith("gitdir: "):
+        return ()
+
+    git_directory = os.path.join(os.path.dirname(dot_git), line[len("gitdir: "):])
+    common = _first_line(os.path.join(git_directory, "commondir"))
+
+    if not common:
+        return ()
+
+    return (os.path.dirname(os.path.realpath(os.path.join(git_directory, common))),)
+
+
+def _first_line(path: str) -> str | None:
+    """The first line of the regular file <path>, read up to MAX_POINTER bytes, or None."""
+    try:
+        # O_NONBLOCK: opening a FIFO must not wait for a writer.
+        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return None
+
+        return os.fsdecode(os.read(handle, MAX_POINTER)).split("\n", 1)[0].rstrip("\r")
+    except OSError:
+        return None
+    finally:
+        os.close(handle)
 
 
 def environment() -> dict[str, str]:
@@ -109,6 +151,12 @@ def environment() -> dict[str, str]:
             env[name] = os.environ[name]
 
     return env
+
+
+def user_config_inside(repositories: tuple[str, ...]) -> bool:
+    """Whether one of USER_CONFIG is set but points inside any of <repositories>: Git would then run without it, and a
+    file ignored only by it would be sent. A relative path counts, because Git reads it from the repository."""
+    return any(os.environ.get(name) and not _outside(os.environ[name], repositories) for name in USER_CONFIG)
 
 
 def _outside(path: str, repositories: tuple[str, ...]) -> bool:

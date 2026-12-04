@@ -24,8 +24,9 @@ KIND = "review"
 # Every reason of a `not_run`, in the order the gates and the run can give them (docs/second-ai.md lists them).
 REASONS = (
     "nested", "no_file", "settings_invalid", "off", "same_ai", "not_installed", "repository_unreadable", "no_consent",
-    "project_off", "project_forbidden", "no_adapter", "unsafe_filters", "change_too_large", "unsafe_location",
-    "not_authenticated", "unsafe_tool_home", "tree_changed", "bad_output", "timeout", "exit_error", "model_mismatch",
+    "project_off", "project_forbidden", "no_adapter", "unsafe_git_config", "unsafe_filters", "change_too_large",
+    "unsafe_location", "not_authenticated", "unsafe_tool_home", "tree_changed", "bad_output", "timeout", "exit_error",
+    "model_mismatch",
 )
 # Reading the repository failed: Git failed or took too long, or a file could not be read.
 UNREADABLE = (sa_git.GitError, OSError)
@@ -153,12 +154,16 @@ def _identity(repository: str) -> tuple[sa_project.Identity | None, str | None]:
 
 
 def _tools(reference: AIReference, project: sa_project.Identity) -> tuple[str | None, str | None]:
-    """(reason, executable): the AI's executable outside the repository, and a Git configuration without filters,
-    which `git diff` would start."""
-    executable = sa_git.find(KNOWN_AIS[reference.name].executable, (project.path, project.toplevel))
+    """(reason, executable): the AI's executable outside the repository, the user's own Git configuration read from
+    outside it, and a Git configuration without filters, which `git diff` would start."""
+    repositories = (project.path, project.toplevel)
+    executable = sa_git.find(KNOWN_AIS[reference.name].executable, repositories)
 
     if executable is None:
         return "not_installed", None
+
+    if sa_git.user_config_inside(repositories):
+        return "unsafe_git_config", None
 
     try:
         if sa_project.has_filters(project.toplevel):
