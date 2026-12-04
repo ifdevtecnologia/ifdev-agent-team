@@ -7,11 +7,11 @@ An adapter module defines:
 
 - `READ_SCOPE`: what the AI's commands can read, as verified by the owner's isolation checks, `project_only` or
   `user_files`. The result reports it and never claims more.
-- `preflight(probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's executable
-  with those arguments in the same isolated environment (10 seconds, bounded output). It returns None, or one of
-  PREFLIGHT_REASONS.
 - `command(job) -> Command`: the arguments after the executable and the environment variables the AI needs. The
-  prompt always goes by standard input; a shell is never used.
+  prompt always goes by standard input; a shell is never used. It is called first, and must start nothing.
+- `preflight(probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's executable
+  with those arguments in the same isolated environment as the run, the variables of `command(job)` included
+  (10 seconds, bounded output). It returns None, or one of PREFLIGHT_REASONS.
 - `parse(completed) -> Answer`: the JSON text of the answer and the model the AI reported, if any. It raises
   ValueError when the output cannot be read, which is `bad_output`.
 """

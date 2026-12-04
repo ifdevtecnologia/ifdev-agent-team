@@ -16,6 +16,7 @@ import time
 from typing import NamedTuple
 
 import sa_git
+from sa_git import within
 
 PREFIX = "ifdev-second-ai-"
 # Copied from the session when set; everything else, credentials and proxies included, stays out.
@@ -39,10 +40,6 @@ class Outcome(NamedTuple):
 
 class UnsafeLocation(Exception):
     """No temporary directory outside the repository is available."""
-
-
-def within(path: str, parent: str) -> bool:
-    return path == parent or path.startswith(parent.rstrip("/") + "/")
 
 
 def leftovers(base: str) -> list[str]:
@@ -112,25 +109,10 @@ def remove_scratch(scratch: Scratch) -> None:
     shutil.rmtree(scratch.root, ignore_errors=True)
 
 
-def executable(name: str, repositories: tuple[str, ...]) -> str | None:
-    """The executable from the absolute entries of PATH, skipping any entry or target inside the repository."""
-    for entry in sa_git.absolute_path_entries():
-        if any(within(os.path.realpath(entry), repository) for repository in repositories):
-            continue
-
-        found = shutil.which(name, path=entry)
-
-        if found and not any(within(os.path.realpath(found), repository) for repository in repositories):
-            return found
-
-    return None
-
-
 def environment(scratch: Scratch, repositories: tuple[str, ...], additions: dict[str, str]) -> dict[str, str]:
     """The child's whole environment: the allowlisted names, the adapter's own additions, and then the values that
     nothing may replace."""
-    path = os.pathsep.join(entry for entry in sa_git.absolute_path_entries()
-                           if not any(within(os.path.realpath(entry), repository) for repository in repositories))
+    path = os.pathsep.join(sa_git.path_entries(repositories))
     env = {name: os.environ[name] for name in ALLOWED_VARIABLES if name in os.environ}
     env.update(additions)
     env.update({"PATH": path, "HOME": scratch.home, "TMPDIR": scratch.tmp,
@@ -140,11 +122,24 @@ def environment(scratch: Scratch, repositories: tuple[str, ...], additions: dict
 
 
 def start(argv: list[str], stdin: bytes, scratch: Scratch, env: dict[str, str], seconds: float) -> Outcome:
-    """Runs <argv> without a shell, in the working directory of <scratch>, and stops its process group at the time limit or when an output
-    goes past its bound."""
+    """Runs <argv> without a shell, in the working directory of <scratch>, and stops its process group at the time
+    limit, when an output goes past its bound, and also when this command is interrupted."""
     began = time.monotonic()
     process = subprocess.Popen(argv, cwd=scratch.work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, start_new_session=True, close_fds=True)
+
+    try:
+        return _communicate(process, stdin, began, seconds)
+    finally:
+        # Always, so that a descendant that kept the group, or the process of an interrupted run, never stays behind.
+        _kill_group(process)
+
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if not stream.closed:
+                stream.close()
+
+
+def _communicate(process: subprocess.Popen, stdin: bytes, began: float, seconds: float) -> Outcome:
     stdout, stderr = process.stdout.fileno(), process.stderr.fileno()
     outputs = {stdout: bytearray(), stderr: bytearray()}
     bounds = {stdout: MAX_STDOUT, stderr: MAX_STDERR}
@@ -182,7 +177,7 @@ def start(argv: list[str], stdin: bytes, scratch: Scratch, env: dict[str, str], 
                 outputs[key.fd] += chunk
                 overflow |= len(outputs[key.fd]) > bounds[key.fd]
 
-    returncode = _finish(process, timed_out or overflow, began + seconds)
+    returncode = None if timed_out or overflow else _wait(process, began + seconds)
 
     return Outcome(returncode, bytes(outputs[stdout]), bytes(outputs[stderr]),
                    timed_out or (returncode is None and not overflow), overflow, round(time.monotonic() - began, 1))
@@ -205,23 +200,12 @@ def _write(process: subprocess.Popen, selector: selectors.BaseSelector, pending:
     return pending
 
 
-def _finish(process: subprocess.Popen, stop: bool, deadline: float) -> int | None:
-    """The exit status, or None when the process outlived the time limit. The whole group is stopped in the end, so
-    a descendant that kept the group does not stay behind."""
+def _wait(process: subprocess.Popen, deadline: float) -> int | None:
+    """The exit status, or None when the process outlives the time limit."""
     try:
-        if not stop:
-            try:
-                return process.wait(max(deadline - time.monotonic(), 0))
-            except subprocess.TimeoutExpired:
-                return None
-
+        return process.wait(max(deadline - time.monotonic(), 0))
+    except subprocess.TimeoutExpired:
         return None
-    finally:
-        _kill_group(process)
-
-        for stream in (process.stdin, process.stdout, process.stderr):
-            if not stream.closed:
-                stream.close()
 
 
 def _kill_group(process: subprocess.Popen) -> None:

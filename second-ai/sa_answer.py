@@ -27,6 +27,18 @@ CREDENTIALS = (
     re.compile(r"\bAIza[0-9A-Za-z_-]{35}"),
     re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{20,}=*"),
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bnpm_[A-Za-z0-9]{36,}"),
+    re.compile(r"\bxapp-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}"),
+    # A JSON Web Token: a header and a payload in base64url, each starting with '{"', and its signature.
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),
+)
+# The value only, so that the finding still says what is wrong: a password assigned in the text, and the user and
+# password of a URL.
+LABELLED = (
+    re.compile(r"(?i)(\b(?:password|passwd|pwd)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s\"',;]+)"),
+    re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+(?=@)"),
 )
 REDACTED = "[redacted]"
 
@@ -50,6 +62,9 @@ def clean(text: str) -> str:
 
     for pattern in CREDENTIALS:
         text = pattern.sub(REDACTED, text)
+
+    for pattern in LABELLED:
+        text = pattern.sub(lambda match: match[1] + REDACTED, text)
 
     return text
 
@@ -105,7 +120,13 @@ def _text(value: dict[str, Any], key: str) -> str:
     if len(value[key]) > BOUNDS[key]:
         raise BadAnswer()
 
-    return clean(value[key])
+    text = clean(value[key])
+
+    # Also once decoded, when JSON escapes (\u002d) or hidden characters kept the raw answer from showing the marker.
+    if RECORD_MARKER.search(value[key]) or RECORD_MARKER.search(text):
+        raise BadAnswer()
+
+    return text
 
 
 def _finding(item: Any) -> dict[str, Any]:
@@ -116,6 +137,15 @@ def _finding(item: Any) -> dict[str, Any]:
 
     finding = {key: item[key] for key in ("kind", "severity", "line")}
     finding.update({key: _text(item, key) for key in ("title", "explanation", "suggestion")})
-    finding["file"] = None if item["file"] is None else _text(item, "file")
+    finding["file"] = None if item["file"] is None else _relative(_text(item, "file"))
 
     return finding
+
+
+def _relative(path: str) -> str | None:
+    """<path> when it is relative to the repository and stays inside it; None for an absolute path or one with a
+    `..` component, which could point the reader at another file."""
+    if path.startswith(("/", "\\", "~/")) or ".." in re.split(r"[/\\]", path):
+        return None
+
+    return path

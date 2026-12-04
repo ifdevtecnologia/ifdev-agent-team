@@ -11,6 +11,7 @@ import sa_adapters
 import sa_answer
 import sa_change
 import sa_gate
+import sa_git
 import sa_guard
 import sa_process
 import sa_project
@@ -22,10 +23,12 @@ VERSION = 1
 KIND = "review"
 # Every reason of a `not_run`, in the order the gates and the run can give them (docs/second-ai.md lists them).
 REASONS = (
-    "nested", "no_file", "settings_invalid", "off", "same_ai", "no_consent", "project_off", "project_forbidden", "no_adapter",
-    "not_installed", "change_too_large", "unsafe_location", "not_authenticated", "unsafe_tool_home", "tree_changed",
-    "bad_output", "timeout", "exit_error", "model_mismatch",
+    "nested", "no_file", "settings_invalid", "off", "same_ai", "not_installed", "repository_unreadable", "no_consent",
+    "project_off", "project_forbidden", "no_adapter", "unsafe_filters", "change_too_large", "unsafe_location",
+    "not_authenticated", "unsafe_tool_home", "tree_changed", "bad_output", "timeout", "exit_error", "model_mismatch",
 )
+# Reading the repository failed: Git failed or took too long, or a file could not be read.
+UNREADABLE = (sa_git.GitError, OSError)
 
 
 class Request(NamedTuple):
@@ -79,7 +82,11 @@ def run(request: Request, options: Options) -> dict[str, Any]:
 
     reference = settings.second[sa_gate.REVIEW].reference
     described = {"ai": reference.name.lower(), "requested_model": reference.model, "requested_effort": reference.effort}
-    project = None if reason else sa_project.identity(request.repository)
+
+    if reason:
+        return _result(reason, **described)
+
+    project, reason = _identity(request.repository)
     reason = reason or sa_gate.project_reason(project, settings)
 
     if reason:
@@ -91,11 +98,10 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         return _result("no_adapter", **described)
 
     described["read_scope"] = adapter.READ_SCOPE
-    repositories = (project.path, project.toplevel)
-    executable = sa_process.executable(KNOWN_AIS[reference.name].executable, repositories)
+    reason, executable = _tools(reference, project)
 
-    if executable is None:
-        return _result("not_installed", **described)
+    if reason:
+        return _result(reason, **described)
 
     try:
         change = sa_change.build(project.toplevel, request.base)
@@ -103,10 +109,13 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         raise UsageProblem("the base is not a commit with a merge base with HEAD") from None
     except sa_change.TooLarge:
         return _result("change_too_large", **described)
+    except UNREADABLE:
+        return _result("repository_unreadable", **described)
 
     described.update(base=change.base, change=change.digest, changed_files=len(change.files),
                      diff="list_only" if change.diff is None else "embedded")
     seconds = options.timeout_seconds or settings.value("limits.timeout") * 60
+    repositories = (project.path, project.toplevel)
 
     try:
         base = sa_process.scratch_base(repositories)
@@ -125,13 +134,58 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         sa_process.remove_scratch(scratch)
 
 
+def _identity(repository: str) -> tuple[sa_project.Identity | None, str | None]:
+    """(project, reason): the project's identity, with Git chosen outside it, or not_installed without Git and
+    repository_unreadable when Git hangs."""
+    try:
+        sa_git.select((repository,))
+        project = sa_project.identity(repository)
+
+        if project is not None:
+            sa_git.select((repository, project.path, project.toplevel))
+    except sa_git.GitMissing:
+        return None, "not_installed"
+    except sa_git.GitError:
+        return None, "repository_unreadable"
+
+    return project, None
+
+
+def _tools(reference: AIReference, project: sa_project.Identity) -> tuple[str | None, str | None]:
+    """(reason, executable): the AI's executable outside the repository, and a Git configuration without filters,
+    which `git diff` would start."""
+    executable = sa_git.find(KNOWN_AIS[reference.name].executable, (project.path, project.toplevel))
+
+    if executable is None:
+        return "not_installed", None
+
+    try:
+        if sa_project.has_filters(project.toplevel):
+            return "unsafe_filters", None
+    except sa_git.GitError:
+        return "repository_unreadable", None
+
+    return None, executable
+
+
 def _validate(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_process.Scratch,
               repositories: tuple[str, ...], seconds: float, reference: AIReference, described: dict[str, Any]) -> dict[str, Any]:
     """Starts the AI between two fingerprints of the repository and judges what came out."""
-    before = sa_guard.fingerprint(job.repository)
+    try:
+        before = sa_guard.fingerprint(job.repository)
+    except UNREADABLE:
+        return _result("repository_unreadable", **described)
+
     reason, answer, duration = _start(adapter, executable, job, prompt, scratch, repositories, seconds)
-    comparison = sa_guard.compare(before, sa_guard.fingerprint(job.repository))
-    described.update(duration_s=duration, ignored_changes=comparison.ignored_changes, ignored_check=comparison.ignored_check)
+    described["duration_s"] = duration
+
+    try:
+        comparison = sa_guard.compare(before, sa_guard.fingerprint(job.repository))
+    except UNREADABLE:
+        # What the AI did made the repository unreadable: that is a change too.
+        return _result("tree_changed", **described)
+
+    described.update(ignored_changes=comparison.ignored_changes, ignored_check=comparison.ignored_check)
 
     if comparison.changed:
         return _result("tree_changed", **described)
@@ -158,15 +212,17 @@ def _validate(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: s
 
 def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_process.Scratch,
            repositories: tuple[str, ...], seconds: float) -> tuple[str | None, Answer | None, float | None]:
-    """(reason, answer, seconds) of the preflight and the run of the AI."""
-
-    def probe(arguments: list) -> Completed:
-        env = sa_process.environment(scratch, repositories, {})
-        outcome = sa_process.start([executable, *arguments], b"", scratch, env, sa_process.PROBE_SECONDS)
-
-        return Completed(-1 if outcome.returncode is None else outcome.returncode, outcome.stdout, outcome.stderr)
-
+    """(reason, answer, seconds) of the preflight and the run of the AI. The preflight runs in the same environment
+    as the run, the adapter's additions included, so it checks the login the run will use."""
     try:
+        command = adapter.command(job)
+        env = sa_process.environment(scratch, repositories, dict(command.env))
+
+        def probe(arguments: list) -> Completed:
+            outcome = sa_process.start([executable, *arguments], b"", scratch, env, sa_process.PROBE_SECONDS)
+
+            return Completed(-1 if outcome.returncode is None else outcome.returncode, outcome.stdout, outcome.stderr)
+
         reason = adapter.preflight(probe)
 
         if reason is not None and reason not in sa_adapters.PREFLIGHT_REASONS:
@@ -175,8 +231,6 @@ def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_p
         if reason:
             return reason, None, None
 
-        command = adapter.command(job)
-        env = sa_process.environment(scratch, repositories, dict(command.env))
         outcome = sa_process.start([executable, *command.arguments], prompt, scratch, env, seconds)
     except OSError:
         return "not_installed", None, None
@@ -221,10 +275,10 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
         return {**output, "settings": loaded.reason, "second_validation": _not_run(loaded.reason)}
 
     settings = loaded.settings
-    project = sa_project.identity(repository)
+    project, git_reason = _identity(repository)
     output["phases"] = {phase: _phase(settings.phases.get(phase), conductor) for phase in PHASES}
     output["project"] = _project(project, settings)
-    output["second_validation"] = {"review": _review(settings, conductor, project, options),
+    output["second_validation"] = {"review": _review(settings, conductor, project, git_reason, options),
                                    "testing": _testing(settings)}
 
     return output
@@ -253,15 +307,18 @@ def _project(project: sa_project.Identity | None, settings: Settings) -> dict[st
     }
 
 
-def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, options: Options) -> dict[str, Any]:
+def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, git_reason: str | None,
+            options: Options) -> dict[str, Any]:
+    """The gates of `run` up to its executable and the Git filters, in the same order; nothing is started."""
     reason = sa_gate.review_reason(settings, conductor)
 
     if reason == "off":
         return {"state": "off", "reason": reason}
 
     reference = settings.second[sa_gate.REVIEW].reference
+    reason = reason or git_reason or sa_gate.project_reason(project, settings)
     adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory)
-    reason = reason or sa_gate.project_reason(project, settings) or (None if adapter else "no_adapter")
+    reason = reason or (None if adapter else "no_adapter") or _tools(reference, project)[0]
 
     return {"state": "not_run" if reason else "ready", "reason": reason, "ai": reference.name.lower(),
             "model": reference.model, "effort": reference.effort, "read_scope": adapter.READ_SCOPE if adapter else None}

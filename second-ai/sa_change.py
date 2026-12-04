@@ -15,6 +15,7 @@ MAX_DIFF = 256 * 1024
 MAX_FILES = 2000
 # Git's own rule for a binary file: a NUL byte in the first 8000 bytes.
 BINARY_PROBE = 8000
+CHUNK = 1024 * 1024
 
 
 class BaseError(Exception):
@@ -49,25 +50,37 @@ def base_commit(toplevel: str, base: str) -> str:
 
 
 def build(toplevel: str, base: str) -> Change:
-    """The change of the working tree <toplevel> since <base>. Raises BaseError, TooLarge or sa_git.GitError."""
+    """The change of the working tree <toplevel> since <base>. Raises BaseError, TooLarge, sa_git.GitError or
+    OSError."""
     commit = base_commit(toplevel, base)
-    tracked = _checked(sa_git.run(toplevel, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", commit, "--"))
+    # Each tracked file is two entries, its status and its path; the listings stop as soon as the bound is passed.
+    tracked = _listing(sa_git.run(toplevel, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", commit, "--",
+                                  max_entries=2 * MAX_FILES))
     fields = sa_git.entries(tracked.stdout)
     files = [(status, path) for status, path in zip(fields[::2], fields[1::2])]
-    untracked = sa_git.entries(_checked(sa_git.run(toplevel, "ls-files", "-z", "--others", "--exclude-standard")).stdout)
+    untracked = sa_git.entries(_listing(sa_git.run(toplevel, "ls-files", "-z", "--others", "--exclude-standard",
+                                                   max_entries=MAX_FILES - len(files))).stdout)
     files += [("?", path) for path in untracked]
 
     if len(files) > MAX_FILES:
         raise TooLarge()
 
-    diff = _diff(toplevel, commit, untracked)
+    diff, new_digests = _diff(toplevel, commit, untracked)
     digest = hashlib.sha256(commit.encode())
 
     for status, path in sorted(files, key=lambda item: item[1]):
         digest.update(b"\0" + status.encode() + b"\0" + os.fsencode(path) + b"\0")
-        digest.update(b"deleted" if status == "D" else content_digest(os.path.join(toplevel, path)).encode())
+        content = new_digests[path] if status == "?" else content_digest(os.path.join(toplevel, path))
+        digest.update(b"deleted" if status == "D" else content.encode())
 
     return Change(commit, files, diff, f"sha256:{digest.hexdigest()}")
+
+
+def _listing(output: sa_git.Output) -> sa_git.Output:
+    if output.truncated:
+        raise TooLarge()
+
+    return _checked(output)
 
 
 def _checked(output: sa_git.Output) -> sa_git.Output:
@@ -77,31 +90,34 @@ def _checked(output: sa_git.Output) -> sa_git.Output:
     return output
 
 
-def _diff(toplevel: str, commit: str, untracked: list[str]) -> str | None:
-    """The diff of the tracked files from Git and of the new files built here, or None above MAX_DIFF."""
-    tracked = sa_git.run(toplevel, "diff", "--no-ext-diff", "--no-textconv", "--no-color", commit, "--", max_bytes=MAX_DIFF)
-
-    if tracked.truncated:
-        return None
-
-    _checked(tracked)
-    parts = [tracked.stdout]
+def _diff(toplevel: str, commit: str, untracked: list[str]) -> tuple[str | None, dict[str, str]]:
+    """The diff of the tracked files from Git and of the new files built here (None above MAX_DIFF), and the content
+    digest of each new file, from the same single reading."""
+    # --irreversible-delete: a deleted file is named, and its old content is not sent.
+    tracked = sa_git.run(toplevel, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--irreversible-delete", commit,
+                         "--", max_bytes=MAX_DIFF)
+    parts: list[bytes] | None = None if tracked.truncated else [_checked(tracked).stdout]
     size = len(tracked.stdout)
+    digests = {}
 
     for path in untracked:
-        part = _new_file_diff(toplevel, path, MAX_DIFF - size)
+        digests[path], part = _new_file(toplevel, path, MAX_DIFF - size if parts is not None else -1)
+
+        if parts is None:
+            continue
 
         if part is None:
-            return None
+            parts = None
+        else:
+            parts.append(part)
+            size += len(part)
 
-        parts.append(part)
-        size += len(part)
-
-    return b"".join(parts).decode("utf-8", "replace")
+    return (None if parts is None else b"".join(parts).decode("utf-8", "replace")), digests
 
 
-def _new_file_diff(toplevel: str, path: str, budget: int) -> bytes | None:
-    """A unified diff that adds <path>, or None when it does not fit in <budget> bytes."""
+def _new_file(toplevel: str, path: str, budget: int) -> tuple[str, bytes | None]:
+    """The content digest of the new file <path> (as content_digest() gives it) and a unified diff that adds it, or
+    None when that diff does not fit in <budget> bytes."""
     name = os.fsencode(path)
     head = b"diff --git a/" + name + b" b/" + name + b"\n"
     full = os.path.join(toplevel, path)
@@ -109,21 +125,24 @@ def _new_file_diff(toplevel: str, path: str, budget: int) -> bytes | None:
     try:
         status = os.lstat(full)
     except FileNotFoundError:
-        return head + b"removed while the change was read\n"
+        return "missing", head + b"removed while the change was read\n"
 
     if stat.S_ISLNK(status.st_mode):
-        body = _added(b"new file mode 120000\n", name, os.fsencode(os.readlink(full)) + b"\n\\ No newline at end of file\n")
+        target = os.fsencode(os.readlink(full))
+        digest = "link:" + hashlib.sha256(target).hexdigest()
+        body = _added(b"new file mode 120000\n", name, target + b"\n\\ No newline at end of file\n")
     elif stat.S_ISREG(status.st_mode):
         mode = b"100755" if status.st_mode & stat.S_IXUSR else b"100644"
-        content = _read(full, budget + 1)
+        digest, content = _read(full, budget + 1)
         body = (b"new file mode " + mode + b"\nBinary files /dev/null and b/" + name + b" differ\n"
-                if b"\0" in content[:BINARY_PROBE] else _added(b"new file mode " + mode + b"\n", name, content))
+                if content is None else _added(b"new file mode " + mode + b"\n", name, content))
     else:
+        digest = "directory" if stat.S_ISDIR(status.st_mode) else "special"
         body = b"new file, not a regular file or a link: not shown\n"
 
     part = head + body
 
-    return part if len(part) <= budget else None
+    return digest, (part if len(part) <= budget else None)
 
 
 def _added(header: bytes, name: bytes, content: bytes) -> bytes:
@@ -143,11 +162,24 @@ def _added(header: bytes, name: bytes, content: bytes) -> bytes:
     return header + b"--- /dev/null\n+++ b/" + name + b"\n" + hunk + b"\n".join(b"+" + line for line in lines) + (ending or b"\n")
 
 
-def _read(path: str, limit: int) -> bytes:
+def _read(path: str, keep: int) -> tuple[str, bytes | None]:
+    """The content digest of the file <path>, read once, and its first <keep> bytes, or None for a binary file (a NUL
+    byte in the first BINARY_PROBE bytes, of which only those are kept)."""
+    digest = hashlib.sha256()
     handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 
     with os.fdopen(handle, "rb") as stream:
-        return stream.read(limit)
+        kept = stream.read(BINARY_PROBE)
+        digest.update(kept)
+        binary = b"\0" in kept
+
+        for chunk in iter(lambda: stream.read(CHUNK), b""):
+            digest.update(chunk)
+
+            if not binary and len(kept) < keep:
+                kept += chunk[:keep - len(kept)]
+
+    return "file:" + digest.hexdigest(), (None if binary else kept[:max(keep, 0)])
 
 
 def content_digest(path: str) -> str:
@@ -163,11 +195,4 @@ def content_digest(path: str) -> str:
     if not stat.S_ISREG(status.st_mode):
         return "directory" if stat.S_ISDIR(status.st_mode) else "special"
 
-    digest = hashlib.sha256()
-    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-
-    with os.fdopen(handle, "rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-
-    return "file:" + digest.hexdigest()
+    return _read(path, 0)[0]

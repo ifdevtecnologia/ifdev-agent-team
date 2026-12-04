@@ -34,7 +34,8 @@ class Identity(NamedTuple):
 
 def identity(directory: str) -> Identity | None:
     """The identity of the Git working tree at <directory>, or None when it is not one that is supported (a bare
-    repository, a separate Git directory, or a working tree that its repository does not list)."""
+    repository, a separate Git directory, or a working tree that its repository does not list). Raises
+    sa_git.GitError when Git is missing or hangs."""
     toplevel = sa_git.text(directory, "rev-parse", "--show-toplevel")
 
     if not toplevel or sa_git.text(directory, "rev-parse", "--is-bare-repository") != "false":
@@ -99,6 +100,18 @@ def normalized_origin(url: str) -> str | None:
     origin = f"{host.lower()}/{path[:-len('.git')] if path.endswith('.git') else path}"
 
     return origin if is_origin(origin) and origin != NO_ORIGIN else None
+
+
+def has_filters(toplevel: str) -> bool:
+    """Whether the Git configuration in effect for <toplevel> (system, user, repository) defines a clean or process
+    filter: `git diff` would start that command on the working tree's files. Raises sa_git.GitError."""
+    output = sa_git.run(toplevel, "config", "--get-regexp", r"^filter\..*\.(clean|process)$")
+
+    # 1: no such variable.
+    if output.returncode not in (0, 1):
+        raise sa_git.GitError("git failed")
+
+    return output.returncode == 0 and bool(output.stdout.strip())
 
 
 def opted_out(main: str) -> bool:

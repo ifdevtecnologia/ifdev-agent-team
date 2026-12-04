@@ -43,12 +43,16 @@ sys.meta_path.insert(0, _SourceFinder)
 sys.pycache_prefix = os.devnull
 
 import json  # noqa: E402
+import signal  # noqa: E402
 
 import toolkit_settings  # noqa: E402
 from ts_schema import KNOWN_AIS  # noqa: E402
 
 # Not 0, 1 or 2, so that it never reads as a result, a problem of the file or of the arguments.
 INTERNAL_ERROR = 70
+# Each ends the command through an exception, so that the second AI's process group is stopped and its scratch
+# directory removed; the exit status is then 128 plus the signal's number, as a shell gives it.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 MAX_BRIEF = 64 * 1024
 CONDUCTORS = {name.lower(): name for name in KNOWN_AIS}
 USAGE = """\
@@ -64,7 +68,7 @@ Usage: second_ai.py check
 <ai> is the AI that conducts the session (claude, codex, cursor or antigravity). <file> holds the objective and the
 acceptance criteria, in UTF-8, at most 64 KiB. Run it with python3 -I -S -B. Exit status: 0 for a check without
 problems, any plan and any run result (also "not_run"), 1 problems of the file (check), 2 usage or output error,
-70 unexpected internal error (nothing else is printed).
+70 unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
 RUN_OPTIONS = ("--kind", "--conductor", "--repo", "--base", "--brief")
@@ -157,14 +161,38 @@ def main(arguments: "list[str]", home: "str | None" = None, *, adapter_directory
     return toolkit_settings.VALID
 
 
+class _Stopped(BaseException):
+    """A stop signal, raised where the command is, so that every cleanup on the way out runs."""
+
+
+def _stop(signum: int, frame: object) -> None:
+    raise _Stopped(signum)
+
+
 def guarded(arguments: "list[str]") -> int:
-    """main(), with an unexpected error turned into its own exit status and a fixed message, without any value."""
+    """main(), with an unexpected error turned into its own exit status and a fixed message, without any value, and a
+    stop signal into a clean stop."""
+    # A signal that the caller ignores (nohup, a background job) stays ignored, and so does one whose handler was not
+    # set from Python (None), which could not be put back.
+    previous = {signum: handler for signum in STOP_SIGNALS
+                if (handler := signal.getsignal(signum)) not in (signal.SIG_IGN, None)}
+
+    for signum in previous:
+        signal.signal(signum, _stop)
+
     try:
         return main(arguments)
+    except _Stopped as stopped:
+        print("error: interrupted", file=sys.stderr)
+
+        return 128 + stopped.args[0]
     except Exception:
         print("error: unexpected internal error", file=sys.stderr)
 
         return INTERNAL_ERROR
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == "__main__":

@@ -1,20 +1,30 @@
 """Runs Git for the second validation (decision record 0008): read-only calls only, without optional locks, the
-file system monitor or hooks, so that reading the repository never writes in it or runs its code."""
+file system monitor or hooks, with a minimal environment and a time limit, so that reading the repository never
+writes in it, runs its code or hands it the session's credentials."""
 
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
+import threading
 from typing import NamedTuple
 
 # Every call: no optional lock (the index is never refreshed), no fsmonitor process, no hook, no untracked cache.
 OPTIONS = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false")
 CHUNK = 64 * 1024
+# Generous, for one call in a large repository; it only stops a Git that hangs.
+SECONDS = 300
+# The Git executable and the PATH it gets, chosen by select().
+_selected: dict[str, str | None] = {"executable": None, "path": None}
 
 
 class GitError(Exception):
-    """Git is missing or a call failed. Its message never holds a value of the repository."""
+    """A call failed or took too long. Its message never holds a value of the repository."""
+
+
+class GitMissing(GitError):
+    """No Git executable outside the repository."""
 
 
 class Output(NamedTuple):
@@ -24,60 +34,109 @@ class Output(NamedTuple):
     truncated: bool
 
 
+def within(path: str, parent: str) -> bool:
+    return path == parent or path.startswith(parent.rstrip("/") + "/")
+
+
 def absolute_path_entries() -> list[str]:
     """The absolute entries of PATH: the directory the command runs in never counts."""
     return [entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry.startswith("/")]
 
 
+def path_entries(repositories: tuple[str, ...]) -> list[str]:
+    """The absolute entries of PATH that are not inside any of <repositories>, followed through links."""
+    return [entry for entry in absolute_path_entries()
+            if not any(within(os.path.realpath(entry), repository) for repository in repositories)]
+
+
+def find(name: str, repositories: tuple[str, ...]) -> str | None:
+    """The executable <name> from path_entries(), skipping a target inside any of <repositories>."""
+    for entry in path_entries(repositories):
+        found = shutil.which(name, path=entry)
+
+        if found and not any(within(os.path.realpath(found), repository) for repository in repositories):
+            return found
+
+    return None
+
+
+def select(repositories: tuple[str, ...]) -> None:
+    """Chooses, once for the calls that follow, the Git executable outside <repositories>. Raises GitMissing."""
+    executable = find("git", repositories)
+
+    if executable is None:
+        raise GitMissing("git is not installed")
+
+    _selected.update(executable=executable, path=os.pathsep.join(path_entries(repositories)))
+
+
 def environment() -> dict[str, str]:
-    """The session's environment without any GIT_ variable, which could point Git at another repository or index."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+    """Only what Git needs: a filter or helper it could start never gets the session's tokens, and no GIT_ variable
+    of the session points it at another repository or index."""
+    env = {"PATH": _selected["path"] or "", "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+
+    # The user's own Git configuration (safe.directory, the global excludes file) is read from HOME.
+    if os.environ.get("HOME"):
+        env["HOME"] = os.environ["HOME"]
 
     return env
 
 
 def run(directory: str, *arguments: str, max_bytes: int | None = None, max_entries: int | None = None) -> Output:
     """Runs `git -C <directory> <arguments>`. The output stops at <max_bytes> bytes or <max_entries> NUL-ended entries,
-    and the process is then stopped. Raises GitError when Git cannot be started."""
-    executable = shutil.which("git", path=os.pathsep.join(absolute_path_entries()))
-
-    if executable is None:
-        raise GitError("git is not installed")
+    and the process is then stopped. Raises GitError when Git cannot be started or takes longer than SECONDS."""
+    if _selected["executable"] is None:
+        select(())
 
     try:
         process = subprocess.Popen(
-            [executable, "-C", directory, *OPTIONS, *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, env=environment(),
+            [_selected["executable"], "-C", directory, *OPTIONS, *arguments], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment(),
         )
     except OSError:
         raise GitError("git cannot be started") from None
 
-    chunks: list[bytes] = []
-    size = entries = 0
-    truncated = False
+    expired = threading.Event()
+    timer = threading.Timer(SECONDS, lambda: (expired.set(), process.kill()))
+    timer.start()
 
-    with process:
-        while True:
-            chunk = process.stdout.read1(CHUNK)
+    try:
+        chunks, truncated = _read(process, max_bytes, max_entries)
+        returncode = process.wait()
+    finally:
+        timer.cancel()
 
-            if not chunk:
-                break
-
-            chunks.append(chunk)
-            size += len(chunk)
-            entries += chunk.count(b"\0")
-
-            if (max_bytes is not None and size > max_bytes) or (max_entries is not None and entries > max_entries):
-                truncated = True
-                process.kill()
-
-                break
+        # Also when this command is interrupted: Git never outlives it.
+        if process.returncode is None:
+            process.kill()
+            process.wait()
 
         process.stdout.close()
-        returncode = process.wait()
+
+    if expired.is_set():
+        raise GitError("git took too long")
 
     return Output(returncode, b"".join(chunks), truncated)
+
+
+def _read(process: subprocess.Popen, max_bytes: int | None, max_entries: int | None) -> tuple[list[bytes], bool]:
+    chunks: list[bytes] = []
+    size = entries = 0
+
+    while True:
+        chunk = process.stdout.read1(CHUNK)
+
+        if not chunk:
+            return chunks, False
+
+        chunks.append(chunk)
+        size += len(chunk)
+        entries += chunk.count(b"\0")
+
+        if (max_bytes is not None and size > max_bytes) or (max_entries is not None and entries > max_entries):
+            process.kill()
+
+            return chunks, True
 
 
 def text(directory: str, *arguments: str) -> str | None:

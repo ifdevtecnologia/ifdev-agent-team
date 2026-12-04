@@ -90,7 +90,7 @@ def report(record):
 arguments = sys.argv[1:]
 
 if arguments[:1] == ["auth-status"]:
-    report({{"kind": "probe", "argv": arguments}})
+    report({{"kind": "probe", "argv": arguments, "env": dict(os.environ)}})
     sys.exit(MODE.get("auth", 0))
 
 prompt = sys.stdin.buffer.read().decode("utf-8", "replace")
@@ -107,6 +107,20 @@ for action in MODE.get("actions", []):
     if action[0] == "write":
         with open(action[1], "a") as stream:
             stream.write(action[2])
+    elif action[0] == "rewrite":
+        # The same size, and the modification time put back: only the change time tells.
+        status = os.stat(action[1])
+        with open(action[1], "r+") as stream:
+            stream.write(action[2])
+        os.utime(action[1], ns=(status.st_atime_ns, status.st_mtime_ns))
+    elif action[0] == "touch":
+        os.utime(action[1])
+    elif action[0] == "remove":
+        os.remove(action[1])
+    elif action[0] == "chmod":
+        os.chmod(action[1], action[2])
+    elif action[0] == "makedirs":
+        os.makedirs(action[1], exist_ok=True)
     elif action[0] == "run":
         subprocess.run(action[1], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif action[0] == "child":
