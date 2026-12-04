@@ -1,6 +1,6 @@
 # Classifying findings
 
-How a reviewer or `qa` classifies each finding it reports, and how the main agent checks the classification. Read it when your prompt starts with `issue <repo>#<n> phase=execute` and your report lists findings. Field names, vocabularies and patterns are in [the v1 record reference](records-v1.md#record-types); this guide only says which value to choose.
+How `qa` or a reviewer role that [the reference](records-v1.md#record-types) allows in `finding` records classifies each finding it reports, and how the main agent checks the classification. Read it when your prompt starts with `issue <repo>#<n> phase=execute` and your report lists findings. Field names, vocabularies and patterns are in [the v1 record reference](records-v1.md#record-types); this guide only says which value to choose.
 
 ## Findings and labels
 
@@ -10,7 +10,7 @@ How a reviewer or `qa` classifies each finding it reports, and how the main agen
 
 ## Earlier findings
 
-From cycle 2 on, every reviewer and `qa` prompt lists that role's earlier finding ids with their current resolution, and the `qa` prompt also lists the earlier test bugs with their root cause keys.
+From cycle 2 on, every `qa` prompt and the prompt of every reviewer role allowed in `finding` records lists that role's earlier finding ids with their current resolution, and the `qa` prompt also lists the earlier test bugs with their root cause keys.
 
 - **Reviewers:** an earlier finding that is still present gets no new line: cite its id in the report. A verdict `findings` with no new line is valid only when the report cites at least one earlier id; `no_findings` has no line.
 - **`qa`:** when a scenario of an earlier test bug fails again, write a new line reusing its root cause key only when that key's latest resolution before this cycle is `applied` (a real reopen); otherwise cite the id and write no new line.

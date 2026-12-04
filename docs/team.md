@@ -1,6 +1,6 @@
 # The team
 
-Eighteen global roles, all senior, form the team described in [`core/instructions.md`](../core/instructions.md#team-analyst--dev--reviewer--qa). That file is the source of truth for when each role runs; this page is a reader's summary. The [README](../README.md#-how-the-team-works) has the flow diagram.
+Nineteen global roles, all senior, form the team described in [`core/instructions.md`](../core/instructions.md#team-analyst--dev--reviewer--qa). That file is the source of truth for when each role runs; this page is a reader's summary. The [README](../README.md#-how-the-team-works) has the flow diagram.
 
 ## When each role runs
 
@@ -9,6 +9,7 @@ Eighteen global roles, all senior, form the team described in [`core/instruction
 - **Debugger:** before the Dev when the cause of a bug is unknown.
 - **Analyst:** before the Dev only when the request needs requirements; its acceptance criteria guide the Dev and QA.
 - **Architect:** after the Analyst only when the change needs a technical decision; its confirmed decision guides the Dev and the Reviewer.
+- **Architecture reviewer:** right after the Architect, whenever it runs; material findings go back to the Architect before the decision goes to the owner.
 - **UX designer:** after the Analyst only when the request creates or substantially changes screens or navigation; its confirmed design guides the Dev, the UX reviewer and QA.
 - **Visual designer:** when a request creates or changes a logo, visual identity or brand assets, before the UX designer when both apply.
 - **DevOps:** takes the Dev role (or works with the Dev on separate slices) when the change is mainly infrastructure, delivery automation or observability.
@@ -25,6 +26,7 @@ Eighteen global roles, all senior, form the team described in [`core/instruction
 | Metrics analyst | [`metrics-analyst`](../core/agents/metrics-analyst.md) | Success, input and guardrail metrics with exact definitions, tracking plans, dashboards and experiment designs, and analysis of aggregated or synthetic data, writing only analytics documents where the main agent says | Edit code, query production or analytics platforms, analyze identifiable data, commit, push |
 | Analyst | [`analyst`](../core/agents/analyst.md) | Read-only requirements for new features, rule changes or ambiguous requests: scope, numbered testable acceptance criteria, blocking questions, recorded assumptions, risks and slicing | Implement, design detailed architecture, invent business rules, remote operations |
 | Architect | [`architect`](../core/agents/architect.md) | Read-only technical decisions when a change needs one: drivers and constraints, options compared, recommendation, boundaries and contracts, data model, security boundaries, risks, implementation slicing and a draft decision record | Implement, write files, invent business rules or budgets, remote operations |
+| Architecture reviewer | [`architecture-reviewer`](../core/agents/architecture-reviewer.md) | Read-only review of the architect's proposal on its merits, without the requester's opinion: viable and missing options, coherence with accepted decision records and the current architecture, boundaries and contracts, risks, reversibility and migration, cost and performance, a testable slicing and the specialized reviewers needed; numbered findings with severity, quoted excerpt and fix, and a verdict (approved, approved with reservations or redo) | Edit, rewrite the proposal, decide for the owner, remote operations |
 | UX designer | [`ux`](../core/agents/ux.md) | Flows, screen inventory with every state, interaction and accessibility notes, copy and, when asked, a low/mid-fidelity prototype for new or redesigned screens, writing only design files where the main agent says | Edit production code, tests or configuration, invent business rules or brand, publish, remote operations |
 | Visual designer | [`designer`](../core/agents/designer.md) | Logos and monograms, visual identity (palette, typography, icon and favicon, lockups, usage rules) and graphic assets: several distinct options with rationale, an SVG master and raster previews checked at small sizes and on light and dark grounds, and font and asset licensing, writing only design files where the main agent says | Edit production code, tests or configuration, copy third-party marks, invent names or claims, publish, remote operations |
 | Debugger | [`debugger`](../core/agents/debugger.md) | Read-only investigation of a bug, failing check or regression with unknown cause: local reproduction, evidence, root cause, proposed fix and the regression test | Edit, apply fixes, touch the user's working tree, remote access |
@@ -42,7 +44,7 @@ Eighteen global roles, all senior, form the team described in [`core/instruction
 
 ## Project reviewers and name clashes
 
-Project-specific reviewers (for example access-policy reviewers) complement the global ones and do not replace them; see [customization.md](customization.md#project-reviewers). A project can add its own agents, but must not name them `po`, `metrics-analyst`, `analyst`, `architect`, `ux`, `designer`, `debugger`, `dev`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer` or `qa`: a project agent takes precedence over a global one with the same name and would hide it.
+Project-specific reviewers (for example access-policy reviewers) complement the global ones and do not replace them; see [customization.md](customization.md#project-reviewers). A project can add its own agents, but must not name them `po`, `metrics-analyst`, `analyst`, `architect`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer` or `qa`: a project agent takes precedence over a global one with the same name and would hide it.
 
 ## Skills
 

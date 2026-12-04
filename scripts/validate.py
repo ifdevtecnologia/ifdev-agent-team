@@ -39,6 +39,7 @@ ROLES = (
     "po",
     "analyst",
     "architect",
+    "architecture-reviewer",
     "ux",
     "designer",
     "reviewer",
@@ -277,6 +278,7 @@ NAME_FORMAT = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 READ_ONLY_ROLES = (
     "analyst",
     "architect",
+    "architecture-reviewer",
     "reviewer",
     "ux-reviewer",
     "security-reviewer",

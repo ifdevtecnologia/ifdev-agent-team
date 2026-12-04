@@ -197,6 +197,7 @@ class FrontmatterTests(ValidatorTestCase):
     NEW_READ_ONLY_AGENTS = (
         "dist/claude/agents/analyst.md",
         "dist/claude/agents/architect.md",
+        "dist/claude/agents/architecture-reviewer.md",
         "dist/claude/agents/ux-reviewer.md",
         "dist/claude/agents/security-reviewer.md",
         "dist/claude/agents/privacy-reviewer.md",
@@ -499,7 +500,7 @@ class ManagedItemsTests(ValidatorTestCase):
     NOTIFY_ITEM = '"targets/codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh|claude,codex"'
 
     def test_required_agents_must_be_managed(self) -> None:
-        for agent in ("analyst", "architect", "ux", "designer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "dev", "devops", "tech-writer", "po", "debugger", "api-reviewer", "metrics-analyst"):
+        for agent in ("analyst", "architect", "architecture-reviewer", "ux", "designer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "dev", "devops", "tech-writer", "po", "debugger", "api-reviewer", "metrics-analyst"):
             with self.subTest(agent=agent):
                 item = f'  "dist/claude/agents/{agent}.md|.claude/agents/{agent}.md|claude"\n'
                 original = (self.root / self.COMMON).read_text(encoding="utf-8")

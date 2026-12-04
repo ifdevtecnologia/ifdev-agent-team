@@ -15,7 +15,7 @@ The single source of the `process-metrics v1` format. Published blocks (issue co
 
 ## Vocabularies
 
-- `role`: `main`, `po`, `metrics-analyst`, `analyst`, `architect`, `ux`, `designer`, `debugger`, `dev`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`, `qa`, `other`.
+- `role`: `main`, `po`, `metrics-analyst`, `analyst`, `architect`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`, `qa`, `other`.
 - `status`: `backlog`, `to_do`, `doing`, `review`, `to_tests`, `testing`, `to_homologation`, `homologation`, `to_deploy`, `done`, `canceled`.
 - `verdict`, by role:
   - `qa`: `ready`, `ready_with_risks`, `not_ready`;

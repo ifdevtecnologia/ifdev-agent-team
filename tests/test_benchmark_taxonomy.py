@@ -22,7 +22,7 @@ class TaxonomyTests(unittest.TestCase):
     def test_ac4_agent_roles_are_exactly_the_agent_definitions(self) -> None:
         agents = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")}
 
-        self.assertEqual(len(AGENT_ROLES), 18)
+        self.assertEqual(len(AGENT_ROLES), 19)
         self.assertEqual(set(AGENT_ROLES), agents)
         self.assertEqual(ROLES, (MAIN, *AGENT_ROLES, OTHER))
 

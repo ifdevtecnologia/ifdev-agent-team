@@ -240,7 +240,7 @@ class StepTest(unittest.TestCase):
 
     def test_step_order_paths_and_fresh_contexts(self) -> None:
         for phrase in (
-            "after the `po`, `analyst`, `architect`, `ux` and `debugger` (those that run) and before any "
+            "after the `po`, `analyst`, `architect`, `architecture-reviewer`, `ux` and `debugger` (those that run) and before any "
             "implementation, including the main agent's own",
             "each in a fresh context, with the first line `issue <repo>#<n> phase=estimate`, the package and whether a "
             "product owner ran, never another role's estimate",
