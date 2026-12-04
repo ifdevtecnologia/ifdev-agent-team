@@ -80,7 +80,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   validated, cleaned and redacted answer or `not_run` with one reason of a closed list; an unexpected error
   exits 70 without values. Git runs read-only, with a minimal environment that still points it at your own
   Git configuration and global ignore rules (`XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`
-  outside the repository), and a time limit per command. It
+  outside the repository; one of them set inside the repository gives `unsafe_git_config`), and a time
+  limit per command; it needs Git 2.26 or newer. It
   sends the objective, the criteria, the base commit, the changed files and their diff, never the content
   of an ignored file or the old content of a deleted one, and has no sensitive-path filter: new files that
   Git does not ignore are sent whole, and the AI's provider receives whatever is sent; check `git status`
