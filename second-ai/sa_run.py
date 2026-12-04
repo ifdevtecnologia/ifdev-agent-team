@@ -5,6 +5,7 @@ an approval in it."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import sa_adapters
@@ -42,15 +43,21 @@ class Request(NamedTuple):
 
 
 class Options(NamedTuple):
-    """Replaced by tests only, through the module API."""
+    """The home, the adapter directory and the time limit are replaced by tests only, through the module API."""
 
     home: str | None
     adapter_directory: str
     timeout_seconds: float | None
+    # Reads the source file of an adapter (sa_adapters.load).
+    read_source: Callable[[str], bytes]
 
 
 class UsageProblem(Exception):
     """A problem of the arguments: exit status 2. The message holds no value."""
+
+
+class ForeignInterpreter(Exception):
+    """`plan` refuses the interpreter (sa_gate.foreign_interpreter) once the settings ask for a second validation."""
 
 
 def _result(reason: str | None, **fields: Any) -> dict[str, Any]:
@@ -95,7 +102,7 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     if reason:
         return _result(reason, **described)
 
-    adapter = sa_adapters.load(reference.name, options.adapter_directory)
+    adapter = sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
 
     if adapter is None:
         return _result("no_adapter", **described)
@@ -250,7 +257,8 @@ def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_p
         if reason:
             return reason, None, None
 
-        outcome = sa_process.start([executable, *command.arguments], prompt, scratch, env, seconds)
+        outcome = sa_process.start([executable, *command.arguments], prompt, scratch, env, seconds,
+                                   adapter.STDOUT_TAIL)
     except OSError:
         return "not_installed", None, None
 
@@ -306,6 +314,11 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
         return {**output, "settings": loaded.reason, "second_validation": _not_run(loaded.reason)}
 
     settings = loaded.settings
+
+    # Without a second validation of Review, the plan is the usual one in any interpreter.
+    if sa_gate.review_reason(settings, conductor) != "off" and sa_gate.foreign_interpreter(repository):
+        raise ForeignInterpreter()
+
     project, around, git_reason = _identity(repository)
     output["phases"] = {phase: _phase(settings.phases.get(phase), conductor) for phase in PHASES}
     output["project"] = {**_project(project, settings), "consent_text": _consent_text(settings, conductor, project, options)}
@@ -347,12 +360,13 @@ def _consent_text(settings: Settings, conductor: str, project: sa_project.Identi
 
     line = sa_project.proposed_line(project)
     reference = settings.second[sa_gate.REVIEW].reference
-    adapter = None if line is None else sa_adapters.load(reference.name, options.adapter_directory)
+    adapter = None if line is None else sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
 
     if adapter is None:
         return None
 
-    return sa_project.consent_text(reference.name, adapter.READ_SCOPE, adapter.VERIFIED, line)
+    return sa_project.consent_text(reference.name, line, provider=adapter.PROVIDER, read_scope=adapter.READ_SCOPE,
+                                   verified=adapter.VERIFIED, local_data=adapter.LOCAL_DATA)
 
 
 def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, around: tuple[str, ...],
@@ -365,7 +379,7 @@ def _review(settings: Settings, conductor: str, project: sa_project.Identity | N
 
     reference = settings.second[sa_gate.REVIEW].reference
     reason = reason or git_reason or sa_gate.project_reason(project, settings)
-    adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory)
+    adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
     reason = reason or (None if adapter else "no_adapter") or _tools(reference, project, around)[0]
 
     return {"state": "not_run" if reason else "ready", "reason": reason, "ai": reference.name.lower(),

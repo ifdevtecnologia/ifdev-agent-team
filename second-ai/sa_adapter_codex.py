@@ -16,12 +16,22 @@ from sa_adapters import Answer, Command, Completed, Job, Probe
 # No verified way to keep the commands of Codex from reading the other files of the user (check H5).
 READ_SCOPE = "user_files"
 VERIFIED = "verified on 2026-12-04, codex-cli 0.167.2"
+PROVIDER = "OpenAI"
+LOCAL_DATA = ("Codex keeps its own files in its dedicated home on this computer (its login, a login log, caches and "
+              "state databases); with --ephemeral the checks found no content of a review kept there, but the toolkit "
+              "deletes nothing in it.")
+# The answer comes from its file: the JSON events, which may be long, are needed only for a failure, at their end.
+STDOUT_TAIL = 256 * 1024
 # Below the user's home directory; a fixed path, without any setting.
-TOOL_HOME = os.path.join(".local", "state", "ifdev-agent-team", "codex-home")
-# What the owner could put in the home to change what Codex loads: instructions, configuration, hooks, rules and
-# agents. The directories that Codex creates there itself (skills, plugins, cache, log, tmp and others) are not.
-FORBIDDEN_NAMES = ("agents.md", "agents.override.md", "config.toml", "rules", "agents")
+TOOL_HOME = (".local", "state", "ifdev-agent-team", "codex-home")
+# What the owner could put in the home to change what Codex loads: instructions, configuration (`.env` included,
+# whose variables reach the commands Codex runs), hooks, rules and agents. Codex itself creates other directories
+# there (skills, plugins, cache, log, tmp and others) and one hidden file.
+FORBIDDEN_NAMES = ("agents.md", "agents.override.md", "config.toml", "rules", "agents", ".env")
 FORBIDDEN_PREFIX = "hooks"
+CODEX_DOT_FILES = (".sandbox_migration",)
+# Codex loads every skill below skills/ into its prompt, and plugins from plugins/: only what it creates there.
+OWN_ENTRIES = {"skills": (".system",), "plugins": (".remote-plugin-install-staging", "cache")}
 # In the working directory, which only Codex itself can write: its sandbox is read-only for the commands it runs.
 ANSWER_FILE = "codex-answer.txt"
 MAX_ANSWER = 1024 * 1024 + 1
@@ -31,7 +41,7 @@ MODEL_UNAVAILABLE = re.compile(r"\bmodel is not supported\b", re.IGNORECASE)
 
 
 def tool_home(job: Job) -> str:
-    return os.path.join(job.home, TOOL_HOME)
+    return os.path.join(job.home, *TOOL_HOME)
 
 
 def command(job: Job) -> Command:
@@ -49,11 +59,14 @@ def command(job: Job) -> Command:
 
 def preflight(job: Job, probe: Probe) -> str | None:
     """unsafe_tool_home before anything is started, then the login, which `codex login status` checks in the local
-    login file only."""
-    if not _safe_home(tool_home(job)):
+    login file only. A check that passed its time limit or was stopped by a signal says nothing about the login."""
+    if not _safe_path(job.home) or not _safe_home(tool_home(job)):
         return "unsafe_tool_home"
 
     completed = probe(["login", "status"])
+
+    if completed.returncode < 0:
+        return "exit_error"
 
     if completed.returncode != 0 or not completed.stdout.strip().startswith(LOGGED_IN):
         return "not_authenticated"
@@ -61,9 +74,27 @@ def preflight(job: Job, probe: Probe) -> str | None:
     return None
 
 
+def _safe_path(home: str) -> bool:
+    """The user's home directory and each directory below it on the way to the dedicated home are the user's own, and
+    only the user can write in them. Otherwise someone else could replace the dedicated home."""
+    for depth in range(len(TOOL_HOME)):
+        path = os.path.join(home, *TOOL_HOME[:depth])
+
+        try:
+            # The home directory is followed through a link, as the settings are read; below it, no link is.
+            status = os.lstat(path) if depth else os.stat(path)
+        except OSError:
+            return False
+
+        if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid() or status.st_mode & 0o022:
+            return False
+
+    return True
+
+
 def _safe_home(path: str) -> bool:
-    """The home exists as a real directory of the user, with mode 0700, and holds none of the forbidden names. Only
-    its own metadata and its list of names are read; no file in it is opened."""
+    """The home exists as a real directory of the user, with mode 0700, and holds only what Codex creates there
+    itself, besides the login. Only metadata and lists of names are read; no file in it is opened."""
     try:
         status = os.lstat(path)
         names = os.listdir(path) if stat.S_ISDIR(status.st_mode) else []
@@ -73,7 +104,23 @@ def _safe_home(path: str) -> bool:
     if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid() or status.st_mode & 0o077:
         return False
 
-    return not any(name.lower() in FORBIDDEN_NAMES or name.lower().startswith(FORBIDDEN_PREFIX) for name in names)
+    return not any(_forbidden(name) for name in names) and all(
+        _only_own(os.path.join(path, name), own) for name, own in OWN_ENTRIES.items() if name in names)
+
+
+def _forbidden(name: str) -> bool:
+    lowered = name.lower()
+
+    return lowered in FORBIDDEN_NAMES or lowered.startswith(FORBIDDEN_PREFIX) or (
+        name.startswith(".") and name not in CODEX_DOT_FILES)
+
+
+def _only_own(path: str, own: tuple[str, ...]) -> bool:
+    """<path> is a real directory that holds only the entries named in <own>."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode) and set(os.listdir(path)) <= set(own)
+    except OSError:
+        return False
 
 
 def parse(job: Job, completed: Completed) -> Answer:

@@ -16,7 +16,9 @@ MAX_TITLE = 200
 MAX_TEXT = 2000
 MAX_PATH = 500
 MAX_LINE = 10_000_000
-MAX_PREVIOUS = 64 * 1024
+# Room for the largest result `run` prints, sent back whole: 30 findings of 4,700 characters of text, each character
+# up to 12 bytes once escaped in ASCII (a surrogate pair), are about 1.7 MB.
+MAX_PREVIOUS = 2 * MAX_ANSWER
 # The identifier the main agent gives each finding of the earlier answer.
 PREVIOUS_ID = re.compile(r"S[1-9][0-9]{0,2}")
 # The marker of a record block of the toolkit's process instrument: an answer must never carry one.
@@ -83,8 +85,8 @@ def clean(text: str) -> str:
 
 def previous(data: bytes) -> list[dict[str, Any]]:
     """The earlier findings of the second AI in <data>: {"findings": [...]}, at most 30, each a finding of the answer
-    with its own identifier "S<n>", at most 64 KiB in UTF-8. They come out validated and cleaned like an answer.
-    Raises BadPrevious."""
+    with its own identifier "S<n>", at most MAX_PREVIOUS bytes in UTF-8. They come out validated and cleaned like an
+    answer. Raises BadPrevious."""
     try:
         if len(data) > MAX_PREVIOUS:
             raise BadAnswer()
@@ -186,6 +188,11 @@ def _text(value: dict[str, Any], key: str) -> str:
         raise BadAnswer()
 
     text = clean(value[key])
+
+    # Also once cleaned, because a redaction can be longer than what it replaces: a result stays valid as earlier
+    # findings.
+    if len(text) > BOUNDS[key]:
+        raise BadAnswer()
 
     # Also once decoded, when JSON escapes (\u002d) or hidden characters kept the raw answer from showing the marker.
     if RECORD_MARKER.search(value[key]) or RECORD_MARKER.search(text):

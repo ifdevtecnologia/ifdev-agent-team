@@ -120,15 +120,17 @@ def environment(scratch: Scratch, repositories: tuple[str, ...], additions: dict
     return env
 
 
-def start(argv: list[str], stdin: bytes, scratch: Scratch, env: dict[str, str], seconds: float) -> Outcome:
+def start(argv: list[str], stdin: bytes, scratch: Scratch, env: dict[str, str], seconds: float,
+          stdout_tail: int | None = None) -> Outcome:
     """Runs <argv> without a shell, in the working directory of <scratch>, and stops its process group at the time
-    limit, when an output goes past its bound, and also when this command is interrupted."""
+    limit, when an output goes past its bound, and also when this command is interrupted. With <stdout_tail>, only
+    that many last bytes of the standard output are kept, and its length has no bound."""
     began = time.monotonic()
     process = subprocess.Popen(argv, cwd=scratch.work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, start_new_session=True, close_fds=True)
 
     try:
-        return _communicate(process, stdin, began, seconds)
+        return _communicate(process, stdin, began, seconds, stdout_tail)
     finally:
         # Always, so that a descendant that kept the group, or the process of an interrupted run, never stays behind.
         _kill_group(process)
@@ -138,10 +140,11 @@ def start(argv: list[str], stdin: bytes, scratch: Scratch, env: dict[str, str], 
                 stream.close()
 
 
-def _communicate(process: subprocess.Popen, stdin: bytes, began: float, seconds: float) -> Outcome:
+def _communicate(process: subprocess.Popen, stdin: bytes, began: float, seconds: float,
+                 stdout_tail: int | None) -> Outcome:
     stdout, stderr = process.stdout.fileno(), process.stderr.fileno()
     outputs = {stdout: bytearray(), stderr: bytearray()}
-    bounds = {stdout: MAX_STDOUT, stderr: MAX_STDERR}
+    bounds = {stdout: stdout_tail or MAX_STDOUT, stderr: MAX_STDERR}
     timed_out = overflow = False
     pending = memoryview(stdin)
 
@@ -174,6 +177,10 @@ def _communicate(process: subprocess.Popen, stdin: bytes, began: float, seconds:
                     continue
 
                 outputs[key.fd] += chunk
+
+                if key.fd == stdout and stdout_tail:
+                    del outputs[stdout][:-stdout_tail]
+
                 overflow |= len(outputs[key.fd]) > bounds[key.fd]
 
     returncode = None if timed_out or overflow else _wait(process, began + seconds)

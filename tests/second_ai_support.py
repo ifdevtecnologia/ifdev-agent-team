@@ -56,6 +56,9 @@ from sa_adapters import Answer, Command
 
 READ_SCOPE = "{read_scope}"
 VERIFIED = "verified on a synthetic date, synthetic-cli 0.0.0"
+PROVIDER = "Synthetic Provider"
+LOCAL_DATA = ""
+STDOUT_TAIL = None
 
 
 def preflight(job, probe):

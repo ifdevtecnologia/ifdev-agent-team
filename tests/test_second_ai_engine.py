@@ -575,7 +575,7 @@ class ProcessTests(EngineTestCase):
                    f"s = u.spec_from_file_location('second_ai', {str(script)!r}); m = u.module_from_spec(s); "
                    f"sys.modules['second_ai'] = m; s.loader.exec_module(m); "
                    f"m.main = functools.partial(m.main, home={str(self.home)!r}, adapter_directory={str(self.adapters)!r}, "
-                   f"timeout_seconds=120); sys.exit(m.toolkit_settings.run(m.guarded))")
+                   f"timeout_seconds=120); sys.exit(m.process())")
         env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8", "TMPDIR": str(self.scratch_base)}
 
         for signum in (signal.SIGINT, signal.SIGTERM):
@@ -1664,7 +1664,7 @@ class RealCommandTests(EngineTestCase):
         harness = (f"import sys; sys.argv = ['second_ai.py', *sys.argv[1:]]; import importlib.util as u; "
                    f"s = u.spec_from_file_location('second_ai', {str(checkout / 'second-ai/second_ai.py')!r}); m = u.module_from_spec(s); "
                    f"sys.modules['second_ai'] = m; s.loader.exec_module(m); "
-                   f"sys.exit(m.toolkit_settings.run(lambda a: m.main(a, {str(self.home)!r})))")
+                   f"sys.exit(m.process(lambda a: m.main(a, {str(self.home)!r})))")
         result = subprocess.run(
             [PYTHON, *OPTIONS, "-c", harness, "run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo),
              "--base", self.base, "--brief", str(self.brief)],

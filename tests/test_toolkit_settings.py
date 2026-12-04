@@ -232,7 +232,7 @@ class GrammarTests(unittest.TestCase):
 
         # An unticked line is validated like a ticked one.
         for tick in " x":
-            self.assert_line("Second validation", f"- [{tick}] Review: Codex, effort `max`", Message.EFFORT)
+            self.assert_line("Second validation", f"- [{tick}] Review: Codex, effort `turbo`", Message.EFFORT)
             self.assert_line("Second validation", f"- [{tick}] Review: Gemini", Message.UNKNOWN_AI)
             self.assert_line("Second validation", f"- [{tick}] Review: Codex, fast", Message.REFERENCE)
 

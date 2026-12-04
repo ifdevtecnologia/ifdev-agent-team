@@ -6,6 +6,7 @@ are used; the dedicated home is a synthetic directory below the temporary home. 
 
 from __future__ import annotations
 
+import errno
 import grp
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +48,7 @@ BYPASS = ("--dangerously-bypass-approvals-and-sandbox", "--full-auto", "danger-f
 CODEX_CLI = '''\
 #!{python} -IS
 """A fake codex: reports what it received, then follows its mode file."""
-import json, os, sys, time
+import json, os, signal, sys, time
 
 REPORTS = {reports!r}
 with open({mode!r}) as stream:
@@ -77,6 +79,9 @@ arguments = sys.argv[1:]
 if arguments == ["login", "status"]:
     report({{"kind": "probe", "argv": arguments, "env": dict(os.environ)}})
     codex_files()
+    time.sleep(MODE.get("login_sleep", 0))
+    if MODE.get("login_killed"):
+        os.kill(os.getpid(), signal.SIGKILL)
     logged_in = MODE.get("login", 0) == 0
     print("Logged in using ChatGPT" if logged_in else "Not logged in")
     sys.exit(0 if logged_in else 1)
@@ -88,6 +93,9 @@ codex_files()
 output = arguments[arguments.index("-o") + 1]
 event({{"type": "thread.started", "thread_id": "synthetic-thread"}})
 event({{"type": "turn.started"}})
+
+for index in range(MODE.get("events", 0)):
+    event({{"type": "item.completed", "item": {{"id": "item_%d" % index, "type": "command_execution", "output": "y" * 4000}}}})
 
 if "fail" in MODE:
     event({{"type": "error", "message": MODE["fail"]}})
@@ -118,6 +126,10 @@ class CodexTestCase(EngineTestCase):
         self.tool_home = self.home / TOOL_HOME
         self.tool_home.mkdir(parents=True)
         self.tool_home.chmod(0o700)
+
+        # The directories on the way, whatever the umask of the tests.
+        for parent in self.tool_home.relative_to(self.home).parents:
+            (self.home / parent).chmod(0o700 if parent == Path(".") else 0o755)
         (self.tool_home / "auth.json").write_text("{}")
         self.set_mode(answer=answer())
         cli = self.bin / "codex"
@@ -580,13 +592,76 @@ class InstallationTests(CodexTestCase):
                               encoding="utf-8", timeout=60, check=False, cwd=self.tmp,
                               env={"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
 
-    def checkout(self) -> Path:
-        checkout = self.tmp / "checkout"
+    def checkout(self, name: str = "checkout") -> Path:
+        checkout = self.tmp / name
 
-        for name in ("second-ai", "settings"):
-            shutil.copytree(REPO_ROOT / name, checkout / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for directory in ("second-ai", "settings"):
+            shutil.copytree(REPO_ROOT / directory, checkout / directory, ignore=shutil.ignore_patterns("__pycache__"))
 
         return safe_modes(checkout)
+
+    def plant(self, path: Path) -> Path:
+        """<path> with a first line that leaves a marker when it runs: the marker's path."""
+        marker = self.tmp / f"ran-{path.parent.name}-{path.name}"
+        source = path.read_text(encoding="utf-8")
+        # After a docstring and __future__, which must stay first.
+        position = source.index("\n\n", source.index("from __future__") if "from __future__" in source else 0)
+        path.write_text(f"{source[:position]}\nopen({str(marker)!r}, 'w').close(){source[position:]}", encoding="utf-8")
+
+        return marker
+
+    def test_a_planted_module_others_can_write_never_runs(self) -> None:
+        # F6: the installation is checked before any module of the checkout is imported, the settings command included.
+        plan = ("plan", "--conductor", "claude", "--repo", str(self.repo))
+        run = ("run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo), "--base", self.base, "--brief",
+               str(self.brief))
+
+        for index, relative in enumerate(("settings/toolkit_settings.py", "settings/ts_parse.py", "second-ai/sa_gate.py")):
+            checkout = self.checkout(f"checkout-{index}")
+            marker = self.plant(checkout / relative)
+            (checkout / relative).chmod(0o646)
+
+            for arguments in (plan, run):
+                with self.subTest(path=relative, command=arguments[0]):
+                    result = self.command(checkout, *arguments)
+
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (2, "", INSTALLATION))
+                    self.assertFalse(marker.exists())
+
+        self.assert_nothing_started()
+
+    def test_a_module_that_is_a_link_never_runs(self) -> None:
+        # F6: a source is never read through a link, even to a file of the user.
+        checkout = self.checkout()
+        target = self.tmp / "elsewhere" / "sa_answer.py"
+        target.parent.mkdir(mode=0o700)
+        shutil.copy(checkout / "second-ai/sa_answer.py", target)
+        target.chmod(0o600)
+        marker = self.plant(target)
+        (checkout / "second-ai/sa_answer.py").unlink()
+        (checkout / "second-ai/sa_answer.py").symlink_to(target)
+
+        result = self.command(checkout, "plan", "--conductor", "claude", "--repo", str(self.repo))
+
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, "", INSTALLATION))
+        self.assertFalse(marker.exists())
+
+    def test_a_module_is_checked_again_on_the_file_that_is_read(self) -> None:
+        # F6: the check by path is made to pass; the module read is checked on its own descriptor, and never runs.
+        checkout = self.checkout()
+        marker = self.plant(checkout / "settings/ts_parse.py")
+        (checkout / "settings/ts_parse.py").chmod(0o646)
+        harness = ("import os, sys; real = os.lstat; "
+                   "os.lstat = lambda path, *a, **k: (lambda s: os.stat_result((s.st_mode & ~0o022, *s[1:])))(real(path, *a, **k)); "
+                   "sys.argv = ['second_ai.py', *sys.argv[1:]]; import importlib.util as u; "
+                   f"s = u.spec_from_file_location('second_ai', {str(checkout / 'second-ai/second_ai.py')!r}); "
+                   "m = u.module_from_spec(s); sys.modules['second_ai'] = m; s.loader.exec_module(m); sys.exit(m.process())")
+        result = subprocess.run([PYTHON, *OPTIONS, "-c", harness, "plan", "--conductor", "claude", "--repo", str(self.repo)],
+                                capture_output=True, encoding="utf-8", timeout=60, check=False, cwd=self.tmp,
+                                env={"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, "", INSTALLATION))
+        self.assertFalse(marker.exists())
 
     def test_a_writable_or_foreign_part_of_the_installation_is_refused(self) -> None:
         checkout = self.checkout()
@@ -598,7 +673,7 @@ class InstallationTests(CodexTestCase):
         self.assertIn('"settings_invalid"', self.command(checkout, *plan).stdout)
 
         # Other-writable only: whether group write is refused depends on this machine's groups (PrivateGroupTests).
-        for relative, mode in (("second-ai", 0o757), ("settings", 0o757), ("second-ai/sa_answer.py", 0o646),
+        for relative, mode in (("second-ai", 0o757), ("settings", 0o757), (".", 0o757), ("second-ai/sa_answer.py", 0o646),
                                ("settings/ts_parse.py", 0o646), ("second-ai/sa_adapter_codex.py", 0o666),
                                ("second-ai/second_ai.py", 0o666)):
             path = checkout / relative
@@ -619,28 +694,28 @@ class InstallationTests(CodexTestCase):
         self.assert_nothing_started()
 
     def test_a_file_of_another_user_is_refused(self) -> None:
-        real_stat = os.stat
+        real_lstat = os.lstat
         source = str(RUNTIME / "sa_gate.py")
 
-        def stat_of(path: object, *arguments: object, **options: object) -> object:
-            status = real_stat(path, *arguments, **options)
+        def lstat_of(path: object, *arguments: object, **options: object) -> object:
+            status = real_lstat(path, *arguments, **options)
             mode = status.st_mode & ~0o022
             uid = os.geteuid() + 1 if os.fspath(path) == source else status.st_uid
 
             return os.stat_result((mode, *status[1:4], uid, *status[5:]))
 
         status, output, errors = self.call("plan", "--conductor", "claude", "--repo", str(self.repo), adapters=RUNTIME,
-                                           installation=True, patches=(("os", "stat", stat_of),))
+                                           installation=True, patches=(("os", "lstat", lstat_of),))
 
         self.assertEqual((status, output, errors), (2, "", INSTALLATION))
         self.assert_nothing_started()
 
     def test_an_adapter_directory_others_can_write_is_refused(self) -> None:
         self.adapters.chmod(0o777)
-        safe = {"stat": os.stat}
+        safe = {"lstat": os.lstat}
 
-        def stat_of(path: object, *arguments: object, **options: object) -> object:
-            status = safe["stat"](path, *arguments, **options)
+        def lstat_of(path: object, *arguments: object, **options: object) -> object:
+            status = safe["lstat"](path, *arguments, **options)
 
             if os.fspath(path) == str(self.adapters):
                 return status
@@ -648,7 +723,7 @@ class InstallationTests(CodexTestCase):
             return os.stat_result((status.st_mode & ~0o022, *status[1:]))
 
         status, _, errors = self.call("plan", "--conductor", "claude", "--repo", str(self.repo), installation=True,
-                                      patches=(("os", "stat", stat_of),))
+                                      patches=(("os", "lstat", lstat_of),))
 
         self.assertEqual((status, errors), (2, INSTALLATION))
 
@@ -702,27 +777,62 @@ class DocumentationTests(CodexTestCase):
         self.assertIn("`second-ai` skill", changelog)
 
 
+class Cycle2DocumentationTests(CodexTestCase):
+    """Cycle 2 (F1, F5, F9, F11 to F13, F22): the skill and the guide."""
+
+    def test_the_skill_uses_the_managed_link_and_says_what_to_do_on_each_refusal(self) -> None:
+        skill = (REPO_ROOT / "core/skills/second-ai/SKILL.md").read_text(encoding="utf-8")
+
+        for part in ('"$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py"', '"$(command -p -v python3)" -I -S -B',
+                     "run it once more without `--previous` and say so", "a null `consent_text`",
+                     "report the reason and do not ask", "no secrets or real personal data (use synthetic examples)"):
+            self.assertIn(part, skill)
+
+        self.assertNotIn("<skill directory>", skill)
+
+    def test_the_guide_describes_the_cycle_2_rules(self) -> None:
+        guide = (REPO_ROOT / "docs/second-ai.md").read_text(encoding="utf-8")
+
+        for part in ("before any module of the checkout is imported", "checked again on that descriptor",
+                     "access control list", "LDAP, NSS", "prints its usual JSON (exit 0) in any interpreter",
+                     "at most 2 MiB", "A `.env` there is refused", "`.remote-plugin-install-staging`",
+                     "the toolkit deletes nothing in it", "mv codex-home/auth.json codex-home.new/", "within 10 seconds",
+                     "`max`, `ultra`", "only their last 256 KiB are kept", "whichever AI the Review line names"):
+            self.assertIn(part, guide)
+
+        self.assertNotIn("before reading anything else", guide)
+        self.assertNotIn("are an assumption", guide)
+
+
 class PrivateGroupTests(CodexTestCase):
     """AC11 (F3, owner's decision of 2026-12-04): group write is accepted only for the user's own private group."""
 
     def plan_with(self, mode: int, gid: int, members: tuple[str, ...] = (), primary: tuple[str, ...] = (),
-                  missing: bool = False) -> tuple[int, str, str]:
-        """plan with every checked path at <mode> and group <gid>, the group having the supplementary <members>
-        and the users of <primary> as their primary group."""
-        real_stat = os.stat
+                  missing: bool = False, patches: tuple = ()) -> tuple[int, str, str]:
+        """plan with every checked path, and every source file read, at <mode> and group <gid>, the group having the
+        supplementary <members> and the users of <primary> as their primary group."""
+        real_lstat, real_fstat = os.lstat, os.fstat
         user = pwd.getpwuid(os.geteuid()).pw_name
-        checked = (str(RUNTIME), str(REPO_ROOT / "settings"), str(self.adapters))
+        checked = (str(REPO_ROOT), str(self.adapters))
+        # The files read through a descriptor, known by their inode.
+        inodes = {(status.st_dev, status.st_ino) for status in map(real_lstat, (
+            *REPO_ROOT.glob("second-ai/*.py"), *REPO_ROOT.glob("settings/*.py"), *self.adapters.glob("*.py")))}
 
-        def stat_of(path: object, *arguments: object, **options: object) -> object:
-            status = real_stat(path, *arguments, **options)
-
-            if not os.fspath(path).startswith(checked):
-                return status
-
+        def changed(status: os.stat_result) -> os.stat_result:
             kind = stat.S_IFMT(status.st_mode)
             permissions = mode | 0o111 if stat.S_ISDIR(status.st_mode) else mode
 
             return os.stat_result((kind | permissions, *status[1:4], os.geteuid(), gid, *status[6:]))
+
+        def lstat_of(path: object, *arguments: object, **options: object) -> object:
+            status = real_lstat(path, *arguments, **options)
+
+            return changed(status) if os.fspath(path).startswith(checked) else status
+
+        def fstat_of(descriptor: int) -> os.stat_result:
+            status = real_fstat(descriptor)
+
+            return changed(status) if (status.st_dev, status.st_ino) in inodes else status
 
         def getgrgid(number: int) -> grp.struct_group:
             if missing:
@@ -735,7 +845,8 @@ class PrivateGroupTests(CodexTestCase):
                     for index, name in enumerate((user, *primary))]
 
         return self.call("plan", "--conductor", "claude", "--repo", str(self.repo), adapters=self.adapters, installation=True,
-                         patches=(("os", "stat", stat_of), ("grp", "getgrgid", getgrgid), ("pwd", "getpwall", getpwall)))
+                         patches=(("os", "lstat", lstat_of), ("os", "fstat", fstat_of), ("grp", "getgrgid", getgrgid),
+                                  ("pwd", "getpwall", getpwall), *patches))
 
     def test_the_users_private_group_may_write(self) -> None:
         for mode in (0o664, 0o775):
@@ -763,3 +874,272 @@ class PrivateGroupTests(CodexTestCase):
                 self.assertEqual(self.plan_with(**case), (2, "", INSTALLATION))
 
         self.assert_nothing_started()
+
+
+    @unittest.skipUnless(hasattr(os, "getxattr"), "no extended attributes on this system")
+    def test_an_access_control_list_on_a_group_writable_file_is_refused(self) -> None:
+        # Cycle 2 (F9): an access control list could let another user write despite the group bits.
+        def raising(number: int) -> Any:
+            def getxattr(*arguments: object, **options: object) -> bytes:
+                raise OSError(number, os.strerror(number))
+
+            return getxattr
+
+        def present(*arguments: object, **options: object) -> bytes:
+            return b"\x02\x00\x00\x00"
+
+        cases = {"an ACL": (present, 2), "no ACL": (raising(errno.ENODATA), 0), "no ACL support": (raising(errno.ENOTSUP), 0),
+                 "unreadable": (raising(errno.EACCES), 2)}
+
+        for name, (getxattr, expected) in cases.items():
+            with self.subTest(case=name):
+                status, _, errors = self.plan_with(0o664, os.getegid(), patches=(("os", "getxattr", getxattr),))
+
+                self.assertEqual((status, errors), (expected, "" if expected == 0 else INSTALLATION))
+
+        with self.subTest(case="without group write, no ACL is read"):
+            calls = []
+            status, _, _ = self.plan_with(0o644, os.getegid(), patches=(("os", "getxattr", lambda *a, **k: calls.append(a)),))
+
+            self.assertEqual((status, calls), (0, []))
+
+class HomeContentTests(CodexTestCase):
+    """AC5, cycle 2 (F7, F8, F10, F16): what the dedicated home may hold, the directories on the way to it, and a login
+    check that says nothing."""
+
+    def test_a_hidden_file_codex_does_not_create_is_refused(self) -> None:
+        # F7: Codex loads `.env` from its home and passes its variables to the commands it runs.
+        for name in (".env", ".ENV", ".bashrc", ".synthetic"):
+            with self.subTest(name=name):
+                path = self.tool_home / name
+                path.write_text("SYNTHETIC=1\n")
+
+                self.assert_not_run(self.run_review(), "unsafe_tool_home")
+
+                path.unlink()
+
+        self.assert_nothing_started()
+        (self.tool_home / ".sandbox_migration").write_text("")
+
+        self.assertEqual(self.run_review()["status"], "done")
+
+    def test_only_the_skills_and_plugins_codex_creates_are_accepted(self) -> None:
+        # F8: Codex loads every skill of skills/ into its prompt.
+        other = self.tmp / "other skills"
+        (other / ".system").mkdir(parents=True)
+        cases = {
+            "a custom skill": lambda: (self.tool_home / "skills/custom").mkdir(parents=True),
+            "a custom plugin": lambda: (self.tool_home / "plugins/custom").mkdir(parents=True),
+            "a file in skills": lambda: (self.tool_home / "skills").mkdir() or (self.tool_home / "skills/SKILL.md").write_text(""),
+            "skills as a link": lambda: (self.tool_home / "skills").symlink_to(other),
+            "plugins as a file": lambda: (self.tool_home / "plugins").write_text(""),
+        }
+
+        for name, prepare in cases.items():
+            with self.subTest(case=name):
+                prepare()
+
+                self.assert_not_run(self.run_review(), "unsafe_tool_home")
+
+                for entry in ("skills", "plugins"):
+                    path = self.tool_home / entry
+
+                    if path.is_symlink() or path.is_file():
+                        path.unlink()
+                    elif path.exists():
+                        shutil.rmtree(path)
+
+        self.assert_nothing_started()
+
+        for name in ("skills/.system", "plugins/.remote-plugin-install-staging", "plugins/cache"):
+            (self.tool_home / name).mkdir(parents=True)
+
+        self.assertEqual(self.run_review()["status"], "done")
+
+    def test_every_directory_on_the_way_to_the_home_is_the_users_alone(self) -> None:
+        # F10: from the home directory down, no link, no other owner and no group or other write.
+        state = self.home / ".local/state"
+        owned = state / "ifdev-agent-team"
+        moved = self.tmp / "moved"
+        real_lstat = os.lstat
+
+        def foreign(path: object, *arguments: object, **options: object) -> object:
+            status = real_lstat(path, *arguments, **options)
+
+            if os.fspath(path) == str(state):
+                return os.stat_result((*status[:4], os.geteuid() + 1, *status[5:]))
+
+            return status
+
+        cases = {
+            ".local group writable": (lambda: (self.home / ".local").chmod(0o775), lambda: (self.home / ".local").chmod(0o755)),
+            "state other writable": (lambda: state.chmod(0o757), lambda: state.chmod(0o755)),
+            "a link on the way": (lambda: (owned.rename(moved), owned.symlink_to(moved)),
+                                  lambda: (owned.unlink(), moved.rename(owned))),
+        }
+
+        for name, (prepare, restore) in cases.items():
+            with self.subTest(case=name):
+                prepare()
+
+                self.assert_not_run(self.run_review(), "unsafe_tool_home")
+
+                restore()
+
+        with self.subTest(case="another owner on the way"):
+            self.assert_not_run(self.run_review(patches=(("os", "lstat", foreign),)), "unsafe_tool_home")
+
+        self.assert_nothing_started()
+        self.assertEqual(self.run_review()["status"], "done")
+
+    def test_a_login_check_that_hangs_or_is_killed_is_exit_error(self) -> None:
+        # F16: it says nothing about the login, so it is not not_authenticated, and no model is called.
+        for mode in ({"login_sleep": 30}, {"login_killed": True}):
+            with self.subTest(mode=mode):
+                self.set_mode(answer=answer(), **mode)
+
+                self.assert_not_run(self.run_review(patches=(("sa_process", "PROBE_SECONDS", 1),)), "exit_error")
+
+        self.assertEqual(len(self.records("probe")), 2)
+        self.assertEqual(self.records(), [])
+
+
+class OutputTests(CodexTestCase):
+    """AC1, AC2, AC4, cycle 2 (F14, F15): long event streams and the verified efforts."""
+
+    def test_a_long_stream_of_events_keeps_a_valid_answer(self) -> None:
+        # F14: more than 3 MiB of events, past the 2 MiB bound of a standard output that holds the answer.
+        self.set_mode(events=800, answer=answer())
+
+        self.assertEqual(self.run_review()["status"], "done")
+
+    def test_a_failure_at_the_end_of_a_long_stream_is_still_recognized(self) -> None:
+        # F14: the tail of the events is kept for the failure.
+        self.set_mode(events=800, fail="The 'synthetic-model-1' model is not supported when using Codex with a ChatGPT account.")
+
+        self.assert_not_run(self.run_review(), "model_unavailable")
+
+    def test_the_verified_efforts_reach_codex(self) -> None:
+        # F15: max and ultra (codex-cli 0.167.2); the model may refuse one, which is exit_error.
+        for effort in ("max", "ultra", "minimal"):
+            with self.subTest(effort=effort):
+                self.write_settings(self.settings_text(review=f"- [x] Review: Codex, effort `{effort}`"))
+                self.run_review()
+
+                self.assertIn(f'model_reasoning_effort="{effort}"', self.records()[-1]["argv"])
+
+
+class Cycle2PreviousTests(CodexTestCase):
+    """AC8, AC9, cycle 2 (F13, F17): the largest result comes back as earlier findings, and the schema of the answer
+    asks for the confirmations."""
+
+    def test_the_largest_valid_result_comes_back_as_earlier_findings(self) -> None:
+        # F13: 30 findings at every bound, of characters that JSON escapes as surrogate pairs.
+        wide = "\U0001d538"
+        findings = [finding(title=wide * 200, explanation=wide * 2000, suggestion=wide * 2000, file=wide * 500)
+                    for _ in range(30)]
+        text = json.dumps({"completed": True, "summary": wide * 2000, "findings": findings}, ensure_ascii=False)
+        self.set_mode(answer_bytes=text.encode("utf-8").hex())
+        first = self.run_review()
+
+        self.assertEqual(first["status"], "done")
+        path = self.tmp / "previous.json"
+        path.write_text(json.dumps({"findings": [{"id": f"S{index}", **item}
+                                                 for index, item in enumerate(first["result"]["findings"], 1)]}))
+        self.assertGreater(path.stat().st_size, 1024 * 1024)
+        self.set_mode(answer=answer(findings=[], confirmations=[{"id": "S30", "status": "fixed", "note": ""}]))
+        second = self.run_review("--previous", str(path))
+
+        self.assertEqual((second["status"], second["result"]["confirmations"][0]["id"]), ("done", "S30"))
+
+        with self.subTest(case="past the bound"):
+            path.write_text(json.dumps({"findings": []}) + " " * (2 * 1024 * 1024))
+            status, output, errors = self.call("run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo),
+                                               "--base", self.base, "--brief", str(self.brief), "--previous", str(path),
+                                               adapters=RUNTIME)
+
+            self.assertEqual((status, output), (2, ""))
+            self.assertIn("error: the previous findings file is too large", errors)
+
+    def test_a_text_that_redaction_makes_too_long_is_discarded(self) -> None:
+        # F13: a result keeps every text within its bound, so that it is valid as earlier findings.
+        self.set_mode(answer=answer(findings=[finding(explanation="pwd=x " * 333)]))
+
+        self.assert_not_run(self.run_review(), "bad_output")
+
+    def test_with_earlier_findings_the_schema_itself_lists_confirmations(self) -> None:
+        # F17
+        def schema(prompt: str) -> str:
+            return prompt.split("with exactly these keys:\n", 1)[1].split("\nAt most 30 findings", 1)[0]
+
+        self.run_review()
+        self.assertNotIn("confirmations", schema(self.records()[0]["prompt"]))
+
+        path = self.tmp / "previous.json"
+        path.write_text(json.dumps({"findings": [{"id": "S1", **finding()}]}))
+        self.set_mode(answer=answer(confirmations=[]))
+        self.run_review("--previous", str(path))
+        prompt = self.records()[-1]["prompt"]
+
+        self.assertIn('"confirmations": [{"id": "S1", "status": "fixed", "not_fixed" or "unclear", "note": "text"}]}',
+                      schema(prompt))
+        self.assertNotIn("fourth key", prompt)
+
+
+class Cycle2ConsentTests(CodexTestCase):
+    """AC13, cycle 2 (F1 to F4): the provider, what the line allows, how to stop, what else is sent and what Codex
+    keeps on this computer."""
+
+    def unlisted(self) -> None:
+        self.write_settings(self.settings_text(projects="- [x] `/srv/other` origin `github.com/example/other`"))
+
+    def test_the_consent_text_names_the_provider_the_revocation_and_what_codex_keeps(self) -> None:
+        self.unlisted()
+        text = self.plan()["project"]["consent_text"]
+
+        for part in ("its provider, OpenAI", "what was sent stays with OpenAI", "whichever it is at the time of a review",
+                     "not Codex in particular", "untick the line (- [ ])", "write second-ai: off",
+                     "every new file that Git does not ignore, whole", "check `git status` before a review",
+                     "from the second review cycle on the findings of Codex's earlier answer",
+                     "Codex keeps its own files in its dedicated home", "its login, a login log",
+                     "no content of a review kept there", "the toolkit deletes nothing in it"):
+            self.assertIn(part, text)
+
+        self.assertTrue(text.isascii())
+
+    def test_an_adapter_without_local_files_says_nothing_about_them(self) -> None:
+        self.unlisted()
+        text = self.plan(adapters=self.adapters)["project"]["consent_text"]
+
+        self.assertIn("its provider, Synthetic Provider", text)
+        self.assertNotIn("dedicated home", text)
+        self.assertNotIn("deletes nothing", text)
+
+
+class InterpreterOrderTests(CodexTestCase):
+    """AC10, AC15, cycle 2 (F12, main agent's decision): plan refuses the interpreter only once the settings ask for a
+    second validation of Review; run refuses it before anything else."""
+
+    VENV = ("sys", "prefix", "/nonexistent/synthetic-venv")
+
+    def test_plan_without_a_second_validation_is_the_usual_one_in_a_virtual_environment(self) -> None:
+        self.write_settings(self.settings_text(review="- [ ] Review: Codex"))
+        status, output, errors = self.call("plan", "--conductor", "claude", "--repo", str(self.repo), adapters=RUNTIME,
+                                           patches=(self.VENV,))
+
+        self.assertEqual((status, errors), (0, ""))
+        self.assertEqual(json.loads(output)["second_validation"]["review"]["state"], "off")
+
+        (self.home / ".config/ifdev-agent-team/config.md").unlink()
+        status, output, errors = self.call("plan", "--conductor", "claude", "--repo", str(self.repo), adapters=RUNTIME,
+                                           patches=(self.VENV,))
+
+        self.assertEqual((status, errors, json.loads(output)["settings"]), (0, "", "no_file"))
+
+    def test_run_refuses_a_virtual_environment_before_reading_the_settings(self) -> None:
+        (self.home / ".config/ifdev-agent-team/config.md").unlink()
+        status, output, errors = self.call("run", "--kind", "review", "--conductor", "claude", "--repo", str(self.repo),
+                                           "--base", self.base, "--brief", str(self.brief), adapters=RUNTIME,
+                                           patches=(self.VENV,))
+
+        self.assertEqual((status, output, errors), (2, "", INTERPRETER))

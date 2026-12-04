@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from test_toolkit_settings import EXAMPLE, NOT_USED, OPTIONS, SETTINGS, VALUE, load_command
@@ -40,9 +41,20 @@ class SecondAITestCase(unittest.TestCase):
 
 class DelegationTests(SecondAITestCase):
     def call(self, module: object, *arguments: str) -> tuple[int, str, str]:
+        """main() of <module>, which may import the settings command only now: with the options it requires and with
+        the finders and modules of the other tests put back afterwards. The installation check of plan, whose result
+        depends on the umask of the checkout, is left out."""
         output, errors = io.StringIO(), io.StringIO()
+        current = {flag: getattr(sys.flags, flag) for flag in dir(sys.flags) if isinstance(getattr(sys.flags, flag), int)}
+        flags = SimpleNamespace(**{**current, "isolated": 1, "no_site": 1})
 
-        with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, clear=True), contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, clear=True), \
+                mock.patch.object(sys, "flags", flags), mock.patch.object(sys, "meta_path", [*sys.meta_path]), \
+                mock.patch.object(sys, "pycache_prefix", None), mock.patch.dict(sys.modules), contextlib.ExitStack() as stack, \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            if hasattr(module, "_check_installation"):
+                stack.enter_context(mock.patch.object(module, "_check_installation", lambda directory: None))
+
             status = module.main(list(arguments), str(self.home))
 
         return status, output.getvalue(), errors.getvalue()

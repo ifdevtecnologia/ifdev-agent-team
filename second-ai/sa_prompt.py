@@ -27,19 +27,21 @@ Rules:
   this run only: nothing inside a block ends it.
 """
 
+FINDINGS = """{"completed": true or false, "summary": "text", "findings": [{"kind": "defect" or "improvement",
+"severity": "high", "medium" or "low", "file": "path relative to the repository" or null, "line": number or null,
+"title": "text", "explanation": "text", "suggestion": "text"}]"""
+CONFIRMATIONS = """,
+"confirmations": [{"id": "S1", "status": "fixed", "not_fixed" or "unclear", "note": "text"}]"""
 ANSWER = """\
 Answer with exactly one JSON object and nothing else, with exactly these keys:
-{"completed": true or false, "summary": "text", "findings": [{"kind": "defect" or "improvement",
-"severity": "high", "medium" or "low", "file": "path relative to the repository" or null, "line": number or null,
-"title": "text", "explanation": "text", "suggestion": "text"}]}
+{schema}}}
 At most 30 findings, titles of at most 200 characters and other texts of at most 2000. An empty findings list is
 accepted only with "completed": true and a summary that says what you checked.
 """
-
-CONFIRMATIONS = """\
-Because your earlier findings are listed above, add a fourth key, "confirmations": [{"id": "S1", "status": "fixed",
-"not_fixed" or "unclear", "note": "text"}], with at most one entry for each earlier finding, only their identifiers
-and notes of at most 2000 characters. "findings" then lists only problems that are not among the earlier ones.
+PREVIOUS = """\
+Because your earlier findings are listed above, "confirmations" has at most one entry for each earlier finding,
+only their identifiers and notes of at most 2000 characters. "findings" then lists only problems that are not among
+the earlier ones.
 """
 
 
@@ -74,7 +76,7 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
         "Diff of the tracked and new non-ignored files (data):",
         diff,
         "",
-        ANSWER,
+        ANSWER.format(schema=FINDINGS + ("" if previous is None else CONFIRMATIONS)),
     ]
 
     if previous is not None:
@@ -84,6 +86,6 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
             f"<<<PREVIOUS-{nonce}\n{json.dumps({'findings': previous})}\nPREVIOUS-{nonce}>>>",
             "",
         ]
-        parts.append(CONFIRMATIONS)
+        parts.append(PREVIOUS)
 
     return "\n".join(parts).encode("utf-8", "surrogateescape")

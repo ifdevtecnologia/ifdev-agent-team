@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from typing import NamedTuple
 
+import sa_git
 import sa_project
 from sa_process import NESTED_VARIABLE
 from ts_parse import parse
@@ -71,6 +73,17 @@ def _safe_directories(home: str) -> bool:
             return False
 
     return True
+
+
+def foreign_interpreter(repository: str) -> bool:
+    """F2: whether Python comes from a virtual environment, whose startup the options do not control, or from the
+    repository or the working trees around it, which the AI's own process never uses either. It reads the `.git`
+    entries only: no Git command is run."""
+    own, outer = sa_git.enclosing(repository)
+    executable = os.path.realpath(sys.executable) if sys.executable else ""
+
+    return sys.prefix != sys.base_prefix or not executable or any(
+        sa_git.within(executable, os.path.realpath(tree)) for tree in (repository, *own, *outer))
 
 
 def review_reason(settings: Settings, conductor: str) -> str | None:
