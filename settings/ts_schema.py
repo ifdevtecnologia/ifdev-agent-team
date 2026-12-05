@@ -27,9 +27,11 @@ MAY_WRITE_TESTS = "Testing may write new tests"
 NO_ORIGIN = "none"
 
 RUN_PHASE = "run_phase"
+SECOND_ARCHITECTURE = "second_architecture"
 SECOND_REVIEW = "second_review"
 SECOND_TESTING = "second_testing"
-SECOND_VALIDATIONS = {"Review": SECOND_REVIEW, "Testing": SECOND_TESTING}
+# In the order of the phases.
+SECOND_VALIDATIONS = {"Architecture": SECOND_ARCHITECTURE, "Review": SECOND_REVIEW, "Testing": SECOND_TESTING}
 
 
 class KnownAI(NamedTuple):
@@ -49,7 +51,7 @@ KNOWN_AIS = {
         executable="claude",
     ),
     "Codex": KnownAI(
-        capabilities=frozenset({RUN_PHASE, SECOND_REVIEW, SECOND_TESTING}),
+        capabilities=frozenset({RUN_PHASE, SECOND_ARCHITECTURE, SECOND_REVIEW, SECOND_TESTING}),
         efforts=("minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
         executable="codex",
     ),
@@ -124,8 +126,8 @@ class Message(Enum):
     PHASE_FORMAT = 'write the phase as "- Phase: AI", without a checkbox'
     UNKNOWN_PHASE = "unknown phase"
     DUPLICATE_PHASE = "this phase is repeated"
-    SECOND_FORMAT = 'write the second validation as "- [x] Review: AI" or "- [x] Testing: AI"'
-    UNKNOWN_SECOND = "only Review and Testing have a second validation"
+    SECOND_FORMAT = 'write the second validation as "- [x] Architecture: AI", "- [x] Review: AI" or "- [x] Testing: AI"'
+    UNKNOWN_SECOND = "only Architecture, Review and Testing have a second validation"
     DUPLICATE_SECOND = "this second validation is repeated"
     WRITES_WITHOUT_TESTING = "new tests are ticked without a ticked second validation of Testing"
     UNKNOWN_SETTING = "unknown setting in this section"

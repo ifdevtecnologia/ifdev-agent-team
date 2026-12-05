@@ -17,6 +17,7 @@
 
 ## Second validation
 <!-- The AI named here must be ticked in ## AIs. -->
+<!-- - [x] Architecture: Codex, model `codex-model-name`, effort `high` -->
 <!-- - [x] Review: Codex, model `codex-model-name`, effort `medium` -->
 <!-- - [x] Testing: Codex -->
 <!-- - [ ] Testing may write new tests -->
