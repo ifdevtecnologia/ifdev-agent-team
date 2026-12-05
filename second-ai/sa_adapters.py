@@ -5,28 +5,37 @@ that module: nothing else in the engine or the settings changes.
 
 An adapter module defines:
 
-- `READ_SCOPE`: what the AI's commands can read, as verified by the owner's isolation checks, `project_only` or
+- `READ_SCOPE`: what the AI's commands can read, as verified by the isolation checks, `project_only` or
   `user_files`. The result reports it and never claims more.
+- `VERIFIED`: when and with which version of the AI's CLI the read scope was verified, for the consent text.
+- `PROVIDER`: the company that receives what the AI reads, named in the consent text.
+- `LOCAL_DATA`: one sentence for the consent text on what the AI's CLI keeps on this computer, or "".
+- `STDOUT_TAIL`: None to read the whole standard output (at most 2 MiB, past which the run is `bad_output`), or a
+  number of bytes when the answer comes from a file: only that many last bytes of the standard output are kept,
+  for `failure`, and its length is not bounded.
 - `command(job) -> Command`: the arguments after the executable and the environment variables the AI needs. The
   prompt always goes by standard input; a shell is never used. It is called first, and must start nothing.
-- `preflight(probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's executable
-  with those arguments in the same isolated environment as the run, the variables of `command(job)` included
-  (10 seconds, bounded output). It returns None, or one of PREFLIGHT_REASONS.
-- `parse(completed) -> Answer`: the JSON text of the answer and the model the AI reported, if any. It raises
-  ValueError when the output cannot be read, which is `bad_output`.
+- `preflight(job, probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's
+  executable with those arguments in the same isolated environment as the run, the variables of `command(job)`
+  included (10 seconds, bounded output; a probe stopped at that limit, or by a signal, has a negative exit status).
+  It returns None, or one of PREFLIGHT_REASONS.
+- `parse(job, completed) -> Answer`: the JSON text of the answer and the model the AI reported, if any, after an
+  exit status 0. It raises ValueError when the output cannot be read, which is `bad_output`.
+- `failure(completed) -> str | None`: after another exit status, one of FAILURE_REASONS when the output shows that
+  known failure, or None, which is `exit_error`. Nothing is retried.
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_file_location
 from types import ModuleType
 from typing import NamedTuple
 
 READ_SCOPES = ("project_only", "user_files")
-PREFLIGHT_REASONS = ("not_authenticated", "unsafe_tool_home")
+PREFLIGHT_REASONS = ("not_authenticated", "unsafe_tool_home", "exit_error")
+FAILURE_REASONS = ("model_unavailable",)
+FUNCTIONS = ("preflight", "command", "parse", "failure")
 PREFIX = "sa_adapter_"
 
 
@@ -38,6 +47,8 @@ class Job(NamedTuple):
     effort: str | None
     # The private directory the process starts in.
     scratch: str
+    # The home directory of the user, the one the settings were read from.
+    home: str
 
 
 class Command(NamedTuple):
@@ -64,22 +75,30 @@ class AdapterError(Exception):
     """An adapter module that does not follow the contract: a fault of the toolkit, not of the run."""
 
 
-def load(ai: str, directory: str) -> ModuleType | None:
-    """The adapter of <ai> from its source file in <directory>, or None when it has none. A cache or a package of the
-    same name is never used."""
+def load(ai: str, directory: str, read: Callable[[str], bytes]) -> ModuleType | None:
+    """The adapter of <ai> from its source file in <directory>, or None when it has none, compiled from the bytes that
+    <read> returns for that file (the command's own reader, which checks the file it opens). A cache or a package of
+    the same name is never used."""
     name = f"{PREFIX}{ai.lower()}"
     source = os.path.join(directory, f"{name}.py")
 
     if not os.path.isfile(source):
         return None
 
-    spec = spec_from_file_location(name, source, loader=SourceFileLoader(name, source))
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = ModuleType(name)
+    module.__file__ = source
+    exec(compile(read(source), source, "exec", dont_inherit=True), module.__dict__)
 
-    if getattr(module, "READ_SCOPE", None) not in READ_SCOPES or not all(
-        callable(getattr(module, function, None)) for function in ("preflight", "command", "parse")
-    ):
+    if not _follows_contract(module):
         raise AdapterError("the adapter does not follow the contract")
 
     return module
+
+
+def _follows_contract(module: ModuleType) -> bool:
+    tail = getattr(module, "STDOUT_TAIL", 0)
+
+    return getattr(module, "READ_SCOPE", None) in READ_SCOPES \
+        and all(isinstance(getattr(module, name, None), str) for name in ("VERIFIED", "PROVIDER", "LOCAL_DATA")) \
+        and (tail is None or (type(tail) is int and tail > 0)) \
+        and all(callable(getattr(module, function, None)) for function in FUNCTIONS)

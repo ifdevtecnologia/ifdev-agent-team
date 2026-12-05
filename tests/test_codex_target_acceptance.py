@@ -149,13 +149,13 @@ class CodexBackupTests(CodexTestCase):
 
 
 class ClaudeTargetUnchangedTests(CodexTestCase):
-    def test_claude_target_installs_exactly_its_37_destinations_and_no_codex_item(self) -> None:
-        self.assertEqual(len(MANAGED), 37)
+    def test_claude_target_installs_exactly_its_38_destinations_and_no_codex_item(self) -> None:
+        self.assertEqual(len(MANAGED), 38)
 
         result = self.install("--target", "claude")
 
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn("37 linked", result.stdout)
+        self.assertIn("38 linked", result.stdout)
         for rel in CODEX_ONLY:
             self.assert_absent(self.home / rel)
         self.assert_absent(self.home / ".agents")

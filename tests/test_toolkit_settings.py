@@ -232,7 +232,7 @@ class GrammarTests(unittest.TestCase):
 
         # An unticked line is validated like a ticked one.
         for tick in " x":
-            self.assert_line("Second validation", f"- [{tick}] Review: Codex, effort `max`", Message.EFFORT)
+            self.assert_line("Second validation", f"- [{tick}] Review: Codex, effort `turbo`", Message.EFFORT)
             self.assert_line("Second validation", f"- [{tick}] Review: Gemini", Message.UNKNOWN_AI)
             self.assert_line("Second validation", f"- [{tick}] Review: Codex, fast", Message.REFERENCE)
 
@@ -514,8 +514,9 @@ class CheckTests(CommandTestCase):
 
         self.assertEqual(self.check(0), f"""\
 {SHOWN}: valid
-Nothing in this file changes a session yet: another AI, a model or an effort for a phase and the second
-validation are not supported yet, and the notifications, the process metrics and the benchmark do not read it yet.
+Only the second validation of Review changes a session yet: another AI, a model or an effort for a phase and
+the second validation of Testing are not supported yet, and the notifications, the process metrics and the
+benchmark do not read it yet.
 
 AIs:
 - Claude: on (executable not found)
@@ -532,7 +533,7 @@ Phases (the principal AI is the one that conducts the session):
 - Testing: the principal AI
 
 Second validation:
-- Review: Codex, model gpt-6.2-astra, effort medium (not supported yet)
+- Review: Codex, model gpt-6.2-astra, effort medium (runs when another AI conducts, in an allowed project)
 - Testing: Codex (not supported yet)
 - Testing may write new tests: no
 

@@ -29,6 +29,9 @@ for directory in (RUNTIME, SETTINGS_DIR):
         sys.path.insert(0, str(directory))
 
 GIT = shutil.which("git", path="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin") or "git"
+# The interpreter of the real command in a subprocess: plan and run refuse one of a virtual environment, which the
+# development tools may be.
+PYTHON = getattr(sys, "_base_executable", None) or sys.executable
 OPTIONS = ("-I", "-S", "-B")
 SETTINGS = ".config/ifdev-agent-team/config.md"
 ORIGIN = "github.com/example/app"
@@ -52,9 +55,13 @@ import json
 from sa_adapters import Answer, Command
 
 READ_SCOPE = "{read_scope}"
+VERIFIED = "verified on a synthetic date, synthetic-cli 0.0.0"
+PROVIDER = "Synthetic Provider"
+LOCAL_DATA = ""
+STDOUT_TAIL = None
 
 
-def preflight(probe):
+def preflight(job, probe):
     return None if probe(["auth-status"]).returncode == 0 else "not_authenticated"
 
 
@@ -63,13 +70,17 @@ def command(job):
                    {{"SYNTHETIC_TOOL_HOME": job.scratch}})
 
 
-def parse(completed):
+def parse(job, completed):
     data = json.loads(completed.stdout)
 
     if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
         raise ValueError("no answer")
 
     return Answer(data["answer"], data.get("model"))
+
+
+def failure(completed):
+    return None
 '''
 
 FAKE_CLI = '''\
@@ -172,16 +183,27 @@ def git(directory: Path, *arguments: str) -> str:
 @contextlib.contextmanager
 def engine() -> Iterator[Any]:
     """The command's module in this process, with its own source finder, as python3 -I -S -B would load it. Every
-    module of the engine and of the settings is loaded again, and the ones of other tests come back afterwards."""
+    module of the engine and of the settings is loaded again, and the ones of other tests come back afterwards. The
+    interpreter counts as the system's, also when the tests run in a virtual environment."""
     current = {flag: getattr(sys.flags, flag) for flag in dir(sys.flags) if isinstance(getattr(sys.flags, flag), int)}
     flags = SimpleNamespace(**{**current, "isolated": 1, "no_site": 1})
 
     with mock.patch.object(sys, "flags", flags), mock.patch.object(sys, "pycache_prefix", None), \
-            mock.patch.object(sys, "meta_path", [*sys.meta_path]), mock.patch.dict(sys.modules):
+            mock.patch.object(sys, "meta_path", [*sys.meta_path]), mock.patch.dict(sys.modules), \
+            mock.patch.object(sys, "prefix", sys.base_prefix):
         for name in MODULE_NAMES:
             sys.modules.pop(name, None)
 
         yield importlib.import_module("second_ai")
+
+
+def safe_modes(root: Path) -> Path:
+    """<root> with group and other write permission removed from every directory and file: a copy of the checkout
+    that the installation check of plan and run accepts, whatever the umask."""
+    for path in (root, *root.rglob("*")):
+        path.chmod(path.stat().st_mode & 0o755)
+
+    return root
 
 
 def module(name: str) -> Any:
@@ -234,7 +256,11 @@ class EngineTestCase(unittest.TestCase):
         shutil.rmtree(path, ignore_errors=True)
 
     def write_adapter(self, read_scope: str = "project_only") -> None:
-        (self.adapters / "sa_adapter_codex.py").write_text(ADAPTER.format(read_scope=read_scope))
+        adapter = self.adapters / "sa_adapter_codex.py"
+        adapter.write_text(ADAPTER.format(read_scope=read_scope))
+        # The modes the installation check of plan and run requires, whatever the umask of the tests.
+        adapter.chmod(0o600)
+        self.adapters.chmod(0o700)
 
     def write_cli(self, directory: Path | None = None) -> Path:
         cli = (directory or self.bin) / "codex"
@@ -276,12 +302,18 @@ class EngineTestCase(unittest.TestCase):
         return found
 
     def call(self, *arguments: str, env: dict[str, str] | None = None, home: Path | None = None,
-             adapters: Path | None = None, timeout: float | None = 30, patches: tuple = ()) -> tuple[int, str, str]:
-        """The command in this process: (exit status, stdout, stderr)."""
+             adapters: Path | None = None, timeout: float | None = 30, patches: tuple = (),
+             installation: bool = False) -> tuple[int, str, str]:
+        """The command in this process: (exit status, stdout, stderr). The modes of this checkout's files depend on
+        the umask of whoever cloned it, so the installation check runs only with <installation>; its own tests use a
+        copy of the checkout."""
         output, errors = io.StringIO(), io.StringIO()
 
         with engine() as command, mock.patch.dict(os.environ, self.env if env is None else env, clear=True), \
                 mock.patch.object(tempfile, "tempdir", str(self.scratch_base)), contextlib.ExitStack() as stack:
+            if not installation:
+                stack.enter_context(mock.patch.object(command, "_check_installation", lambda directory: None))
+
             for target, name, value in patches:
                 stack.enter_context(mock.patch.object(module(target), name, value))
 

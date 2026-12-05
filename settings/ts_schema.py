@@ -39,8 +39,9 @@ class KnownAI(NamedTuple):
     executable: str = ""
 
 
-# Keyed by display name, as written in the file. Claude's efforts come from its help output; Codex's
-# are an assumption, to be confirmed with the real tool (decision record 0008).
+# Keyed by display name, as written in the file. Claude's efforts come from its help output. Codex's were verified
+# on 2026-12-04 with codex-cli 0.167.2: its models list low to max, most also ultra, and the API also lists minimal;
+# a model that does not accept the effort ends the run with an error (exit_error).
 KNOWN_AIS = {
     "Claude": KnownAI(
         capabilities=frozenset({RUN_PHASE}),
@@ -49,7 +50,7 @@ KNOWN_AIS = {
     ),
     "Codex": KnownAI(
         capabilities=frozenset({RUN_PHASE, SECOND_REVIEW, SECOND_TESTING}),
-        efforts=("minimal", "low", "medium", "high", "xhigh"),
+        efforts=("minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
         executable="codex",
     ),
     "Cursor": KnownAI(),

@@ -9,23 +9,48 @@ if not (sys.flags.isolated and sys.flags.no_site):
     print("error: run this command as python3 -I -S -B", file=sys.stderr)
     sys.exit(2)
 
+import errno  # noqa: E402
+import grp  # noqa: E402
+import importlib  # noqa: E402
 import os  # noqa: E402
+import pwd  # noqa: E402
+import stat  # noqa: E402
+from collections.abc import Callable  # noqa: E402
 from importlib.machinery import ModuleSpec, SourceFileLoader  # noqa: E402
 from importlib.util import spec_from_file_location  # noqa: E402
 
 # Resolved, because it is installed as a link: the engine and the settings code are the ones of the same checkout.
 RUNTIME = os.path.dirname(os.path.realpath(__file__))
-SETTINGS = os.path.join(os.path.dirname(RUNTIME), "settings")
-SETTINGS_MODULES = ("toolkit_settings", "ts_schema", "ts_read", "ts_parse")
+CHECKOUT = os.path.dirname(RUNTIME)
+SETTINGS = os.path.join(CHECKOUT, "settings")
+# The modules of the settings before their command, whose own finder would otherwise load them.
+SETTINGS_MODULES = ("ts_schema", "ts_read", "ts_parse", "toolkit_settings")
 ENGINE_MODULES = ("sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git", "sa_guard", "sa_process", "sa_project",
                   "sa_prompt", "sa_run")
 MODULES = SETTINGS_MODULES + ENGINE_MODULES
+# Exit statuses, the same as the settings command's, which plan and run import only after checking the installation.
+VALID, USAGE_ERROR = 0, 2
+# Fixed messages of the two refusals of plan and run, without any value.
+INTERPRETER = ("run this command with the system's python3, outside a virtual environment and outside the "
+               "repository and the working trees around it")
+INSTALLATION = ("the files of the toolkit's second-ai and settings directories must belong to you, and only you may "
+                "write in them (your own private group may)")
+# The extended attribute of a POSIX access control list, which can let other users write despite the group bits.
+ACL = "system.posix_acl_access"
+
+
+class _Refused(Exception):
+    """The interpreter or the installation cannot be trusted with a second validation. A fixed message."""
 
 
 class _SourceFinder:
     """Finds the modules of the engine and of the settings in their source files only. Their directories are never in
     sys.path, where an ignored package or extension module would win over the source, or take the place of a standard
-    module."""
+    module. No cache is ever read: the code is compiled from the source."""
+
+    # Set once plan or run checked the installation: from then on, a source is read only through a descriptor
+    # opened without following a link, whose file passes the same check.
+    verify = False
 
     @staticmethod
     def find_spec(name: str, path: object = None, target: object = None) -> "ModuleSpec | None":
@@ -34,19 +59,39 @@ class _SourceFinder:
 
         source = os.path.join(SETTINGS if name in SETTINGS_MODULES else RUNTIME, f"{name}.py")
 
-        return spec_from_file_location(name, source, loader=SourceFileLoader(name, source))
+        return spec_from_file_location(name, source, loader=_SourceLoader(name, source))
+
+
+class _SourceLoader(SourceFileLoader):
+    def get_code(self, fullname: str) -> object:
+        return compile(read_source(self.path), self.path, "exec", dont_inherit=True)
+
+
+def read_source(path: str) -> bytes:
+    """The source file at <path>; once the installation was checked, only a regular file, not a link, that passes the
+    same check on the descriptor it is read from, so that a file replaced after the check is not run."""
+    if not _SourceFinder.verify:
+        with open(path, "rb") as stream:
+            return stream.read()
+
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise _Refused(INSTALLATION) from None
+
+    with os.fdopen(handle, "rb") as stream:
+        status = os.fstat(handle)
+
+        if not stat.S_ISREG(status.st_mode) or not _trusted(status, handle):
+            raise _Refused(INSTALLATION)
+
+        return stream.read()
 
 
 sys.meta_path.insert(0, _SourceFinder)
-# An ignored __pycache__ of the checkout may hold code that differs from the source (an unchecked .pyc),
-# and -B only avoids writing it: no cache is found below this path.
-sys.pycache_prefix = os.devnull
 
 import json  # noqa: E402
 import signal  # noqa: E402
-
-import toolkit_settings  # noqa: E402
-from ts_schema import KNOWN_AIS  # noqa: E402
 
 # Not 0, 1 or 2, so that it never reads as a result, a problem of the file or of the arguments.
 INTERNAL_ERROR = 70
@@ -54,11 +99,12 @@ INTERNAL_ERROR = 70
 # directory removed; the exit status is then 128 plus the signal's number, as a shell gives it.
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 MAX_BRIEF = 64 * 1024
-CONDUCTORS = {name.lower(): name for name in KNOWN_AIS}
+ENGINE_COMMANDS = ("plan", "run")
 USAGE = """\
 Usage: second_ai.py check
        second_ai.py plan --conductor <ai> --repo <directory>
        second_ai.py run --kind review --conductor <ai> --repo <directory> --base <commit> --brief <file>
+                        [--previous <findings>]
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
@@ -66,25 +112,32 @@ Usage: second_ai.py check
   -h, --help  show this help
 
 <ai> is the AI that conducts the session (claude, codex, cursor or antigravity). <file> holds the objective and the
-acceptance criteria, in UTF-8, at most 64 KiB. Run it with python3 -I -S -B. Exit status: 0 for a check without
-problems, any plan and any run result (also "not_run"), 1 problems of the file (check), 2 usage or output error,
-70 unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
+acceptance criteria, in UTF-8, at most 64 KiB. <findings> is a JSON file, at most 2 MiB, with the findings of the
+second AI's earlier answer, each with an "id" S1, S2...: the answer then confirms each one. Run it with the system's
+python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without problems, any plan and any run
+result (also "not_run"), 1 problems of the file (check), 2 usage or output error, or a refused interpreter or
+installation (plan and run), 70 unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by
+SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
 RUN_OPTIONS = ("--kind", "--conductor", "--repo", "--base", "--brief")
+OPTIONAL_RUN_OPTIONS = ("--previous",)
+_PRIVATE: "dict[int, bool]" = {}
 
 
 class _Usage(Exception):
     """The arguments cannot be used. The message never repeats them: they may hold a value."""
 
 
-def _options(arguments: "list[str]", names: "tuple[str, ...]") -> "dict[str, str]":
+def _options(arguments: "list[str]", names: "tuple[str, ...]", optional: "tuple[str, ...]" = ()) -> "dict[str, str]":
+    from ts_schema import KNOWN_AIS
+
     pairs = dict(zip(arguments[::2], arguments[1::2]))
 
-    if len(arguments) != 2 * len(names) or sorted(pairs) != sorted(names):
+    if len(arguments) % 2 or len(arguments) != 2 * len(pairs) or not set(names) <= set(pairs) <= {*names, *optional}:
         raise _Usage("missing or unknown arguments")
 
-    conductor = CONDUCTORS.get(pairs["--conductor"].lower())
+    conductor = {name.lower(): name for name in KNOWN_AIS}.get(pairs["--conductor"].lower())
 
     if conductor is None:
         raise _Usage("unknown conducting AI")
@@ -95,15 +148,21 @@ def _options(arguments: "list[str]", names: "tuple[str, ...]") -> "dict[str, str
     return {**pairs, "--conductor": conductor, "--repo": os.path.realpath(pairs["--repo"])}
 
 
-def _brief(path: str) -> str:
+def _read(path: str, name: str, limit: int) -> bytes:
     try:
         with open(path, "rb") as stream:
-            data = stream.read(MAX_BRIEF + 1)
+            data = stream.read(limit + 1)
     except OSError:
-        raise _Usage("the brief cannot be read") from None
+        raise _Usage(f"the {name} cannot be read") from None
 
-    if len(data) > MAX_BRIEF:
-        raise _Usage("the brief is larger than 64 KiB")
+    if len(data) > limit:
+        raise _Usage(f"the {name} is too large")
+
+    return data
+
+
+def _brief(path: str) -> str:
+    data = _read(path, "brief", MAX_BRIEF)
 
     try:
         return data.decode("utf-8")
@@ -111,54 +170,173 @@ def _brief(path: str) -> str:
         raise _Usage("the brief is not UTF-8 text") from None
 
 
+def _previous(path: "str | None") -> "list | None":
+    if path is None:
+        return None
+
+    import sa_answer
+
+    try:
+        return sa_answer.previous(_read(path, "previous findings file", sa_answer.MAX_PREVIOUS))
+    except sa_answer.BadPrevious:
+        raise _Usage("the previous findings are not valid") from None
+
+
+def _check_installation(adapter_directory: str) -> None:
+    """F3, before any module of the checkout is imported: the checkout, the directories of the engine and of the
+    settings, and every source file they may load, adapters included, are not links, belong to the user, and only
+    the user can write in them, or also the user's own private group (a umask of 002 with one group per user, common
+    on Linux). Then every module is loaded at once, each from a file checked again when it is opened."""
+    adapters = sorted(os.path.join(adapter_directory, name) for name in os.listdir(adapter_directory)
+                      if name.startswith("sa_adapter_") and name.endswith(".py"))
+    sources = [os.path.join(SETTINGS if name in SETTINGS_MODULES else RUNTIME, f"{name}.py") for name in MODULES]
+
+    for path in (CHECKOUT, RUNTIME, SETTINGS, adapter_directory, os.path.join(RUNTIME, "second_ai.py"), *sources,
+                 *adapters):
+        status = os.lstat(path)
+
+        if stat.S_ISLNK(status.st_mode) or not _trusted(status, path):
+            raise _Refused(INSTALLATION)
+
+    _SourceFinder.verify = True
+
+    for name in MODULES:
+        importlib.import_module(name)
+
+
+def _trusted(status: os.stat_result, target: "str | int") -> bool:
+    """Whether the file of <status>, at the path or descriptor <target>, belongs to the user and no one else can write
+    in it: its group only when it is the user's private group and no access control list grants more."""
+    if status.st_uid != os.geteuid() or status.st_mode & stat.S_IWOTH:
+        return False
+
+    if not status.st_mode & stat.S_IWGRP:
+        return True
+
+    if status.st_gid not in _PRIVATE:
+        _PRIVATE[status.st_gid] = _private_group(status.st_gid)
+
+    return _PRIVATE[status.st_gid] and not _has_acl(target)
+
+
+def _private_group(gid: int) -> bool:
+    """Whether <gid> is the effective group and no other user is in it, as a supplementary member or by their
+    primary group, from the system's group and user databases. When that cannot be read, it is not."""
+    if gid != os.getegid():
+        return False
+
+    try:
+        user = pwd.getpwuid(os.geteuid()).pw_name
+        members = grp.getgrgid(gid).gr_mem
+        others = [entry.pw_name for entry in pwd.getpwall() if entry.pw_gid == gid and entry.pw_name != user]
+    except (KeyError, OSError):
+        return False
+
+    return not others and all(member == user for member in members)
+
+
+def _has_acl(target: "str | int") -> bool:
+    """Whether <target> has a POSIX access control list. A file system without them (or a system without extended
+    attributes) has none; any other error counts as one."""
+    if not hasattr(os, "getxattr"):
+        return False
+
+    try:
+        if isinstance(target, int):
+            os.getxattr(target, ACL)
+        else:
+            os.getxattr(target, ACL, follow_symlinks=False)
+    except OSError as error:
+        return error.errno not in (errno.ENODATA, errno.ENOTSUP, errno.EOPNOTSUPP)
+
+    return True
+
+
 def _print(value: object) -> None:
     # ASCII only: a path with other characters is printed escaped.
     print(json.dumps(value, ensure_ascii=True))
+
+
+def _help(arguments: "list[str]") -> bool:
+    return arguments in (["-h"], ["--help"]) or (len(arguments) == 2 and arguments[1] in ("-h", "--help"))
 
 
 def main(arguments: "list[str]", home: "str | None" = None, *, adapter_directory: "str | None" = None,
          timeout_seconds: "float | None" = None) -> int:
     """<home>, <adapter_directory> and <timeout_seconds> are for tests only: nothing in argv or the environment can
     set them."""
-    if arguments in (["-h"], ["--help"]) or (len(arguments) == 2 and arguments[1] in ("-h", "--help")):
+    if _help(arguments):
         print(USAGE, end="")
 
-        return toolkit_settings.VALID
+        return VALID
 
     if arguments == ["check"]:
+        import toolkit_settings
+
         return toolkit_settings.main(["check"], home)
 
     command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
 
-    if command not in ("plan", "run"):
+    if command not in ENGINE_COMMANDS:
         print(f"error: missing or unknown arguments\n{USAGE}", end="", file=sys.stderr)
 
-        return toolkit_settings.USAGE_ERROR
+        return USAGE_ERROR
 
-    # The engine is loaded, by the source finder, only for the commands that use it: check reads the settings only.
+    try:
+        return _engine(command, rest, home, adapter_directory or RUNTIME, timeout_seconds)
+    except _Refused as error:
+        print(f"error: {error}", file=sys.stderr)
+
+        return USAGE_ERROR
+
+
+def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directory: str,
+            timeout_seconds: "float | None") -> int:
+    """plan or run. The installation is checked before the engine is loaded, unless the process already did."""
+    if not _SourceFinder.verify:
+        _check(adapter_directory)
+
+    import sa_gate
     import sa_run
 
-    options = sa_run.Options(home, adapter_directory or RUNTIME, timeout_seconds)
+    options = sa_run.Options(home, adapter_directory, timeout_seconds, read_source)
 
     try:
         if command == "plan":
             values = _options(rest, PLAN_OPTIONS)
-            _print(sa_run.plan(values["--conductor"], values["--repo"], options))
+
+            try:
+                _print(sa_run.plan(values["--conductor"], values["--repo"], options))
+            except sa_run.ForeignInterpreter:
+                raise _Refused(INTERPRETER) from None
         else:
-            values = _options(rest, RUN_OPTIONS)
+            values = _options(rest, RUN_OPTIONS, OPTIONAL_RUN_OPTIONS)
 
             # The second validation of Testing comes in a later release.
             if values["--kind"] != sa_run.KIND:
                 raise _Usage("only --kind review is supported")
 
-            request = sa_run.Request(values["--conductor"], values["--repo"], values["--base"], _brief(values["--brief"]))
+            # Before any Git command or process of run.
+            if sa_gate.foreign_interpreter(values["--repo"]):
+                raise _Refused(INTERPRETER)
+
+            request = sa_run.Request(values["--conductor"], values["--repo"], values["--base"], _brief(values["--brief"]),
+                                     _previous(values.get("--previous")))
             _print(sa_run.run(request, options))
     except (_Usage, sa_run.UsageProblem) as error:
         print(f"error: {error}\n{USAGE}", end="", file=sys.stderr)
 
-        return toolkit_settings.USAGE_ERROR
+        return USAGE_ERROR
 
-    return toolkit_settings.VALID
+    return VALID
+
+
+def _check(adapter_directory: str) -> None:
+    """The installation check, where a file that cannot be checked refuses too."""
+    try:
+        _check_installation(adapter_directory)
+    except OSError:
+        raise _Refused(INSTALLATION) from None
 
 
 class _Stopped(BaseException):
@@ -195,5 +373,23 @@ def guarded(arguments: "list[str]") -> int:
             signal.signal(signum, handler)
 
 
+def process(command: "Callable[[list[str]], int] | None" = None) -> int:
+    """The whole process: plan and run check the installation before the first module of the checkout is imported,
+    the settings command that writes the output included. <command> is for tests only."""
+    arguments = sys.argv[1:]
+
+    if arguments[:1] and arguments[0] in ENGINE_COMMANDS and not _help(arguments):
+        try:
+            _check(RUNTIME)
+        except _Refused as error:
+            print(f"error: {error}", file=sys.stderr)
+
+            return USAGE_ERROR
+
+    import toolkit_settings
+
+    return toolkit_settings.run(command or guarded)
+
+
 if __name__ == "__main__":
-    sys.exit(toolkit_settings.run(guarded))
+    sys.exit(process())

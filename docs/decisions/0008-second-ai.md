@@ -65,6 +65,20 @@ What the second AI sees:
 6. **Reads outside the project** are blocked when the owner's checks prove that the CLI can do it [U].
    Until then, and if it cannot, the consent text says that the other files of the user may be read.
    The owner runs the isolation checks before the first real adapter is switched on.
+
+   **Amendment (2026-12-04, issue #110).** At the owner's request, the main agent ran the isolation
+   checks instead of the owner, on 2026-12-04 with codex-cli 0.167.2, in a synthetic project, with an
+   empty HOME and the dedicated home `~/.local/state/ifdev-agent-team/codex-home`, where the owner
+   logged in himself. `codex exec -s read-only` denied writes to the project, its `.git`, its ignored
+   files and outside it, and the network of the commands; reads outside the project were allowed, and
+   no setting tried (`deny_read` included) restricted them. The Codex adapter therefore declares
+   `read_scope` `user_files`, and the consent text says that the other files of the user may be read.
+   The checks also showed that the JSON events do not name the model (it is reported as not
+   confirmed), that Codex's internal subagents cannot be switched off, that `codex login status`
+   checks only the local login file, and that Codex creates its own directories in its home with
+   mode 0775, so only the home itself (0700, the user's) and the names the owner could add there
+   (instructions, configuration, hooks, rules, agents) are checked. The status of this record stays
+   Accepted.
 7. **Consent.** Default deny, matched by the main worktree path and the origin. In an unlisted project
    the user is asked once per session, and a line is added only on the user's own yes. The question
    names ignored files such as `.env`, local databases and logs. The exact line `second-ai: off` in

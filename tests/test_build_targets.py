@@ -67,6 +67,11 @@ PROCESS_METRICS_SENTENCE = (
     " If the skill is not installed, say so in the report and continue without it."
     " With the mode `on` or `local`, its estimation step runs before the Dev."
 )
+SECOND_AI_SENTENCE = (
+    "**Second validation.** At the start of a task that changes executable behavior, follow the `second-ai` skill when"
+    " it is installed: where the user's toolkit settings and the project allow it, another AI also reviews the change,"
+    " which never replaces a role, approves or blocks the delivery."
+)
 # Issues #78 to #80: a pointer paragraph to the process-metrics skill before the first section of these agents.
 ESTIMATOR_POINTER = (
     "When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the"
@@ -134,6 +139,12 @@ ONE_OFF_WORDING = {
             "`architect` (read-only technical decisions), ",
             "`architect` (read-only technical decisions), `architecture-reviewer` (read-only review of the architect's"
             " proposal), ",
+        ),
+        # Issue #110: the sentence that points to the second-ai skill and its entry in the global skills list.
+        (PROCESS_METRICS_SENTENCE + "\n", PROCESS_METRICS_SENTENCE + "\n\n" + SECOND_AI_SENTENCE + "\n"),
+        (
+            "`process-metrics` (process records on the task's issue) and",
+            "`process-metrics` (process records on the task's issue), `second-ai` (second review by another AI) and",
         ),
     ),
     "agents/db-reviewer.md": (

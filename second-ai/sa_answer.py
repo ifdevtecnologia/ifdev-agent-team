@@ -16,6 +16,11 @@ MAX_TITLE = 200
 MAX_TEXT = 2000
 MAX_PATH = 500
 MAX_LINE = 10_000_000
+# Room for the largest result `run` prints, sent back whole: 30 findings of 4,700 characters of text, each character
+# up to 12 bytes once escaped in ASCII (a surrogate pair), are about 1.7 MB.
+MAX_PREVIOUS = 2 * MAX_ANSWER
+# The identifier the main agent gives each finding of the earlier answer.
+PREVIOUS_ID = re.compile(r"S[1-9][0-9]{0,2}")
 # The marker of a record block of the toolkit's process instrument: an answer must never carry one.
 RECORD_MARKER = re.compile(r"process-metrics\s+v\d", re.IGNORECASE)
 SPACES = re.compile(r"[\t\n\r]")
@@ -47,12 +52,19 @@ REDACTED = "[redacted]"
 TOP = {"completed": bool, "summary": str, "findings": list}
 FINDING = {"kind": str, "severity": str, "file": (str, type(None)), "line": (int, type(None)), "title": str,
            "explanation": str, "suggestion": str}
-CHOICES = {"kind": ("defect", "improvement"), "severity": ("high", "medium", "low")}
-BOUNDS = {"summary": MAX_TEXT, "title": MAX_TITLE, "explanation": MAX_TEXT, "suggestion": MAX_TEXT, "file": MAX_PATH}
+CONFIRMATION = {"id": str, "status": str, "note": str}
+CHOICES = {"kind": ("defect", "improvement"), "severity": ("high", "medium", "low"),
+           "status": ("fixed", "not_fixed", "unclear")}
+BOUNDS = {"summary": MAX_TEXT, "title": MAX_TITLE, "explanation": MAX_TEXT, "suggestion": MAX_TEXT, "file": MAX_PATH,
+          "note": MAX_TEXT}
 
 
 class BadAnswer(Exception):
     """The answer is not valid; it is discarded whole. The message holds nothing of the answer."""
+
+
+class BadPrevious(Exception):
+    """The earlier findings given to `run` are not valid. The message holds nothing of them."""
 
 
 def clean(text: str) -> str:
@@ -71,8 +83,41 @@ def clean(text: str) -> str:
     return text
 
 
-def validate(text: str) -> dict[str, Any]:
-    """The answer in <text>, validated and cleaned. Raises BadAnswer."""
+def previous(data: bytes) -> list[dict[str, Any]]:
+    """The earlier findings of the second AI in <data>: {"findings": [...]}, at most 30, each a finding of the answer
+    with its own identifier "S<n>", at most MAX_PREVIOUS bytes in UTF-8. They come out validated and cleaned like an
+    answer. Raises BadPrevious."""
+    try:
+        if len(data) > MAX_PREVIOUS:
+            raise BadAnswer()
+
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
+
+        if not isinstance(value, dict) or value.keys() != {"findings"} or not isinstance(value["findings"], list) \
+                or len(value["findings"]) > MAX_FINDINGS:
+            raise BadAnswer()
+
+        return _identified(value["findings"])
+    except (BadAnswer, ValueError, RecursionError):
+        raise BadPrevious() from None
+
+
+def _identified(items: list[Any]) -> list[dict[str, Any]]:
+    findings = []
+
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not PREVIOUS_ID.fullmatch(item["id"]) \
+                or any(item["id"] == found["id"] for found in findings):
+            raise BadAnswer()
+
+        findings.append({"id": item["id"], **_finding({key: value for key, value in item.items() if key != "id"})})
+
+    return findings
+
+
+def validate(text: str, previous: frozenset[str] | None = None) -> dict[str, Any]:
+    """The answer in <text>, validated and cleaned. With the identifiers of the earlier findings in <previous>, the
+    answer also has `confirmations`, and without them it must not. Raises BadAnswer."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX_ANSWER or RECORD_MARKER.search(text):
         raise BadAnswer()
 
@@ -81,7 +126,7 @@ def validate(text: str) -> dict[str, Any]:
     except (ValueError, RecursionError):
         raise BadAnswer() from None
 
-    _check_object(answer, TOP)
+    _check_object(answer, TOP if previous is None else {**TOP, "confirmations": list})
 
     if len(answer["findings"]) > MAX_FINDINGS:
         raise BadAnswer()
@@ -93,7 +138,27 @@ def validate(text: str) -> dict[str, Any]:
     if not findings and (answer["completed"] is not True or not summary.strip()):
         raise BadAnswer()
 
-    return {"completed": answer["completed"], "summary": summary, "findings": findings}
+    result = {"completed": answer["completed"], "summary": summary, "findings": findings}
+
+    if previous is not None:
+        result["confirmations"] = _confirmations(answer["confirmations"], previous)
+
+    return result
+
+
+def _confirmations(items: list[Any], previous: frozenset[str]) -> list[dict[str, Any]]:
+    """One confirmation at most for each earlier finding, of an identifier that <previous> holds."""
+    confirmations = []
+
+    for item in items:
+        _check_object(item, CONFIRMATION)
+
+        if item["id"] not in previous or any(item["id"] == found["id"] for found in confirmations):
+            raise BadAnswer()
+
+        confirmations.append({"id": item["id"], "status": item["status"], "note": _text(item, "note")})
+
+    return confirmations
 
 
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -122,7 +187,9 @@ def _text(value: dict[str, Any], key: str) -> str:
     if len(value[key]) > BOUNDS[key]:
         raise BadAnswer()
 
-    text = clean(value[key])
+    # Cut to the bound once cleaned, because a redaction can be longer than what it replaces: a result stays valid as
+    # earlier findings, which are cleaned and cut again.
+    text = clean(value[key])[:BOUNDS[key]]
 
     # Also once decoded, when JSON escapes (\u002d) or hidden characters kept the raw answer from showing the marker.
     if RECORD_MARKER.search(value[key]) or RECORD_MARKER.search(text):
