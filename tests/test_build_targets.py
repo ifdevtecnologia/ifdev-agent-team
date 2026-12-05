@@ -70,7 +70,8 @@ PROCESS_METRICS_SENTENCE = (
 SECOND_AI_SENTENCE = (
     "**Second validation.** At the start of a task that changes executable behavior, follow the `second-ai` skill when"
     " it is installed: where the user's toolkit settings and the project allow it, another AI also reviews the change"
-    " and each architecture proposal, which never replaces a role, approves or blocks the delivery."
+    " and each architecture proposal and checks the change against the acceptance criteria in each Testing cycle,"
+    " which never replaces a role, approves or blocks the delivery."
 )
 # Issues #78 to #80: a pointer paragraph to the process-metrics skill before the first section of these agents.
 ESTIMATOR_POINTER = (

@@ -1,6 +1,8 @@
 """Starts the second AI's process (decision record 0008): in a new private scratch directory outside the repository,
 with an allowlisted environment and an empty HOME, its own process group, the prompt by standard input, bounded
-output and a time limit that stops the whole group."""
+output and a time limit that stops the whole group. The working directory holds the HOME and the TMPDIR of the
+process, the only places a writing sandbox lets its commands write, and the directory of the answer file sits beside
+it, out of their reach."""
 
 from __future__ import annotations
 
@@ -38,8 +40,14 @@ class Outcome(NamedTuple):
     seconds: float
 
 
+# What the AI loads at its start from its working directory or its HOME (check H10): written there during a run,
+# they could change what the AI does next.
+INSTRUCTION_NAMES = ("agents.md", "agents.override.md", ".agents", ".codex")
+
+
 class UnsafeLocation(Exception):
-    """No temporary directory outside the repository is available."""
+    """No temporary directory outside the repository is available, or a writing sandbox could write in the
+    repository."""
 
 
 def leftovers(base: str) -> list[str]:
@@ -75,23 +83,53 @@ def scratch_base(repositories: tuple[str, ...]) -> str:
     return real
 
 
+def check_writable_location(repositories: tuple[str, ...], base: str, refused: tuple[str, ...] | None = None) -> None:
+    """Raises UnsafeLocation when a repository is below the scratch base or a root of <refused>: a writing sandbox
+    could write there whatever it is told (check H9). <refused> is None for the real roots, /tmp and the session's
+    $TMPDIR; tests give their own."""
+    if refused is None:
+        refused = tuple(os.path.realpath(root) for root in ("/tmp", os.environ.get("TMPDIR", "")) if root)
+
+    if any(within(repository, root) for repository in repositories for root in (base, *refused)):
+        raise UnsafeLocation()
+
+
 class Scratch(NamedTuple):
     root: str
-    # The working directory of the process, empty when it starts.
+    # The working directory of the process, empty when it starts but for home and tmp.
     work: str
     home: str
     tmp: str
+    # The directory of an answer file, outside the working directory.
+    out: str
 
 
 def make_scratch(base: str) -> Scratch:
-    """A new directory, mode 0700, holding the empty working directory, the empty home and the temporary directory."""
+    """A new directory, mode 0700, holding the working directory, with the empty home and temporary directory inside
+    it, and the empty directory of the answer file."""
     root = tempfile.mkdtemp(prefix=PREFIX, dir=base)
-    scratch = Scratch(root, *(os.path.join(root, name) for name in ("work", "home", "tmp")))
+    work = os.path.join(root, "work")
+    scratch = Scratch(root, work, os.path.join(work, "home"), os.path.join(work, "tmp"), os.path.join(root, "out"))
 
     for path in scratch[1:]:
         os.mkdir(path, 0o700)
 
     return scratch
+
+
+def instructions_written(scratch: Scratch) -> bool:
+    """Whether the working directory or the home holds a file of INSTRUCTION_NAMES, in any case, or cannot be listed.
+    Only names are read."""
+    for directory in (scratch.work, scratch.home):
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return True
+
+        if any(name.lower() in INSTRUCTION_NAMES for name in names):
+            return True
+
+    return False
 
 
 def remove_scratch(scratch: Scratch) -> None:

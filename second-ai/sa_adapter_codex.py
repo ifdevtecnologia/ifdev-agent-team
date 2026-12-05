@@ -1,5 +1,6 @@
-"""The adapter of Codex (issue #110, decision record 0008), for the contract of sa_adapters.py. It mirrors what the
-isolation checks of 2026-12-04 verified with codex-cli 0.167.2: `codex exec` with the read-only sandbox, without the
+"""The adapter of Codex (issues #110 and #111, decision record 0008), for the contract of sa_adapters.py. It mirrors
+what the isolation checks of 2026-12-04 and 2026-12-05 verified with codex-cli 0.167.2: `codex exec` with the
+read-only sandbox, or for Testing on Linux the workspace-write sandbox bounded to its working directory, without the
 user's configuration, the prompt by standard input, JSON events on standard output and the final answer in a file;
 `codex login status` as the check that starts no model. Codex runs with its own dedicated home, which the owner
 created and logged in to; it is never created here."""
@@ -11,7 +12,7 @@ import os
 import re
 import stat
 
-from sa_adapters import Answer, Command, Completed, Job, Probe
+from sa_adapters import READ_ONLY, SCRATCH_WRITE, Answer, Command, Completed, Job, Probe
 
 # No verified way to keep the commands of Codex from reading the other files of the user (check H5).
 READ_SCOPE = "user_files"
@@ -20,6 +21,12 @@ PROVIDER = "OpenAI"
 LOCAL_DATA = ("Codex keeps its own files in its dedicated home on this computer (its login, a login log, caches and "
               "state databases); with --ephemeral the checks found no content of a review kept there, but the toolkit "
               "deletes nothing in it.")
+# The read-only sandbox everywhere; the writing one only where checks H9 and H10 verified that it writes nowhere but
+# its working directory (2026-12-05, codex-cli 0.167.2, Linux). A new verified platform is added here.
+SANDBOXES = {READ_ONLY: None, SCRATCH_WRITE: ("linux",)}
+# Without them, workspace-write also lets the commands write in /tmp and in $TMPDIR (check H9).
+WORKSPACE_WRITE = ("-s", "workspace-write", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c",
+                   "sandbox_workspace_write.exclude_tmpdir_env_var=true")
 # The answer comes from its file: the JSON events, which may be long, are needed only for a failure, at their end.
 STDOUT_TAIL = 256 * 1024
 # Below the user's home directory; a fixed path, without any setting.
@@ -32,9 +39,11 @@ FORBIDDEN_PREFIX = "hooks"
 CODEX_DOT_FILES = (".sandbox_migration",)
 # Codex loads every skill below skills/ into its prompt, and plugins from plugins/: only what it creates there.
 OWN_ENTRIES = {"skills": (".system",), "plugins": (".remote-plugin-install-staging", "cache")}
-# In the working directory, which only Codex itself can write: its sandbox is read-only for the commands it runs.
+# In the job's output directory, outside the working directory: only Codex's own process writes it, never the commands
+# it runs (check H10).
 ANSWER_FILE = "codex-answer.txt"
-MAX_ANSWER = 1024 * 1024 + 1
+# The largest answer of any kind (sa_answer checks the bound of each), and one byte to tell when it is past it.
+MAX_ANSWER = 3 * 1024 * 1024 + 1
 LOGGED_IN = b"Logged in"
 # The message of `turn.failed` when the account cannot use the requested model.
 MODEL_UNAVAILABLE = re.compile(r"\bmodel is not supported\b", re.IGNORECASE)
@@ -45,8 +54,9 @@ def tool_home(job: Job) -> str:
 
 
 def command(job: Job) -> Command:
-    arguments = ["exec", "-s", "read-only", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--json",
-                 "-o", os.path.join(job.scratch, ANSWER_FILE)]
+    sandbox = WORKSPACE_WRITE if job.sandbox == SCRATCH_WRITE else ("-s", "read-only")
+    arguments = ["exec", *sandbox, "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--json", "-o",
+                 os.path.join(job.output, ANSWER_FILE)]
 
     if job.model:
         arguments += ["-m", job.model]
@@ -125,7 +135,7 @@ def _only_own(path: str, own: tuple[str, ...]) -> bool:
 
 def parse(job: Job, completed: Completed) -> Answer:
     """The final answer from its file. The events never name the model used, so it is not reported."""
-    path = os.path.join(job.scratch, ANSWER_FILE)
+    path = os.path.join(job.output, ANSWER_FILE)
 
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

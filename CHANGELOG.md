@@ -150,6 +150,24 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   skill gives you both verdicts side by side, each finding once with who raised it, and the
   divergences. A settings file with an `Architecture` line is refused by older toolkit versions. See
   `docs/second-ai.md`.
+- Second validation of Testing by Codex: a ticked ``- [x] Testing: Codex`` line now makes another AI
+  check the change against the acceptance criteria in each Testing cycle, after the reviewers and
+  before the `qa` agent, never instead of it. `second_ai.py run --kind testing --base <commit> --brief
+  <file> --criteria <file>` (the brief with only the objective; the criteria as a JSON list of 1 to 50
+  `{"id", "text"}` objects, at most 256 KiB) sends what a review sends plus the criteria, and returns
+  exactly one state per criterion (`met`, `not_met`, `blocked` or `not_verifiable`, with whether it was
+  executed or read and short evidence), findings and suggested tests in text, in a closed schema of at
+  most 3 MiB. On Linux, Codex may run the project's tests and checks in a sandbox that writes only in
+  its own scratch working directory, without network (`codex exec -s workspace-write` with
+  `/tmp` and `$TMPDIR` excluded); elsewhere it runs read-only. A repository under `/tmp`, `$TMPDIR` or
+  the scratch base is refused for it (`unsafe_location`), and instruction files written during the run
+  discard the result (`instructions_written`). Every result now has a `sandbox` key, and every kind
+  keeps the answer file outside the working directory, which holds the run's `HOME` and `TMPDIR`. A
+  state never replaces a result or a check of the `qa` agent, and `blocked` or a `not_run` is not a
+  failure. `check` and `plan` report Testing as running; `Testing may write new tests` stays not
+  supported yet (`plan` says `writing` `false`). The consent text now says what a Testing cycle sends
+  and that Codex may run the project's commands, whose output goes to OpenAI; the same project line
+  allows every kind, so an allowed project is not asked again. See `docs/second-ai.md`.
 
 ### Changed
 - The `second-ai` skill asks you before a second validation runs when the toolkit checkout that runs

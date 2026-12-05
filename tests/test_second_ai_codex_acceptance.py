@@ -1,6 +1,6 @@
 """Acceptance tests of issue #110 written by QA from the acceptance criteria, for the scenarios the Dev's tests in
-test_second_ai_codex.py do not prove end to end: plan with the real Codex adapter, the Testing kind that stays
-unsupported, an interpreter reached through a link, what a review leaves behind, and the opt-out in CLAUDE.md. The
+test_second_ai_codex.py do not prove end to end: plan with the real Codex adapter, the Testing kind (supported
+since #111), an interpreter reached through a link, what a review leaves behind, and the opt-out in CLAUDE.md. The
 real adapter of second-ai/ runs against the fake `codex` of test_second_ai_codex.py; no network and no real AI CLI
 are used, and every value is synthetic."""
 
@@ -16,17 +16,21 @@ from test_second_ai_codex import INTERPRETER, CodexTestCase
 
 
 class PlanWithTheCodexAdapterTests(CodexTestCase):
-    """AC12: check and plan treat Review: Codex as supported; Testing stays not supported yet."""
+    """AC12: check and plan treat Review: Codex as supported; since #111, Testing too, without writing tests."""
 
-    def test_ac12_plan_marks_the_review_by_codex_ready_and_the_testing_one_not_supported_yet(self) -> None:
+    def test_ac12_plan_marks_the_review_and_the_testing_by_codex_ready(self) -> None:
         self.write_settings(self.settings_text(review=f"- [x] Review: Codex, model `{MODEL}`, effort `high`\n"
-                                                      "- [x] Testing: Codex"))
+                                                      "- [x] Testing: Codex\n- [x] Testing may write new tests"))
         plan = self.plan()
 
         self.assertEqual(plan["settings"], "valid")
         self.assertEqual(plan["second_validation"]["review"], {"state": "ready", "reason": None, "ai": "codex", "model": MODEL,
-                                                               "effort": "high", "read_scope": "user_files"})
-        self.assertEqual(plan["second_validation"]["testing"], {"state": "not_supported_yet"})
+                                                               "effort": "high", "read_scope": "user_files",
+                                                               "sandbox": "read_only"})
+        # #111 F7: no test is written in this release, whatever the new-tests line says.
+        self.assertEqual(plan["second_validation"]["testing"], {"state": "ready", "reason": None, "ai": "codex", "model": None,
+                                                                "effort": None, "read_scope": "user_files",
+                                                                "sandbox": "scratch_write", "writing": False})
         self.assertIsNone(plan["project"]["consent_text"])
         # plan starts no AI, not even the login check.
         self.assert_nothing_started()
@@ -38,13 +42,13 @@ class PlanWithTheCodexAdapterTests(CodexTestCase):
         self.assertEqual((review["state"], review["reason"]), ("not_run", "not_installed"))
         self.assert_nothing_started()
 
-    def test_ac12_a_run_of_the_testing_kind_is_still_refused(self) -> None:
+    def test_ac12_a_run_of_the_testing_kind_needs_its_criteria(self) -> None:
         self.write_settings(self.settings_text(review="- [x] Review: Codex\n- [x] Testing: Codex"))
         status, output, errors = self.call("run", "--kind", "testing", "--conductor", "claude", "--repo", str(self.repo),
                                            "--base", self.base, "--brief", str(self.brief), adapters=RUNTIME)
 
         self.assertEqual((status, output), (2, ""))
-        self.assertIn("only --kind review or architecture is supported", errors)
+        self.assertTrue(errors.startswith("error: missing or unknown arguments\n"), errors[:200])
         self.assert_nothing_started()
 
 

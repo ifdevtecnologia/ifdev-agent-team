@@ -534,9 +534,9 @@ class CheckTests(CommandTestCase):
 
         self.assertEqual(self.check(0), f"""\
 {SHOWN}: valid
-Only the second validations of Architecture and Review change a session yet: another AI, a model or an effort
-for a phase and the second validation of Testing are not supported yet, and the notifications, the process
-metrics and the benchmark do not read it yet.
+Only the second validations of Architecture, Review and Testing change a session yet: another AI, a model or
+an effort for a phase and new tests written by the second validation of Testing are not supported yet, and the
+notifications, the process metrics and the benchmark do not read it yet.
 
 AIs:
 - Claude: on (executable not found)
@@ -555,7 +555,7 @@ Phases (the principal AI is the one that conducts the session):
 Second validation:
 - Architecture: Codex, effort high (runs when another AI conducts, in an allowed project)
 - Review: Codex, model gpt-6.2-astra, effort medium (runs when another AI conducts, in an allowed project)
-- Testing: Codex (not supported yet)
+- Testing: Codex (runs when another AI conducts, in an allowed project)
 - Testing may write new tests: no
 
 Limits of the second validation:
@@ -614,9 +614,17 @@ For the last three sections, an environment variable that is set and not empty w
 
         output = self.check(0)
 
-        for line in (*(f"- {phase}: Codex, effort low" for phase in ts_schema.PHASES), "- Testing: Codex",
-                     "- Testing may write new tests: yes"):
+        for line in (*(f"- {phase}: Codex, effort low" for phase in ts_schema.PHASES), "- Testing may write new tests: yes"):
             self.assertIn(f"\n{line} (not supported yet)\n", output)
+
+        # #111 AC1: the second validation of Testing runs; only the tests it would write do not.
+        self.assertIn("\n- Testing: Codex (runs when another AI conducts, in an allowed project)\n", output)
+
+    def test_the_new_tests_line_without_testing_is_still_refused(self) -> None:
+        # #111 AC1
+        self.write(f"{HEAD}## Second validation\n- [ ] Testing: Codex\n- [x] Testing may write new tests\n")
+
+        self.assertIn("line 7: new tests are ticked without a ticked second validation of Testing\n", self.check(1))
 
     def test_without_the_file_it_says_so_and_succeeds(self) -> None:
         expected = (f"{SHOWN}: no file, so every setting has its default; rerun the installer to create it.\n"

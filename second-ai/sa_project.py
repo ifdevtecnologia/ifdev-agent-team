@@ -21,7 +21,7 @@ USER_SCOPES = ("global", "system")
 SCP_LIKE = re.compile(r"[^@/]+@([^:/]+):(.+)")
 
 # What the user is told before adding a project line by hand (decision record 0008, decision 7), by read scope. The
-# same line allows the second validations of Architecture and Review (amendment of 2026-12-05).
+# same line allows the second validations of Architecture, Review and Testing (amendments of 2026-12-05).
 CONSENT = (
     "May {ai} review this project? At each review the toolkit sends {ai} the objective and the acceptance criteria, "
     "the list of the changed files and their diff, every new file that Git does not ignore, whole, whatever its name "
@@ -30,16 +30,20 @@ CONSENT = (
     "proposal it sends {ai} the objective, the acceptance criteria, the decision to make and its scope, the proposal, "
     "whole, the commit the project is at (HEAD) and the same path, and from the second cycle on {ai}'s earlier "
     "findings; {ai} is told not to open the files outside this folder that the proposal names, but whether it can is "
-    "said below. {ai} can also read by itself every file in "
-    "this folder, including the files Git ignores (such as .env files, local databases, logs and dumps) and the Git "
-    "history, and it may use its own internal subagents. What it reads goes to its provider, {provider}, under the "
-    "terms of the account logged in to {ai}: the toolkit can neither see nor prevent what the provider keeps or how it "
-    "uses it, and what was sent stays with {provider}. {ai} is told not to open secrets or personal data, but that is "
-    "an instruction, not a technical barrier. A change it makes to the project is detected and discards its answer, "
-    "but it is not reverted, and changes to ignored files are only counted. {scope} {local}The line allows the AIs that "
-    "the second validation lines (Architecture, Review) of your settings name, each whichever it is at the time of a "
-    "review, not {ai} in particular. To stop, "
-    "untick the line (- [ ]) or write second-ai: off in the project's AGENTS.md or CLAUDE.md. If you agree, add this "
+    "said below. At each Testing cycle it sends {ai} the objective, the acceptance criteria and the same list, diff "
+    "and new files as at a review, and {ai} may run the project's commands and tests in its sandbox, without network, "
+    "writing at most to a private temporary folder; what they print goes to its provider too. When the line `Testing "
+    "may write new tests` is ticked, tests that {ai} proposes may be added to the project once the team's reviewer, "
+    "an AI agent, approves them: you see them in the pull request, after they ran. {ai} can also read by itself every "
+    "file in this folder, including the files Git ignores (such as .env files, local databases, logs and dumps) and "
+    "the Git history, and it may use its own internal subagents. What it reads goes to its provider, {provider}, under "
+    "the terms of the account logged in to {ai}: the toolkit can neither see nor prevent what the provider keeps or "
+    "how it uses it, and what was sent stays with {provider}. {ai} is told not to open secrets or personal data, but "
+    "that is an instruction, not a technical barrier. A change it makes to the project is detected and discards its "
+    "answer, but it is not reverted, and changes to ignored files are only counted. {scope} {local}The line allows the "
+    "AIs that the second validation lines (Architecture, Review, Testing) of your settings name, each whichever it is "
+    "at the time of a review or of a Testing cycle, not {ai} in particular. To stop, untick the line (- [ ]) or write "
+    "second-ai: off in the project's AGENTS.md or CLAUDE.md. If you agree, add this "
     "line yourself to ## Projects of ~/.config/ifdev-agent-team/config.md: {line}"
 )
 SCOPES = {

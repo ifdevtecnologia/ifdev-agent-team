@@ -1,5 +1,6 @@
-"""Validates the second AI's answer (decision record 0008, decision 9 and its amendment of 2026-12-05): one bounded
-JSON object of the closed schema of its kind, a review of a change or of an architecture proposal, or nothing at all.
+"""Validates the second AI's answer (decision record 0008, decision 9 and its amendments of 2026-12-05): one bounded
+JSON object of the closed schema of its kind, a review of a change or of an architecture proposal, or the verification
+of a change against its acceptance criteria, or nothing at all. It also reads the criteria given to a verification.
 Text comes out without control, bidirectional or invisible characters, and credential patterns are redacted, because
 the answer may be copied into a pull request. No field approves anything: the verdict of an architecture review is
 the second AI's opinion, as data."""
@@ -14,7 +15,16 @@ from ts_parse import INVISIBLE
 
 REVIEW = "review"
 ARCHITECTURE = "architecture"
+TESTING = "testing"
 MAX_ANSWER = 1024 * 1024
+# A practical bound for a verification, which has a state for each criterion besides the findings (decision 9 of the
+# amendment of issue #111).
+MAX_TESTING_ANSWER = 3 * 1024 * 1024
+MAX_CRITERIA = 50
+MAX_CRITERIA_FILE = 256 * 1024
+MAX_SUGGESTED = 30
+# The identifier of an acceptance criterion, unique also when the case is ignored.
+CRITERION_ID = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,15}")
 MAX_FINDINGS = 30
 MAX_REVIEWERS = 6
 MAX_QUESTIONS = 10
@@ -68,8 +78,16 @@ REVIEWER = {"name": str, "reason": str}
 QUESTION = {"question": str, "reason": str}
 CONFIRMATION = {"id": str, "status": str, "note": str}
 CONFIRMATION_CHOICES = {"status": ("fixed", "not_fixed", "unclear")}
+# A verification: one state for each criterion, the findings of a review and tests suggested in text only.
+TESTING_TOP = {"completed": bool, "summary": str, "criteria": list, "findings": list, "suggested_tests": list}
+CRITERION = {"id": str, "state": str, "basis": str, "evidence": str}
+STATES = ("met", "not_met", "blocked", "not_verifiable")
+BASES = ("executed", "read")
+SUGGESTED_TEST = {"criteria": list, "file": OPTIONAL_TEXT, "title": str, "description": str}
 BOUNDS = {"summary": MAX_TEXT, "title": MAX_TITLE, "explanation": MAX_TEXT, "suggestion": MAX_TEXT, "file": MAX_PATH,
-          "note": MAX_TEXT, "excerpt": MAX_TEXT, "reason": MAX_TEXT, "question": MAX_TEXT}
+          "note": MAX_TEXT, "excerpt": MAX_TEXT, "reason": MAX_TEXT, "question": MAX_TEXT, "evidence": MAX_TEXT,
+          "description": MAX_TEXT}
+REVIEW_CHOICES = {"kind": ("defect", "improvement"), "severity": ("high", "medium", "low")}
 
 
 class Schema(NamedTuple):
@@ -79,16 +97,18 @@ class Schema(NamedTuple):
     choices: dict[str, tuple[str, ...]]
     # Room for the largest result `run` prints, sent back whole as earlier findings, each character of text up to 12
     # bytes once escaped in ASCII (a surrogate pair): 30 findings of 4,700 characters are about 1.7 MB for a review,
-    # and of 6,700 characters about 2.4 MB for an architecture review.
+    # and of 6,700 characters about 2.4 MB for an architecture review. 0 for a kind without earlier findings.
     max_previous: int
+    # The largest answer, in bytes of UTF-8.
+    max_answer: int = MAX_ANSWER
 
 
 SCHEMAS = {
-    REVIEW: Schema(TOP, FINDING, {"kind": ("defect", "improvement"), "severity": ("high", "medium", "low")},
-                   2 * MAX_ANSWER),
+    REVIEW: Schema(TOP, FINDING, REVIEW_CHOICES, 2 * MAX_ANSWER),
     ARCHITECTURE: Schema(ARCHITECTURE_TOP, ARCHITECTURE_FINDING,
                          {"severity": ("critical", "high", "medium", "low"), "verdict": VERDICTS, "name": SPECIALIZED},
                          3 * MAX_ANSWER),
+    TESTING: Schema(TESTING_TOP, FINDING, {**REVIEW_CHOICES, "state": STATES, "basis": BASES}, 0, MAX_TESTING_ANSWER),
 }
 
 
@@ -98,6 +118,10 @@ class BadAnswer(Exception):
 
 class BadPrevious(Exception):
     """The earlier findings given to `run` are not valid. The message holds nothing of them."""
+
+
+class BadCriteria(Exception):
+    """The acceptance criteria given to `run` are not valid. The message holds nothing of them."""
 
 
 def clean(text: str) -> str:
@@ -137,6 +161,37 @@ def previous(data: bytes, kind: str) -> list[dict[str, Any]]:
         raise BadPrevious() from None
 
 
+def criteria(data: bytes) -> list[dict[str, str]]:
+    """The acceptance criteria in <data>, at most MAX_CRITERIA_FILE bytes of UTF-8: a JSON list of 1 to 50 objects with
+    exactly an "id" (CRITERION_ID, unique also when the case is ignored) and a "text" that is not blank, of at most
+    2000 characters, without hidden characters other than line breaks and tabs. Raises BadCriteria."""
+    try:
+        if len(data) > MAX_CRITERIA_FILE:
+            raise BadCriteria()
+
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
+    except (ValueError, RecursionError):
+        raise BadCriteria() from None
+
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_CRITERIA:
+        raise BadCriteria()
+
+    for item in value:
+        if not isinstance(item, dict) or item.keys() != {"id", "text"} or not isinstance(item["id"], str) \
+                or not CRITERION_ID.fullmatch(item["id"]) or not _criterion_text(item["text"]):
+            raise BadCriteria()
+
+    if len({item["id"].casefold() for item in value}) != len(value):
+        raise BadCriteria()
+
+    return value
+
+
+def _criterion_text(text: Any) -> bool:
+    return isinstance(text, str) and bool(text.strip()) and len(text) <= MAX_TEXT and not INVISIBLE.search(text) \
+        and all(character.isprintable() or character in "\n\t" for character in text)
+
+
 def _identified(items: list[Any], schema: Schema) -> list[dict[str, Any]]:
     findings = []
 
@@ -150,12 +205,14 @@ def _identified(items: list[Any], schema: Schema) -> list[dict[str, Any]]:
     return findings
 
 
-def validate(text: str, kind: str, previous: frozenset[str] | None = None) -> dict[str, Any]:
+def validate(text: str, kind: str, previous: frozenset[str] | None = None,
+             identifiers: tuple[str, ...] = ()) -> dict[str, Any]:
     """The answer of <kind> in <text>, validated and cleaned. With the identifiers of the earlier findings in
-    <previous>, the answer also has `confirmations`, and without them it must not. Raises BadAnswer."""
+    <previous>, the answer also has `confirmations`, and without them it must not. A verification has one state for
+    each criterion of <identifiers>, in that order. Raises BadAnswer."""
     schema = SCHEMAS[kind]
 
-    if len(text.encode("utf-8", "surrogatepass")) > MAX_ANSWER or RECORD_MARKER.search(text):
+    if len(text.encode("utf-8", "surrogatepass")) > schema.max_answer or RECORD_MARKER.search(text):
         raise BadAnswer()
 
     try:
@@ -170,14 +227,18 @@ def validate(text: str, kind: str, previous: frozenset[str] | None = None) -> di
 
     findings = [_finding(item, schema) for item in answer["findings"]]
     summary = _text(answer, "summary")
+    suggested = _suggested(answer["suggested_tests"], identifiers) if kind == TESTING else []
 
     # An empty list is a review only when the AI says it completed one, and says what it found.
-    if not findings and (answer["completed"] is not True or not summary.strip()):
+    if not findings and not suggested and (answer["completed"] is not True or not summary.strip()):
         raise BadAnswer()
 
     result = {"completed": answer["completed"], "summary": summary}
 
-    if kind == ARCHITECTURE:
+    if kind == TESTING:
+        result.update(criteria=_states(answer["criteria"], identifiers, schema), findings=findings,
+                      suggested_tests=suggested)
+    elif kind == ARCHITECTURE:
         # The verdict is data: nothing here or in the engine branches on it.
         result.update(verdict=answer["verdict"], findings=findings,
                       specialized_reviewers=_reviewers(answer["specialized_reviewers"], schema),
@@ -213,6 +274,47 @@ def _listed(items: list[Any], shape: dict[str, Any], limit: int, schema: Schema)
         listed.append({key: item[key] if key in schema.choices else _text(item, key) for key in shape})
 
     return listed
+
+
+def _states(items: list[Any], identifiers: tuple[str, ...], schema: Schema) -> list[dict[str, Any]]:
+    """Exactly one state for each criterion of <identifiers>, given in that order."""
+    states: dict[str, dict[str, Any]] = {}
+
+    for item in items:
+        _check_object(item, CRITERION, schema.choices)
+
+        if item["id"] not in identifiers or item["id"] in states:
+            raise BadAnswer()
+
+        states[item["id"]] = {"id": item["id"], "state": item["state"], "basis": item["basis"],
+                              "evidence": _text(item, "evidence")}
+
+    if len(states) != len(identifiers):
+        raise BadAnswer()
+
+    return [states[identifier] for identifier in identifiers]
+
+
+def _suggested(items: list[Any], identifiers: tuple[str, ...]) -> list[dict[str, Any]]:
+    """At most MAX_SUGGESTED tests described in text, each for 1 to 50 distinct criteria of <identifiers>."""
+    if len(items) > MAX_SUGGESTED:
+        raise BadAnswer()
+
+    suggested = []
+
+    for item in items:
+        _check_object(item, SUGGESTED_TEST, {})
+        named = item["criteria"]
+
+        if not 1 <= len(named) <= MAX_CRITERIA or not all(isinstance(name, str) and name in identifiers for name in named) \
+                or len(set(named)) != len(named):
+            raise BadAnswer()
+
+        suggested.append({"criteria": list(named),
+                          "file": None if item["file"] is None else _relative(_text(item, "file")),
+                          "title": _text(item, "title"), "description": _text(item, "description")})
+
+    return suggested
 
 
 def _confirmations(items: list[Any], previous: frozenset[str]) -> list[dict[str, Any]]:

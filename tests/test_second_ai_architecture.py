@@ -425,10 +425,11 @@ class UsageTests(ArchitectureTestCase):
             "with review": (["run", "--kind", "review", *base, "--base", self.base, "--proposal", str(self.proposal)],
                             "--proposal is only for --kind architecture"),
             "base with architecture": (["run", "--kind", "architecture", *base, "--proposal", str(self.proposal), "--base", self.base],
-                                       "--base is only for --kind review"),
+                                       "--base is only for --kind review or testing"),
             "repeated proposal": (["run", "--kind", "architecture", *base, "--proposal", str(self.proposal), "--proposal",
                                    str(self.proposal)], "missing or unknown arguments"),
-            "testing": (["run", "--kind", "testing", *base, "--base", self.base], "only --kind review or architecture is supported"),
+            "criteria with architecture": (["run", "--kind", "architecture", *base, "--proposal", str(self.proposal), "--criteria",
+                                           str(self.brief)], "--criteria is only for --kind testing"),
         }
 
         for name, (arguments, message) in cases.items():
@@ -530,7 +531,7 @@ class PlanTests(ArchitectureTestCase):
 
         self.assertEqual(list(second), ["architecture", "review", "testing"])
         self.assertEqual(second["architecture"], {"state": "ready", "reason": None, "ai": "codex", "model": MODEL, "effort": "high",
-                                                  "read_scope": "project_only"})
+                                                  "read_scope": "project_only", "sandbox": "read_only"})
         self.lines(REVIEW_LINE)
         self.assertEqual(self.plan()["second_validation"]["architecture"], {"state": "off", "reason": "off"})
         self.lines(ARCHITECTURE_LINE, "- [ ] Review: Codex")
@@ -568,7 +569,7 @@ class PlanTests(ArchitectureTestCase):
 
                 for part in ("At each review of an architecture proposal", "the decision to make and its scope", "the proposal, whole",
                              "the commit the project is at (HEAD)", "told not to open the files outside this folder that the proposal names",
-                             "The line allows the AIs that the second validation lines (Architecture, Review) of your settings name",
+                             "The line allows the AIs that the second validation lines (Architecture, Review, Testing) of your settings name",
                              "whichever it is at the time of a review", "not Codex in particular"):
                     self.assertIn(part, text)
 
@@ -754,12 +755,12 @@ class DocumentationTests(unittest.TestCase):
                      "Remove the brief, the findings file and their directory once the run returns",
                      "neither holds secrets or real personal data: when the proposal contains any, replace them with synthetic "
                      "values in both copies, the one given to the `architecture-reviewer` and the file, or do not run and report "
-                     "the reason", "6. Architecture or Review `not_run` with the reason `no_consent`",
-                     "one text and one line cover both kinds", "both verdicts side by side",
+                     "the reason", "6. Architecture, Review or Testing `not_run` with the reason `no_consent`",
+                     "one text and one line cover every kind", "both verdicts side by side",
                      "marked as the `architecture-reviewer`'s, the second AI's or both", "a divergences section",
                      "your decision on each finding that only the second AI raised, with its reason",
                      "go back to the `architect` before the owner", "is not an approval, and only the owner decides",
-                     '"architecture second validation did not run: <reason>"', "it never blocks", "ask the user before each run, of either kind",
+                     '"architecture second validation did not run: <reason>"', "it never blocks", "ask the user before each run, of any kind",
                      "compared with its default branch", "A proposal that only plans such a change does not count"):
             self.assertIn(part, skill)
 
@@ -767,8 +768,8 @@ class DocumentationTests(unittest.TestCase):
 
     def test_the_always_loaded_sentence_covers_architecture_proposals(self) -> None:
         # AC23
-        sentence = ("another AI also reviews the change and each architecture proposal, which never replaces a role, approves "
-                    "or blocks the delivery.")
+        # #111 added the Testing cycle to the same sentence.
+        sentence = "another AI also reviews the change and each architecture proposal and checks the change"
 
         for rel in ("core/instructions.md", "dist/claude/CLAUDE.md", "dist/codex/AGENTS.md"):
             text = self.read(rel)
@@ -786,11 +787,11 @@ class DocumentationTests(unittest.TestCase):
                      "### The review of an architecture proposal", "approves nothing", "`approved_with_reservations`",
                      "`change_too_large`, which cannot occur", "uncommitted changes are part of what it reads",
                      "at most 2 MiB for a review and 3 MiB for an architecture review", "`--proposal` (architecture only, required)",
-                     "| Codex | yes | Architecture, Review, Testing |", "the same line covers both kinds",
+                     "| Codex | yes | Architecture, Review, Testing |", "the same line covers every kind",
                      "refused by a toolkit older than this one", "whichever AI the Architecture line names",
                      "replaces them with synthetic values in both copies, the one the `architecture-reviewer` gets and the file, "
                      "or does not run", "the main agent removes that directory once the run returns",
-                     "it asks you before each run of either kind"):
+                     "it asks you before each run of any kind"):
             self.assertIn(part, guide)
 
     def test_the_decision_records_hold_the_accepted_amendments(self) -> None:

@@ -76,7 +76,7 @@ Exit status of get: 0 value printed, 1 unusable variable, file or HOME, 2 usage 
 """
 NOT_SUPPORTED = "not supported yet"
 # The second validations that the second-ai engine of the same checkout runs.
-RUN_SECOND = ("Architecture", "Review")
+RUN_SECOND = ("Architecture", "Review", "Testing")
 RUNS_SECOND = "runs when another AI conducts, in an allowed project"
 PRINCIPAL = "the principal AI"
 NOT_USED = f"{SHOWN_PATH}: not usable, so nothing in it is used"
@@ -171,9 +171,9 @@ def _operational_lines(settings: Settings) -> list[str]:
 
 def _settings_lines(settings: Settings) -> list[str]:
     return [
-        "Only the second validations of Architecture and Review change a session yet: another AI, a model or an effort",
-        f"for a phase and the second validation of Testing are {NOT_SUPPORTED}, and the notifications, the process",
-        "metrics and the benchmark do not read it yet.",
+        "Only the second validations of Architecture, Review and Testing change a session yet: another AI, a model or",
+        f"an effort for a phase and new tests written by the second validation of Testing are {NOT_SUPPORTED}, and the",
+        "notifications, the process metrics and the benchmark do not read it yet.",
         "",
         "AIs:",
         *(_ai_line(name, settings.ais.get(name, False)) for name in KNOWN_AIS),

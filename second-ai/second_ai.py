@@ -108,6 +108,8 @@ Usage: second_ai.py check
                         [--previous <findings>]
        second_ai.py run --kind architecture --conductor <ai> --repo <directory> --brief <file>
                         --proposal <file> [--previous <findings>]
+       second_ai.py run --kind testing --conductor <ai> --repo <directory> --base <commit> --brief <file>
+                        --criteria <file>
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
@@ -115,21 +117,26 @@ Usage: second_ai.py check
   -h, --help  show this help
 
 <ai> is the AI that conducts the session (claude, codex, cursor or antigravity). The --brief <file> holds the
-objective and the acceptance criteria (for architecture, also the decision to make and the scope), in UTF-8, at most
-64 KiB; the --proposal <file> holds the architecture proposal, in UTF-8, at most 256 KiB. <findings> is a JSON file,
-at most 2 MiB (3 MiB for architecture), with the findings of the second AI's earlier answer of the same kind, each
-with an "id" S1, S2...: the answer then confirms each one. Run it with the system's python3 -I -S -B, outside a
-virtual environment. Exit status: 0 for a check without problems, any plan and any run result (also "not_run"), 1
-problems of the file (check), 2 usage or output error, or a refused interpreter or installation (plan and run), 70
-unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
+objective and the acceptance criteria (for architecture, also the decision to make and the scope; for testing, only
+the objective), in UTF-8, at most 64 KiB; the --proposal <file> holds the architecture proposal, in UTF-8, at most
+256 KiB; the --criteria <file> holds the acceptance criteria of testing, a JSON list of 1 to 50 objects with exactly
+an "id" and a "text", at most 256 KiB. <findings> is a JSON file, at most 2 MiB (3 MiB for architecture), with the
+findings of the second AI's earlier answer of the same kind, each with an "id" S1, S2...: the answer then confirms
+each one. Run it with the system's python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check
+without problems, any plan and any run result (also "not_run"), 1 problems of the file (check), 2 usage or output
+error, or a refused interpreter or installation (plan and run), 70 unexpected internal error (nothing else is
+printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
-# The options each kind of run requires; the options of the other kind are refused.
+# The options each kind of run requires; the options of the other kinds are refused (OWNERS).
 RUN_OPTIONS = {
     "review": ("--kind", "--conductor", "--repo", "--base", "--brief"),
     "architecture": ("--kind", "--conductor", "--repo", "--brief", "--proposal"),
+    "testing": ("--kind", "--conductor", "--repo", "--base", "--brief", "--criteria"),
 }
-OPTIONAL_RUN_OPTIONS = ("--previous",)
+# The kinds each option that not every kind requires belongs to.
+OWNERS = {"--base": ("review", "testing"), "--proposal": ("architecture",), "--criteria": ("testing",),
+          "--previous": ("review", "architecture")}
 _PRIVATE: "dict[int, bool]" = {}
 
 
@@ -202,8 +209,20 @@ def _previous(path: "str | None", kind: str) -> "list | None":
         raise _Usage("the previous findings are not valid") from None
 
 
+def _criteria(path: "str | None") -> "list | None":
+    if path is None:
+        return None
+
+    import sa_answer
+
+    try:
+        return sa_answer.criteria(_read(path, "criteria file", sa_answer.MAX_CRITERIA_FILE))
+    except sa_answer.BadCriteria:
+        raise _Usage("the criteria are not valid") from None
+
+
 def _run_options(arguments: "list[str]") -> "dict[str, str]":
-    """The options of `run`, checked for its kind: the second validation of Testing comes in a later release."""
+    """The options of `run`, checked for its kind."""
     pairs = dict(zip(arguments[::2], arguments[1::2]))
     kind = pairs.get("--kind")
 
@@ -211,13 +230,15 @@ def _run_options(arguments: "list[str]") -> "dict[str, str]":
         raise _Usage("missing or unknown arguments")
 
     if kind not in RUN_OPTIONS:
-        raise _Usage("only --kind review or architecture is supported")
+        raise _Usage("only --kind review, architecture or testing is supported")
 
-    for other, owner in (("--proposal", "architecture"), ("--base", "review")):
-        if other in pairs and kind != owner:
-            raise _Usage(f"{other} is only for --kind {owner}")
+    for other, owners in OWNERS.items():
+        if other in pairs and kind not in owners:
+            raise _Usage(f"{other} is only for --kind {' or '.join(owners)}")
 
-    return _options(arguments, RUN_OPTIONS[kind], OPTIONAL_RUN_OPTIONS)
+    optional = tuple(name for name, owners in OWNERS.items() if kind in owners and name not in RUN_OPTIONS[kind])
+
+    return _options(arguments, RUN_OPTIONS[kind], optional)
 
 
 def _check_installation(adapter_directory: str) -> None:
@@ -300,9 +321,10 @@ def _help(arguments: "list[str]") -> bool:
 
 
 def main(arguments: "list[str]", home: "str | None" = None, *, adapter_directory: "str | None" = None,
-         timeout_seconds: "float | None" = None) -> int:
-    """<home>, <adapter_directory> and <timeout_seconds> are for tests only: nothing in argv or the environment can
-    set them."""
+         timeout_seconds: "float | None" = None, writable_refused: "tuple[str, ...] | None" = None,
+         platform: "str | None" = None) -> int:
+    """<home>, <adapter_directory>, <timeout_seconds>, <writable_refused> and <platform> are for tests only (see
+    sa_run.Options): nothing in argv or the environment can set them."""
     if _help(arguments):
         print(USAGE, end="")
 
@@ -321,15 +343,14 @@ def main(arguments: "list[str]", home: "str | None" = None, *, adapter_directory
         return USAGE_ERROR
 
     try:
-        return _engine(command, rest, home, adapter_directory or RUNTIME, timeout_seconds)
+        return _engine(command, rest, home, adapter_directory or RUNTIME, (timeout_seconds, writable_refused, platform))
     except _Refused as error:
         print(f"error: {error}", file=sys.stderr)
 
         return USAGE_ERROR
 
 
-def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directory: str,
-            timeout_seconds: "float | None") -> int:
+def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directory: str, overrides: tuple) -> int:
     """plan or run. The installation is checked before the engine is loaded, unless the process already did."""
     if not _SourceFinder.verify:
         _check(adapter_directory)
@@ -337,7 +358,8 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
     import sa_gate
     import sa_run
 
-    options = sa_run.Options(home, adapter_directory, timeout_seconds, read_source)
+    timeout_seconds, writable_refused, platform = overrides
+    options = sa_run.Options(home, adapter_directory, timeout_seconds, read_source, writable_refused, platform)
 
     try:
         if command == "plan":
@@ -357,7 +379,8 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
 
             request = sa_run.Request(kind, values["--conductor"], values["--repo"], _text(values["--brief"], "brief", MAX_BRIEF),
                                      base=values.get("--base"), proposal=_proposal(values.get("--proposal")),
-                                     previous=_previous(values.get("--previous"), kind))
+                                     previous=_previous(values.get("--previous"), kind),
+                                     criteria=_criteria(values.get("--criteria")))
             _print(sa_run.run(request, options))
     except (_Usage, sa_run.UsageProblem) as error:
         print(f"error: {error}\n{USAGE}", end="", file=sys.stderr)

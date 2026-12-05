@@ -120,7 +120,7 @@ class GateTests(EngineTestCase):
         self.assertEqual(sorted(path.name for path in RUNTIME.glob("sa_adapter_*.py")), ["sa_adapter_codex.py"])
         self.assertEqual(self.plan(adapters=RUNTIME)["second_validation"]["review"],
                          {"state": "ready", "reason": None, "ai": "codex", "model": MODEL, "effort": "medium",
-                          "read_scope": "user_files"})
+                          "read_scope": "user_files", "sandbox": "read_only"})
         self.assert_not_run(self.run_review(adapters=RUNTIME), "unsafe_tool_home")
         self.assert_nothing_started()
 
@@ -315,8 +315,9 @@ class PlanTests(EngineTestCase):
         self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
         self.assert_nothing_started()
         self.assertEqual(plan["second_validation"]["review"], {"state": "ready", "reason": None, "ai": "codex", "model": MODEL,
-                                                               "effort": "medium", "read_scope": "project_only"})
-        self.assertEqual(plan["second_validation"]["testing"], {"state": "off"})
+                                                               "effort": "medium", "read_scope": "project_only",
+                                                               "sandbox": "read_only"})
+        self.assertEqual(plan["second_validation"]["testing"], {"state": "off", "reason": "off", "writing": False})
         self.assertEqual(plan["project"], {"consent": "allowed", "path": str(self.repo), "origin": ORIGIN, "opt_out": False,
                                            "proposed_line": None, "consent_text": None})
 
@@ -330,7 +331,8 @@ class PlanTests(EngineTestCase):
         self.assertEqual(phases["Design"], {"state": "principal", "ai": "claude"})
         self.assertEqual(phases["Review"], {"state": "not_supported_yet", "ai": "codex", "model": None, "effort": None})
         self.assertEqual(phases["Testing"]["state"], "not_supported_yet")
-        self.assertEqual(self.plan()["second_validation"]["testing"], {"state": "not_supported_yet"})
+        # #111: the second validation of Testing is evaluated like the other lines.
+        self.assertEqual(self.plan()["second_validation"]["testing"]["state"], "ready")
 
     def test_an_unlisted_project_gets_a_line_that_reads_back_as_its_path_and_origin(self) -> None:
         # F10
@@ -407,10 +409,11 @@ class ProcessTests(EngineTestCase):
             self.assertNotIn(name, record["env"])
             self.assertNotIn(value, json.dumps(record["env"]))
 
-        scratch = Path(record["cwd"]).parent
-        self.assertEqual(record["env"]["HOME"], str(scratch / "home"))
+        # #111: HOME and TMPDIR are inside the working directory.
+        work = Path(record["cwd"])
+        self.assertEqual(record["env"]["HOME"], str(work / "home"))
         self.assertEqual((record["home_entries"], record["home_mode"]), ([], 0o700))
-        self.assertEqual(record["env"]["TMPDIR"], str(scratch / "tmp"))
+        self.assertEqual(record["env"]["TMPDIR"], str(work / "tmp"))
         self.assertEqual(record["env"]["PATH"], f"{self.bin}:/usr/bin:/bin")
 
     def test_the_child_starts_in_a_new_private_empty_directory_outside_the_repository(self) -> None:
@@ -422,7 +425,8 @@ class ProcessTests(EngineTestCase):
         self.assertNotEqual(first["cwd"], second["cwd"])
 
         for record in (first, second):
-            self.assertEqual((record["cwd_entries"], record["cwd_mode"], record["parent_mode"]), ([], 0o700, 0o700))
+            self.assertEqual((sorted(record["cwd_entries"]), record["cwd_mode"], record["parent_mode"]),
+                             (["home", "tmp"], 0o700, 0o700))
             self.assertTrue(record["cwd"].startswith(f"{self.scratch_base}/ifdev-second-ai-"), record["cwd"])
             self.assertFalse(record["cwd"].startswith(str(self.repo)))
             self.assertFalse(os.path.exists(record["cwd"]))
