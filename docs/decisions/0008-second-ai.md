@@ -2,6 +2,8 @@
 
 - **Status:** Accepted (2026-12-01)
 - **Amended by:** 0009 (settings file, code location and consent).
+- **Amended by:** the amendment of 2026-12-05 (issue #124, accepted by the owner on 2026-12-05): the second
+  validation of Architecture, a review of each architecture proposal (decisions 4, 9 and 12).
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).
 - **Approval:** the owner approved this decision on 2026-12-01, after changing the proposal: the second AI works on the real repository, read-only, instead of a filtered copy. Starting its process in a scratch directory (decision 5) is the architect's reading of that answer.
@@ -55,6 +57,27 @@ What the second AI sees:
    list of changed files and the diff of tracked and new, non-ignored files. A large diff is replaced
    by the list, explicitly. A digest identifies the change. No sensitive-path filter applies; the AI
    is told not to open or quote credentials or real personal data, as every role is.
+
+   **Amendment (2026-12-05, issue #124).** The engine also reviews an architecture proposal, with the
+   same engine, adapter, gates, scratch directory and repository comparison, and its own kind:
+   `run --kind architecture --brief <file> --proposal <file>`, without `--base`. Decision 4 now
+   applies per kind. For an architecture proposal the runtime sends by standard input only the
+   brief (objective, criteria, decision to make and scope), the proposal (UTF-8, at most 256 KiB,
+   not empty), the absolute path of the repository and the commit `HEAD` points to (or that there is
+   none yet), the brief and the proposal in blocks with a random code of the run; no list of files,
+   no diff, and no file the proposal cites. The AI reads the working tree itself, uncommitted changes
+   included; the digest identifies only `HEAD` and the proposal. For both kinds, the prompt tells the
+   AI to read only inside the repository and to report, without opening it, a path outside it that
+   the data names (in `open_questions`, or in a review's summary); that is an instruction, and the
+   adapter's read scope still applies. The role of an architecture review is a summary of the
+   `architecture-reviewer`'s assessment points, verdicts and severities kept inside the engine, which
+   does not read agent files at run time; a test keeps it equal to the agent's file. Every gate of a
+   review applies in the same order, the repository's own clean or process filters included
+   (`unsafe_filters`), although no `git diff` runs: one sequence of gates and one meaning of `plan`
+   for both kinds, at the cost of a needless refusal in a repository that defines such a filter.
+   `change_too_large` cannot occur. Each kind has its own line in the settings (0009), decides only
+   for itself, and is evaluated separately by `plan`; the same project line allows both. The status
+   of this record stays Accepted.
 5. **Access.** The AI reads the real repository, ignored files included, through a read-only sandbox.
    Its process starts in an empty private scratch directory, so the project's tool configuration,
    hooks and servers are not loaded automatically [A] and its instruction files are read as project
@@ -101,6 +124,18 @@ What the second AI sees:
    patterns redacted. The main agent lists each problem once, checks findings raised only by the
    second AI and decides. A model mismatch discards the result; an unreported model is stated as not
    confirmed, and nothing is swapped.
+
+   **Amendment (2026-12-05, issue #124).** The schema is closed per kind. A review's answer is
+   unchanged. An architecture review's answer has exactly `completed`, `summary`, `verdict`
+   (`approved`, `approved_with_reservations` or `redo`), `findings` (at most 30, each with a severity
+   `critical`, `high`, `medium` or `low`, an excerpt of the proposal or null, a relative file or
+   null, a title, an explanation and a suggestion), `specialized_reviewers` (at most 6, each named
+   once among the six specialized reviewers, with a reason) and `open_questions` (at most 10, each
+   with a reason), with the same bounds, cleaning, redaction and refusal of a record marker. Earlier
+   findings (`--previous`) use the schema of their kind, up to 2 MiB for a review and 3 MiB for an
+   architecture review. The result keeps `"v": 1`: it only gains the `architecture` kind, and a
+   review's result is unchanged and has no verdict. No check ties the verdict to the findings. The
+   status of this record stays Accepted.
 10. **Tests.** The second AI never writes in the project. New test files return as data and enter only
     after the answer and the repository comparison pass, only in the project's existing test
     locations, rejected as a set on any violation, and are reviewed before anyone runs them. Testing
@@ -109,6 +144,13 @@ What the second AI sees:
     runtime, and the prompt forbids team roles, other AIs, records and publishing.
 12. **Not run.** Every reason is explicit and from a closed list. "Not run" never counts as approval,
     is not a check of the `testing` rule, and COMPLETE stays possible with the notice.
+
+    **Amendment (2026-12-05, issue #124).** The owner asked for a verdict in the review of an
+    architecture proposal, so the rule that no result has an approval field becomes: no field
+    approves anything. The `verdict` is the second AI's non-binding opinion, carried as data; the
+    engine never branches on it and the status stays `done` or `not_run`. A `done` with `approved`,
+    or with no findings, approves nothing; only the owner decides, and a "not run" never counts. The
+    status of this record stays Accepted.
 13. **Records.** No new process metrics record. The text of the skill and the always-loaded sentence
     do not mention the instrument, because the benchmark isolation refuses unknown mentions [V].
 

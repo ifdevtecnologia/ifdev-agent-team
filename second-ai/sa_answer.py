@@ -1,24 +1,27 @@
-"""Validates the second AI's answer (decision record 0008, decision 9): one bounded JSON object of a closed schema,
-or nothing at all. Text comes out without control, bidirectional or invisible characters, and credential patterns
-are redacted, because the answer may be copied into a pull request."""
+"""Validates the second AI's answer (decision record 0008, decision 9 and its amendment of 2026-12-05): one bounded
+JSON object of the closed schema of its kind, a review of a change or of an architecture proposal, or nothing at all.
+Text comes out without control, bidirectional or invisible characters, and credential patterns are redacted, because
+the answer may be copied into a pull request. No field approves anything: the verdict of an architecture review is
+the second AI's opinion, as data."""
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 from ts_parse import INVISIBLE
 
+REVIEW = "review"
+ARCHITECTURE = "architecture"
 MAX_ANSWER = 1024 * 1024
 MAX_FINDINGS = 30
+MAX_REVIEWERS = 6
+MAX_QUESTIONS = 10
 MAX_TITLE = 200
 MAX_TEXT = 2000
 MAX_PATH = 500
 MAX_LINE = 10_000_000
-# Room for the largest result `run` prints, sent back whole: 30 findings of 4,700 characters of text, each character
-# up to 12 bytes once escaped in ASCII (a surrogate pair), are about 1.7 MB.
-MAX_PREVIOUS = 2 * MAX_ANSWER
 # The identifier the main agent gives each finding of the earlier answer.
 PREVIOUS_ID = re.compile(r"S[1-9][0-9]{0,2}")
 # The marker of a record block of the toolkit's process instrument: an answer must never carry one.
@@ -49,14 +52,44 @@ LABELLED = (
 )
 REDACTED = "[redacted]"
 
+OPTIONAL_TEXT = (str, type(None))
 TOP = {"completed": bool, "summary": str, "findings": list}
-FINDING = {"kind": str, "severity": str, "file": (str, type(None)), "line": (int, type(None)), "title": str,
+FINDING = {"kind": str, "severity": str, "file": OPTIONAL_TEXT, "line": (int, type(None)), "title": str,
            "explanation": str, "suggestion": str}
+# The verdicts and severities of the architecture-reviewer role, and the specialized reviewers it may point to.
+VERDICTS = ("approved", "approved_with_reservations", "redo")
+SPECIALIZED = ("security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer", "performance-reviewer",
+               "ux-reviewer")
+ARCHITECTURE_TOP = {"completed": bool, "summary": str, "verdict": str, "findings": list,
+                    "specialized_reviewers": list, "open_questions": list}
+ARCHITECTURE_FINDING = {"severity": str, "excerpt": OPTIONAL_TEXT, "file": OPTIONAL_TEXT, "title": str,
+                        "explanation": str, "suggestion": str}
+REVIEWER = {"name": str, "reason": str}
+QUESTION = {"question": str, "reason": str}
 CONFIRMATION = {"id": str, "status": str, "note": str}
-CHOICES = {"kind": ("defect", "improvement"), "severity": ("high", "medium", "low"),
-           "status": ("fixed", "not_fixed", "unclear")}
+CONFIRMATION_CHOICES = {"status": ("fixed", "not_fixed", "unclear")}
 BOUNDS = {"summary": MAX_TEXT, "title": MAX_TITLE, "explanation": MAX_TEXT, "suggestion": MAX_TEXT, "file": MAX_PATH,
-          "note": MAX_TEXT}
+          "note": MAX_TEXT, "excerpt": MAX_TEXT, "reason": MAX_TEXT, "question": MAX_TEXT}
+
+
+class Schema(NamedTuple):
+    top: dict[str, Any]
+    finding: dict[str, Any]
+    # The closed values of the keys that have them.
+    choices: dict[str, tuple[str, ...]]
+    # Room for the largest result `run` prints, sent back whole as earlier findings, each character of text up to 12
+    # bytes once escaped in ASCII (a surrogate pair): 30 findings of 4,700 characters are about 1.7 MB for a review,
+    # and of 6,700 characters about 2.4 MB for an architecture review.
+    max_previous: int
+
+
+SCHEMAS = {
+    REVIEW: Schema(TOP, FINDING, {"kind": ("defect", "improvement"), "severity": ("high", "medium", "low")},
+                   2 * MAX_ANSWER),
+    ARCHITECTURE: Schema(ARCHITECTURE_TOP, ARCHITECTURE_FINDING,
+                         {"severity": ("critical", "high", "medium", "low"), "verdict": VERDICTS, "name": SPECIALIZED},
+                         3 * MAX_ANSWER),
+}
 
 
 class BadAnswer(Exception):
@@ -83,12 +116,14 @@ def clean(text: str) -> str:
     return text
 
 
-def previous(data: bytes) -> list[dict[str, Any]]:
-    """The earlier findings of the second AI in <data>: {"findings": [...]}, at most 30, each a finding of the answer
-    with its own identifier "S<n>", at most MAX_PREVIOUS bytes in UTF-8. They come out validated and cleaned like an
-    answer. Raises BadPrevious."""
+def previous(data: bytes, kind: str) -> list[dict[str, Any]]:
+    """The earlier findings of the second AI in <data>, for an answer of <kind>: {"findings": [...]}, at most 30, each a
+    finding of that kind's answer with its own identifier "S<n>", at most the schema's max_previous bytes in UTF-8.
+    They come out validated and cleaned like an answer. Raises BadPrevious."""
+    schema = SCHEMAS[kind]
+
     try:
-        if len(data) > MAX_PREVIOUS:
+        if len(data) > schema.max_previous:
             raise BadAnswer()
 
         value = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
@@ -97,12 +132,12 @@ def previous(data: bytes) -> list[dict[str, Any]]:
                 or len(value["findings"]) > MAX_FINDINGS:
             raise BadAnswer()
 
-        return _identified(value["findings"])
+        return _identified(value["findings"], schema)
     except (BadAnswer, ValueError, RecursionError):
         raise BadPrevious() from None
 
 
-def _identified(items: list[Any]) -> list[dict[str, Any]]:
+def _identified(items: list[Any], schema: Schema) -> list[dict[str, Any]]:
     findings = []
 
     for item in items:
@@ -110,14 +145,16 @@ def _identified(items: list[Any]) -> list[dict[str, Any]]:
                 or any(item["id"] == found["id"] for found in findings):
             raise BadAnswer()
 
-        findings.append({"id": item["id"], **_finding({key: value for key, value in item.items() if key != "id"})})
+        findings.append({"id": item["id"], **_finding({key: value for key, value in item.items() if key != "id"}, schema)})
 
     return findings
 
 
-def validate(text: str, previous: frozenset[str] | None = None) -> dict[str, Any]:
-    """The answer in <text>, validated and cleaned. With the identifiers of the earlier findings in <previous>, the
-    answer also has `confirmations`, and without them it must not. Raises BadAnswer."""
+def validate(text: str, kind: str, previous: frozenset[str] | None = None) -> dict[str, Any]:
+    """The answer of <kind> in <text>, validated and cleaned. With the identifiers of the earlier findings in
+    <previous>, the answer also has `confirmations`, and without them it must not. Raises BadAnswer."""
+    schema = SCHEMAS[kind]
+
     if len(text.encode("utf-8", "surrogatepass")) > MAX_ANSWER or RECORD_MARKER.search(text):
         raise BadAnswer()
 
@@ -126,19 +163,27 @@ def validate(text: str, previous: frozenset[str] | None = None) -> dict[str, Any
     except (ValueError, RecursionError):
         raise BadAnswer() from None
 
-    _check_object(answer, TOP if previous is None else {**TOP, "confirmations": list})
+    _check_object(answer, schema.top if previous is None else {**schema.top, "confirmations": list}, schema.choices)
 
     if len(answer["findings"]) > MAX_FINDINGS:
         raise BadAnswer()
 
-    findings = [_finding(item) for item in answer["findings"]]
+    findings = [_finding(item, schema) for item in answer["findings"]]
     summary = _text(answer, "summary")
 
     # An empty list is a review only when the AI says it completed one, and says what it found.
     if not findings and (answer["completed"] is not True or not summary.strip()):
         raise BadAnswer()
 
-    result = {"completed": answer["completed"], "summary": summary, "findings": findings}
+    result = {"completed": answer["completed"], "summary": summary}
+
+    if kind == ARCHITECTURE:
+        # The verdict is data: nothing here or in the engine branches on it.
+        result.update(verdict=answer["verdict"], findings=findings,
+                      specialized_reviewers=_reviewers(answer["specialized_reviewers"], schema),
+                      open_questions=_listed(answer["open_questions"], QUESTION, MAX_QUESTIONS, schema))
+    else:
+        result["findings"] = findings
 
     if previous is not None:
         result["confirmations"] = _confirmations(answer["confirmations"], previous)
@@ -146,12 +191,36 @@ def validate(text: str, previous: frozenset[str] | None = None) -> dict[str, Any
     return result
 
 
+def _reviewers(items: list[Any], schema: Schema) -> list[dict[str, Any]]:
+    """The specialized reviewers, each named once."""
+    reviewers = _listed(items, REVIEWER, MAX_REVIEWERS, schema)
+
+    if len({reviewer["name"] for reviewer in reviewers}) != len(reviewers):
+        raise BadAnswer()
+
+    return reviewers
+
+
+def _listed(items: list[Any], shape: dict[str, Any], limit: int, schema: Schema) -> list[dict[str, Any]]:
+    """At most <limit> objects of <shape>, whose keys are text or a closed value of <schema>."""
+    if len(items) > limit:
+        raise BadAnswer()
+
+    listed = []
+
+    for item in items:
+        _check_object(item, shape, schema.choices)
+        listed.append({key: item[key] if key in schema.choices else _text(item, key) for key in shape})
+
+    return listed
+
+
 def _confirmations(items: list[Any], previous: frozenset[str]) -> list[dict[str, Any]]:
     """One confirmation at most for each earlier finding, of an identifier that <previous> holds."""
     confirmations = []
 
     for item in items:
-        _check_object(item, CONFIRMATION)
+        _check_object(item, CONFIRMATION, CONFIRMATION_CHOICES)
 
         if item["id"] not in previous or any(item["id"] == found["id"] for found in confirmations):
             raise BadAnswer()
@@ -170,16 +239,16 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pairs)
 
 
-def _check_object(value: Any, schema: dict[str, Any]) -> None:
-    if not isinstance(value, dict) or value.keys() != schema.keys():
+def _check_object(value: Any, shape: dict[str, Any], choices: dict[str, tuple[str, ...]]) -> None:
+    if not isinstance(value, dict) or value.keys() != shape.keys():
         raise BadAnswer()
 
-    for key, kind in schema.items():
+    for key, kind in shape.items():
         # bool is an int in Python, and must not pass as a line number.
         if not isinstance(value[key], kind) or (isinstance(value[key], bool) and kind is not bool):
             raise BadAnswer()
 
-        if key in CHOICES and value[key] not in CHOICES[key]:
+        if key in choices and value[key] not in choices[key]:
             raise BadAnswer()
 
 
@@ -198,14 +267,18 @@ def _text(value: dict[str, Any], key: str) -> str:
     return text
 
 
-def _finding(item: Any) -> dict[str, Any]:
-    _check_object(item, FINDING)
+def _finding(item: Any, schema: Schema) -> dict[str, Any]:
+    _check_object(item, schema.finding, schema.choices)
 
-    if item["line"] is not None and not 1 <= item["line"] <= MAX_LINE:
+    if item.get("line") is not None and not 1 <= item["line"] <= MAX_LINE:
         raise BadAnswer()
 
-    finding = {key: item[key] for key in ("kind", "severity", "line")}
+    finding = {key: item[key] for key in schema.finding if key in schema.choices or key == "line"}
     finding.update({key: _text(item, key) for key in ("title", "explanation", "suggestion")})
+
+    if "excerpt" in schema.finding:
+        finding["excerpt"] = None if item["excerpt"] is None else _text(item, "excerpt")
+
     finding["file"] = None if item["file"] is None else _relative(_text(item, "file"))
 
     return finding

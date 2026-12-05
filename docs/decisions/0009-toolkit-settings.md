@@ -6,6 +6,8 @@
   was amended by the owner on 2026-12-02, after review.
 - **Approval:** the owner chose the format, path, title, installer seeding, hand-written consent and
   no `ai.md` support on 2026-12-02; two independent reviews.
+- **Amended by:** the amendment of 2026-12-05 (issue #124, accepted by the owner on 2026-12-05): the
+  `Architecture` line of `## Second validation`.
 
 ## Context
 
@@ -91,7 +93,7 @@ file inside the checkout was rejected because the active agent can write it and 
 |---|---|---|---|---|
 | AIs | `- [x] Name` or `- [ ] Name` | Claude, Codex; Cursor and Antigravity known but cannot be ticked [none ticked] | — | — |
 | Phases | `- Phase: AI[, model \`m\`][, effort \`e\`]` | Phase is one of Analysis, Architecture, Design, Implementation, Review, Testing; AI is Claude or Codex and must be ticked; model `[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}`; effort from the registry; may name the principal AI, model or effort "not supported yet" [principal AI] | — | — |
-| Second validation | `- [x] Review: Codex…`, `- [x] Testing: Codex…`, `- [x] Testing may write new tests` | Codex only, must be ticked; new tests need a ticked Testing [off] | — | — |
+| Second validation | `- [x] Architecture: Codex…`, `- [x] Review: Codex…`, `- [x] Testing: Codex…`, `- [x] Testing may write new tests` | Codex only, must be ticked; new tests need a ticked Testing [off] | — | — |
 | Limits | `- Timeout: n minutes` | 1–60 [20] | — | — |
 | Projects | `- [x] \`path\` origin \`origin\``, `- [ ] \`path\`` | absolute normalized path (no `~`, `.`, `..`, `//`, final `/`), compared exactly with the realpath of the main worktree (parent of `git rev-parse --git-common-dir`); origin is `host/owner/repo` or `none`; identity = the path string; a repeat is refused [none allowed] | — | — |
 | Process metrics | `- Local directory: \`path\`` | absolute normalized [none] | `metrics.dir` | `PROCESS_METRICS_DIR` |
@@ -101,6 +103,19 @@ file inside the checkout was rejected because the active agent can write it and 
 | Benchmark | `- Tasks directory: \`path\`` | absolute normalized [none] | `bench.tasks-dir` | `BENCH_TASKS_DIR` |
 
 Codex efforts remain an assumption until confirmed with the real tool.
+
+**Amendment (2026-12-05, issue #124).** `## Second validation` gains its own line
+``- [x] Architecture: Codex[, model `m`][, effort `e`]``, for the review of each architecture
+proposal by another AI (0008, amendment of the same date), independent of the Review line: each
+line switches on only its own kind. It follows the grammar of the other lines: a new capability,
+`second_architecture`, that only Codex has (Claude gives "this AI cannot be used in this line"),
+an AI that must be ticked in `## AIs`, and no repeat. The messages that list the lines now name
+Architecture, Review and Testing, in the order of the phases. `check` reports a ticked
+Architecture line as running when another AI conducts, in an allowed project, like Review. The
+same `[x]` project line allows both kinds, so a project already allowed is not asked again, and
+the consent text lists what an architecture review sends. No setting, section, managed item or
+installer step is added. A toolkit older than this amendment refuses a file with the line. The
+status of this record stays Accepted.
 
 ### `get` contract
 
