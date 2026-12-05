@@ -152,6 +152,12 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `docs/second-ai.md`.
 
 ### Changed
+- The `second-ai` skill asks you before a second validation runs when the toolkit checkout that runs
+  the engine has commits or uncommitted changes in its `second-ai` or `settings` directories or the
+  skill, compared with its default branch, for reviews and architecture reviews alike. It used to ask
+  only when the change under review touched those files; a proposal that only plans such a change
+  does not count. The skill also removes the brief's temporary directory once a run returns, and
+  keeps secrets and real personal data out of the proposal it sends.
 - `issues.csv` of the `process-metrics` extractor has three new columns,
   `first_to_homologation_at`, `first_to_homologation_source` and `escaped_tracked`, and
   `role_effort.csv` has two, `checks_run` and `checks_blocked`. The documented export also asks for

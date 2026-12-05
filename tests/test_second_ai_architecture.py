@@ -165,13 +165,32 @@ class RunTests(ArchitectureTestCase):
         self.assertIn("(no commit yet; uncommitted changes", prompt)
         self.assertEqual(result["change"], "sha256:" + hashlib.sha256(("\0" + PROPOSAL).encode()).hexdigest())
 
+    def test_a_branch_whose_commit_is_missing_is_repository_unreadable(self) -> None:
+        # F13: HEAD names a branch that exists but whose commit is not in the repository; it is not an unborn HEAD.
+        branch = git(self.repo, "symbolic-ref", "HEAD").strip()
+        (self.repo / ".git" / branch).write_text("0123456789abcdef0123456789abcdef01234567\n")
+        result = self.run_architecture()
+
+        self.assert_not_run(result, "repository_unreadable")
+        self.assert_nothing_started()
+        self.assert_scratch_removed()
+
+    def test_a_detached_head_whose_commit_is_missing_is_repository_unreadable(self) -> None:
+        # F13: a detached HEAD is never unborn.
+        (self.repo / ".git" / "HEAD").write_text("0123456789abcdef0123456789abcdef01234567\n")
+        result = self.run_architecture()
+
+        self.assert_not_run(result, "repository_unreadable")
+        self.assert_nothing_started()
+        self.assert_scratch_removed()
+
     def test_git_failing_to_read_head_is_repository_unreadable(self) -> None:
         # F5: only a Git that cannot start or hangs is unreadable. The fake resolves the module of the engine that
         # call() loads, and reads the other values as sa_git.text does.
         def text(directory: str, *arguments: str) -> str | None:
             git_module = module("sa_git")
 
-            if arguments == ("rev-parse", "--verify", "--quiet", "HEAD"):
+            if arguments == ("rev-parse", "--verify", "--quiet", "HEAD^{commit}"):
                 raise git_module.GitError("git took too long")
 
             output = git_module.run(directory, *arguments)
@@ -731,7 +750,12 @@ class DocumentationTests(unittest.TestCase):
                      "same time and never instead of it", "the decision to make and the scope", "exactly as given to the "
                      "`architecture-reviewer`", "preference among the options", "(mode 0700)", "run --kind architecture",
                      "without `--base`", "no branch is created and no decision record is written meanwhile",
-                     "Remove the brief, the proposal file and the findings file", "both verdicts side by side",
+                     "Remove the brief, the proposal file, the findings file and their directory once the run returns",
+                     "Remove the brief, the findings file and their directory once the run returns",
+                     "neither holds secrets or real personal data: when the proposal contains any, replace them with synthetic "
+                     "values in both copies, the one given to the `architecture-reviewer` and the file, or do not run and report "
+                     "the reason", "6. Architecture or Review `not_run` with the reason `no_consent`",
+                     "one text and one line cover both kinds", "both verdicts side by side",
                      "marked as the `architecture-reviewer`'s, the second AI's or both", "a divergences section",
                      "your decision on each finding that only the second AI raised, with its reason",
                      "go back to the `architect` before the owner", "is not an approval, and only the owner decides",
@@ -763,7 +787,10 @@ class DocumentationTests(unittest.TestCase):
                      "`change_too_large`, which cannot occur", "uncommitted changes are part of what it reads",
                      "at most 2 MiB for a review and 3 MiB for an architecture review", "`--proposal` (architecture only, required)",
                      "| Codex | yes | Architecture, Review, Testing |", "the same line covers both kinds",
-                     "refused by a toolkit older than this one", "whichever AI the Architecture line names"):
+                     "refused by a toolkit older than this one", "whichever AI the Architecture line names",
+                     "replaces them with synthetic values in both copies, the one the `architecture-reviewer` gets and the file, "
+                     "or does not run", "the main agent removes that directory once the run returns",
+                     "it asks you before each run of either kind"):
             self.assertIn(part, guide)
 
     def test_the_decision_records_hold_the_accepted_amendments(self) -> None:
@@ -798,6 +825,10 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("- Second validation of Architecture by Codex:", added.split("### Changed")[0])
         self.assertIn("run --kind architecture", added)
         self.assertNotIn("Architecture", upgrade)
+        # F12: the trigger of the question before a run changed, for both kinds.
+        changed = added.split("### Changed")[1]
+        self.assertIn("has commits or uncommitted changes in its `second-ai` or `settings` directories", changed)
+        self.assertIn("for reviews and architecture reviews alike", changed)
 
         with engine() as command:
             self.assertNotIn("architecture", " ".join(command.MODULES))

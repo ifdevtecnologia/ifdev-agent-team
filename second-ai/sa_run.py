@@ -160,7 +160,7 @@ def _prompt(request: Request, toplevel: str, described: dict[str, Any]) -> bytes
     `change` is the digest of HEAD and the proposal. Raises sa_change.BaseError, sa_change.TooLarge, sa_git.GitError
     or OSError."""
     if request.kind == sa_answer.ARCHITECTURE:
-        head = sa_git.text(toplevel, "rev-parse", "--verify", "--quiet", "HEAD")
+        head = _head(toplevel)
         digest = hashlib.sha256(f"{head or ''}\0{request.proposal}".encode("utf-8", "surrogateescape"))
         described["change"] = f"sha256:{digest.hexdigest()}"
 
@@ -172,6 +172,22 @@ def _prompt(request: Request, toplevel: str, described: dict[str, Any]) -> bytes
                      diff="list_only" if change.diff is None else "embedded")
 
     return sa_prompt.compose(toplevel, change, request.brief, sa_project.INSTRUCTION_FILES, request.previous)
+
+
+def _head(toplevel: str) -> str | None:
+    """The commit of HEAD, or None when HEAD is unborn: it names a branch that does not exist yet. A HEAD whose
+    commit is missing, detached or on a branch, raises sa_git.GitError."""
+    head = sa_git.text(toplevel, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+
+    if head:
+        return head
+
+    # Without ^{commit}, rev-parse succeeds for a branch that exists even when its commit is missing.
+    if sa_git.text(toplevel, "symbolic-ref", "-q", "HEAD") and sa_git.text(toplevel, "rev-parse", "--verify",
+                                                                              "--quiet", "HEAD") is None:
+        return None
+
+    raise sa_git.GitError("HEAD cannot be read")
 
 
 def _identity(repository: str) -> tuple[sa_project.Identity | None, tuple[str, ...], str | None]:

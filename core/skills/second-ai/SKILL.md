@@ -18,18 +18,18 @@ The settings come only from the user's toolkit settings file, which agents never
 3. A phase whose state is `not_supported_yet` names another AI, model or effort that cannot run yet. Ask the user once, before that phase, whether the conducting AI may run it as usual. Without an answer, that phase is not run.
 4. A ticked second validation of Testing is `not_supported_yet`: report it as not run, "not supported yet", without asking.
 5. Review `ready`: the second validation runs in each review cycle (below). Architecture `ready`: it runs in each cycle of the `architecture-reviewer` (below).
-6. Review `not_run` with the reason `no_consent` and a `consent_text` in `project`: show the user that text, unchanged, once per session. Only the user adds the line it names, by hand; never write it for them. Without an answer, or with a no, the second validation does not run in this session. When the user says they added it, run `plan` again. With `no_consent` and a null `consent_text`, no line can allow the project (for example its origin cannot be written in one): report the reason and do not ask.
+6. Architecture or Review `not_run` with the reason `no_consent` and a `consent_text` in `project`: show the user that text, unchanged, once per session; one text and one line cover both kinds. Only the user adds the line it names, by hand; never write it for them. Without an answer, or with a no, the second validation does not run in this session. When the user says they added it, run `plan` again. With `no_consent` and a null `consent_text`, no line can allow the project (for example its origin cannot be written in one): report the reason and do not ask.
 7. Any other `not_run` reason (`project_off`, `project_forbidden`, `same_ai`, `no_adapter`, `not_installed` and the rest): report the reason and do not ask. A restriction of the session or of the project on sending code to other services also means no run and no question.
 8. When the toolkit checkout that runs the engine has commits or uncommitted changes in the `second-ai` or `settings` directories or this skill, compared with its default branch, the run would use that code: ask the user before each run, of either kind. Without an answer, it does not run. A proposal that only plans such a change does not count.
 
 ## Each architecture review
 
 - One run per cycle of the `architecture-reviewer`, started in the background at the same time and never instead of it.
-- Write a brief with only the objective, the acceptance criteria, the decision to make and the scope, and a proposal file with the proposal exactly as given to the `architecture-reviewer`. Neither carries the owner's or the requester's preference among the options, findings of the team or secrets; a file the proposal cites outside the repository stays a name, never attached. Put both in a new private temporary directory (mode 0700), as UTF-8: the brief at most 64 KiB, the proposal at most 256 KiB.
+- Write a brief with only the objective, the acceptance criteria, the decision to make and the scope, and a proposal file with the proposal exactly as given to the `architecture-reviewer`. Neither carries the owner's or the requester's preference among the options or findings of the team, and neither holds secrets or real personal data: when the proposal contains any, replace them with synthetic values in both copies, the one given to the `architecture-reviewer` and the file, or do not run and report the reason. A file the proposal cites outside the repository stays a name, never attached. Put both in a new private temporary directory (mode 0700), as UTF-8: the brief at most 64 KiB, the proposal at most 256 KiB.
 - Run `python3 -I -S -B <engine> run --kind architecture --conductor <ai> --repo <working tree> --brief <file> --proposal <file>`, without `--base`.
 - Do not change the working tree until it returns: no branch is created and no decision record is written meanwhile.
 - From the second cycle on, add `--previous <file>` with only the second AI's previous architecture findings, as in a review cycle.
-- Remove the brief, the proposal file and the findings file once the run returns.
+- Remove the brief, the proposal file, the findings file and their directory once the run returns.
 - Give the owner one delivery: both verdicts side by side; each finding once, marked as the `architecture-reviewer`'s, the second AI's or both; a divergences section (the verdicts, a finding that only one raised, a different severity); and your decision on each finding that only the second AI raised, with its reason. Verify those in the proposal and the code first; accepted material findings go back to the `architect` before the owner.
 - The verdict is the second AI's opinion: `done` with `approved`, or without findings, is not an approval, and only the owner decides. With `not_run`, the `architecture-reviewer`'s review stands, with "architecture second validation did not run: <reason>"; it never blocks.
 
@@ -40,7 +40,7 @@ The settings come only from the user's toolkit settings file, which agents never
 - Run `python3 -I -S -B <engine> run --kind review --conductor <ai> --repo <working tree> --base <default branch> --brief <file>`, with the default branch that the change will be merged into.
 - Do not change the working tree until it returns: any change during the run discards its result (`tree_changed`).
 - From the second cycle on, add `--previous <file>` with only the findings of the second AI's previous answer, never the team's, as `{"findings": [...]}`, each finding exactly as the previous result gave it plus an `"id"` of `S1`, `S2` and so on. The answer then says for each one, in `confirmations`, whether it is `fixed`, `not_fixed` or `unclear`. If `run` refuses the findings file (a usage error about the previous findings), run it once more without `--previous` and say so in the report.
-- Remove the brief and the findings file once the run returns.
+- Remove the brief, the findings file and their directory once the run returns.
 
 ## Using the result
 
