@@ -44,7 +44,7 @@ class PlanWithTheCodexAdapterTests(CodexTestCase):
                                            "--base", self.base, "--brief", str(self.brief), adapters=RUNTIME)
 
         self.assertEqual((status, output), (2, ""))
-        self.assertIn("only --kind review is supported", errors)
+        self.assertIn("only --kind review or architecture is supported", errors)
         self.assert_nothing_started()
 
 

@@ -20,19 +20,25 @@ MAX_INSTRUCTIONS = 1024 * 1024
 USER_SCOPES = ("global", "system")
 SCP_LIKE = re.compile(r"[^@/]+@([^:/]+):(.+)")
 
-# What the user is told before adding a project line by hand (decision record 0008, decision 7), by read scope.
+# What the user is told before adding a project line by hand (decision record 0008, decision 7), by read scope. The
+# same line allows the second validations of Architecture and Review (amendment of 2026-12-05).
 CONSENT = (
     "May {ai} review this project? At each review the toolkit sends {ai} the objective and the acceptance criteria, "
     "the list of the changed files and their diff, every new file that Git does not ignore, whole, whatever its name "
     "(check `git status` before a review), from the second review cycle on the findings of {ai}'s earlier answer, and "
-    "the absolute path of the project, which may identify you or a client. {ai} can also read by itself every file in "
+    "the absolute path of the project, which may identify you or a client. At each review of an architecture "
+    "proposal it sends {ai} the objective, the acceptance criteria, the decision to make and its scope, the proposal, "
+    "whole, the commit the project is at (HEAD) and the same path, and from the second cycle on {ai}'s earlier "
+    "findings; {ai} is told not to open the files outside this folder that the proposal names, but whether it can is "
+    "said below. {ai} can also read by itself every file in "
     "this folder, including the files Git ignores (such as .env files, local databases, logs and dumps) and the Git "
     "history, and it may use its own internal subagents. What it reads goes to its provider, {provider}, under the "
     "terms of the account logged in to {ai}: the toolkit can neither see nor prevent what the provider keeps or how it "
     "uses it, and what was sent stays with {provider}. {ai} is told not to open secrets or personal data, but that is "
     "an instruction, not a technical barrier. A change it makes to the project is detected and discards its answer, "
-    "but it is not reverted, and changes to ignored files are only counted. {scope} {local}The line allows the AI that "
-    "the Review line of your settings names, whichever it is at the time of a review, not {ai} in particular. To stop, "
+    "but it is not reverted, and changes to ignored files are only counted. {scope} {local}The line allows the AIs that "
+    "the second validation lines (Architecture, Review) of your settings name, each whichever it is at the time of a "
+    "review, not {ai} in particular. To stop, "
     "untick the line (- [ ]) or write second-ai: off in the project's AGENTS.md or CLAUDE.md. If you agree, add this "
     "line yourself to ## Projects of ~/.config/ifdev-agent-team/config.md: {line}"
 )
