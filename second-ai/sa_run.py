@@ -175,8 +175,8 @@ def _prompt(request: Request, toplevel: str, described: dict[str, Any]) -> bytes
 
 
 def _head(toplevel: str) -> str | None:
-    """The commit of HEAD, or None when HEAD is unborn: it names a branch that does not exist yet. A HEAD whose
-    commit is missing, detached or on a branch, raises sa_git.GitError."""
+    """The commit of HEAD, or None when HEAD is unborn: it names a branch that does not exist yet. Raises
+    sa_git.GitError when HEAD's commit is missing, whether detached or on a branch, or HEAD cannot be read."""
     head = sa_git.text(toplevel, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 
     if head:
