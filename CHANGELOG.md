@@ -185,8 +185,33 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   before anyone runs it, and gives the `qa` agent the applied files labelled as written by Codex and
   reviewed. The reviewer's approval is enough; you see the tests in the pull request, after the `qa`
   agent ran them with your privileges. See `docs/second-ai.md`.
+- Phase lines with Claude Code conducting: a phase line that names Claude with a model alias
+  (`sonnet`, `opus`, `haiku` or `fable`) or an effort now applies them to every role of that phase
+  the main agent starts, estimators included, passed at each start by instruction (the Claude Code
+  adapter and the `second-ai` skill); no agent file fixes a model or an effort, and the validator
+  refuses those keys. A full model id is never converted: the main agent asks you before that phase.
+  The new effort `auto`, only on a phase line, follows the task's story points: `medium` up to 2,
+  `high` for 3 and 5, `xhigh` for 8 and 13; roles started before the estimate is accepted use the
+  tool's default. `plan` gains the phase states `applied` and `not_supported` with the roles of each
+  phase, `--story-points <n>` and a top-level `estimate`. Codex conducting stays not supported
+  (#136). See `docs/second-ai.md` and decision record 0009.
+- Story points in `process-metrics`: in the estimation step each estimator also votes the complexity
+  of the whole story (1, 2, 3, 5, 8 or 13, blind, with a short explanation that stays in the session
+  and is never recorded or posted), and the `architect`,
+  when it ran, votes too. A wide vote is taken once more; the task's story points are the median of
+  the final votes, the highest when they are still wide, and a tie between two middle values is
+  broken by the `architect` or, without it, by the higher one. A story above 13 is blocked as too
+  large. The planning block records the final votes (`points`) and the result (`story_points`); with
+  `on`, both are visible on the issue. Readers accept the `architect` basis only when the `architect`
+  voted, and `upper_middle` only when it did not. See the skill's `references/estimation.md` and decision
+  record 0006.
 
 ### Changed
+- Toolkit settings check: a Claude phase line with a model alias or an effort is reported as
+  `applied when Claude conducts`, with `the effort follows the task's estimate` for `auto`; a Claude
+  phase with a full model id as `model not supported by Claude Code, which accepts sonnet, opus, haiku
+  or fable`; Codex phase lines stay `not supported yet`. The `architect` definition points to the
+  estimation mode of `process-metrics`, to vote the story points.
 - Second validation, with the verification of Testing: `check` reports a ticked `Testing: Codex` line
   as `runs when another AI conducts, in an allowed project` instead of not supported yet, and a ticked
   new-tests line as `Testing may write new tests: yes`, without "(not supported yet)". `plan` has a
@@ -309,6 +334,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    change, without a new question; they may repeat what Codex read. Untick
    the line to keep them out. Nothing needs reinstalling: `apply` and its module come with the
    linked `second-ai` directory.
+10. A Claude phase line with a model alias or an effort, written before this release when it was
+    reported as not supported yet, now applies to every role of that phase when Claude Code conducts,
+    without a new question; remove it or change it to keep the defaults. A toolkit older than this
+    release refuses a settings file with the effort `auto`. Rerun `./scripts/install.sh` so the Codex
+    copy of the `architect` agent gets its estimation pointer. If you read `process-metrics v1` records
+    with your own tools, make them accept `points`, `story_points` and an `architect` in
+    `estimate_blocked` before planning blocks with them are posted with `process-metrics: on`.
 
 ## 0.2.0 - 2026-11-12
 

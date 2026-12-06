@@ -7,6 +7,8 @@
 - **Amended by:** the amendment of 2026-12-05 (issue #111, accepted by the owner on 2026-12-05): the second
   validation of Testing, a check of the change against its acceptance criteria in each Testing cycle (decisions
   3, 4, 5, 9, 10 and 12), and the tests it proposes when `Testing may write new tests` is ticked.
+- **Related:** 0009, amendment of 2026-12-06 (issue #112): `plan` also says how the conducting AI applies each
+  phase's model and effort to its roles; the second validation itself is unchanged.
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).
 - **Approval:** the owner approved this decision on 2026-12-01, after changing the proposal: the second AI works on the real repository, read-only, instead of a filtered copy. Starting its process in a scratch directory (decision 5) is the architect's reading of that answer.

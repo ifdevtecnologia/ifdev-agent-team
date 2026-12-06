@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-11-27)
 - **Date:** 2026-11-27
-- **Issue:** #77 (epic #75). Builds on #76 (where actual values are read). Extended by #78 to #81 (estimates, the estimation step, finding classification) and read by #82 (extractor); actual values come from #83 (telemetry).
+- **Issue:** #77 (epic #75). Builds on #76 (where actual values are read). Extended by #78 to #81 (estimates, the estimation step, finding classification) and #112 (story points) and read by #82 (extractor); actual values come from #83 (telemetry).
 - **Labels:** **[V]** verified locally; **[A]** assumption.
 
 ## Context
@@ -137,3 +137,33 @@ The owner wants each executing role to estimate its own part, in active AI minut
 
 - External `v1` readers that compute `estimated_late` should adopt the rule; with the transition only, an issue can be flagged differently.
 - A board whose status is not named `Doing` (or was renamed) has no such event and falls back to the transition. What GitHub keeps of old events after a project or option is deleted or renamed is not verified.
+
+## Amendment: story points (#112)
+
+- Status: Accepted (owner decisions of 2026-12-06)
+- Date: 2026-12-06
+
+### Context
+
+The effort `auto` of a phase line (0009, amendment of the same date) needs one size per task. The owner chose story points, planning-poker style, voted in the estimation step: the minutes stay per role and part, and the points measure the whole story's complexity.
+
+### Options considered
+
+- **New `rec` types `points` and `story_points`, only in estimation reports and planning blocks** (chosen): additive, so `v1` stays; the `architect` can vote without becoming an estimable role, and a vote taken again returns only points, so the first-round minutes stay blind.
+- **An optional field on `estimate`:** the `architect` has no estimate to carry it, and a second round would repeat or rewrite the estimate.
+- **`v2`:** a new marker for an additive change, and every reader updated at once.
+- **The median in the second-ai engine:** would make the instrument depend on that engine; `plan` only maps given story points to an effort.
+
+### Decision
+
+1. **Records.** `points` (`role`: an estimator or `architect`; `points` from 1, 2, 3, 5, 8, 13) and `story_points` (`points`, `basis`: `median`, `highest`, `architect`, `upper_middle`), only in a role's estimation report and in a planning block. `estimate_blocked` also accepts `architect`; a story a role would size above 13 is `too_large` and must be split, so the item stays in To Do. The estimable roles and the planned logic are unchanged.
+2. **The planning block keeps only the final votes**, one per voter (the second round when the vote was taken again), and at most one `story_points`, written by the main agent (none when a tie could not be broken). Readers keep the first vote per role and accept the first `story_points` only when the votes allow it; any other is a rejected line and the task has no story points, as with a planning block written before this amendment.
+3. **Rules, in the estimation guide only.** A vote is wide when the scale positions of the highest and the lowest vote are more than two apart; a wide first round is voted once more, each voter in a new fresh context seeing the first-round votes and the explanations of the extremes, never minutes, USD or tokens; final votes still wide give the highest; otherwise the median; an even count with two different middle values is decided by the `architect` (started once more in a fresh context, with every voter's explanation), or, without it, by the higher of the two (`upper_middle`).
+4. **The architect votes.** When it ran, it is started for the estimation step as a voter only, with the estimation pointer of the other estimators, and the benchmark harness removes that pointer too (a toolkit before this amendment, without it, is still accepted).
+5. **Independence.** The instrument does not depend on the second-ai engine: the main agent reads the story points from the session, the local file or the earliest planning comment of its own login, and passes them to `plan`.
+
+### Consequences
+
+- With the mode `on`, each voter's points and the task's story points become visible on the issue, as closed integers and vocabularies.
+- External `v1` readers must accept `points` and `story_points` before planning blocks with them are posted with the mode `on`; an older reader counts them as rejected lines.
+- A vote taken again or a tie broken by the `architect` adds subagent runs before implementation.

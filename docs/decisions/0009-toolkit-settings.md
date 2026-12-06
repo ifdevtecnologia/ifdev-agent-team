@@ -10,6 +10,8 @@
   `Architecture` line of `## Second validation`.
 - **Amended by:** the amendment of 2026-12-05 (issue #111, accepted by the owner on 2026-12-05): the
   `Testing` line of `## Second validation` runs.
+- **Amended by:** the amendment of 2026-12-06 (issue #112, accepted by the owner on 2026-12-06): a phase's
+  model and effort apply when Claude conducts, and the effort `auto` follows the task's story points.
 
 ## Context
 
@@ -131,6 +133,45 @@ network and that their output goes to its provider, and that with the new-tests 
 proposes may be added after the team's reviewer approves them. No setting, section, managed item or
 installer step is added; the lines already existed, so older toolkits accept the file. The status
 of this record stays Accepted.
+
+**Amendment (2026-12-06, issue #112).** With Claude Code conducting, a phase line that names Claude
+applies its model and effort to every role of the phase that the main agent starts, the estimators
+included; another AI for a phase, and any phase line with Codex conducting (#136), stay not supported.
+
+1. **Aliases only, never converted.** The registry gains, per AI, the models its tool accepts for a
+   role it starts while it conducts (`phase_models`; Claude: `sonnet`, `opus`, `haiku`, `fable`, the
+   closed list of the Agent tool on 2026-12-06, which refuses a full id before starting anything). A
+   full model id stays valid in the file: `check` reports it as not supported by Claude Code, citing
+   the aliases, and `plan` as `not_supported` with the fixed reason `model_not_alias` and the model
+   byte-exact. The model is never converted.
+2. **Effort `auto`.** Accepted only on a phase line (`the effort auto is only for a phase` on a
+   second validation line, exit 1). Its effort comes from the task's story points: 1 or 2 `medium`,
+   3 or 5 `high`, 8 or 13 `xhigh`. The story points are decided by the estimation step (0006,
+   amendment of the same date); a role started before the accepted estimate uses the tool's default
+   effort, and after it every role start of the phase uses the same effort. A fixed effort never
+   changes. A toolkit older than this amendment refuses a file with `auto`.
+3. **`plan` stays `v` 1.** `principal` and `not_supported_yet` are unchanged; two new states:
+   `applied` (`ai`, `model` or null, `effort`, the line's literal value, which may be `auto`,
+   `applied_effort`, the only effort ever passed to a tool, `effort_basis` `fixed`, `estimate`,
+   `no_estimate` or null, and `roles` in the order of the phase map) and `not_supported` (`reason`,
+   `ai`, `model`, `effort`, `roles`). The phase map (`second-ai/sa_phases.py`) puts every agent of the
+   toolkit in exactly one phase. `plan --story-points <n>` takes exactly one value of the scale (else
+   exit 2, without repeating it) and adds the top-level `estimate` (`story_points`, `auto_effort`),
+   a pure function of that option, also when the file is missing or not valid; without the option it
+   is null. The engine computes no median: the rules live in the estimation guide.
+4. **Applied by instruction.** No agent file fixes a model or an effort (the validator refuses the
+   keys). The Claude Code adapter of the global instructions runs `plan` before the first role of
+   each task and passes `model` and `applied_effort` of an applied phase as the Agent tool's `model`
+   and `effort`; the `second-ai` skill holds the rest: one question before a phase that cannot be
+   applied (a yes runs it with neither parameter), no retry when the tool refuses a model, the Dev
+   work delegated when Implementation is applied, the sources of the story points, "phase lines not
+   applied" when the file is not valid or `plan` refuses, and a report per role start (the model
+   stays `not confirmed` until the owner's check C4). The phase lines apply to every task that starts
+   a role; the second validations keep their own trigger. The always-loaded Claude text grows by
+   251 bytes (~63 estimated tokens; `claude` 41407 to 41658 bytes), the Codex text is unchanged.
+
+No setting, section, managed item or installer step is added (`sa_phases.py` is inside the managed
+`second-ai/`). The status of this record stays Accepted.
 
 ### `get` contract
 
