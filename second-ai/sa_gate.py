@@ -16,6 +16,8 @@ from ts_parse import parse
 from ts_read import check_home_variable, own_home, read_file
 from ts_schema import Settings, SettingsError
 
+# The lines of `## Second validation` that the engine runs.
+ARCHITECTURE = "Architecture"
 REVIEW = "Review"
 
 
@@ -86,14 +88,15 @@ def foreign_interpreter(repository: str) -> bool:
         sa_git.within(executable, os.path.realpath(tree)) for tree in (repository, *own, *outer))
 
 
-def review_reason(settings: Settings, conductor: str) -> str | None:
-    """off when the second validation of Review is not ticked, same_ai when its AI conducts the session."""
-    review = settings.second.get(REVIEW)
+def second_reason(settings: Settings, conductor: str, name: str) -> str | None:
+    """off when the second validation <name> (ARCHITECTURE or REVIEW) is not ticked, same_ai when its AI conducts the
+    session. Each line decides only for itself."""
+    second = settings.second.get(name)
 
-    if review is None or not review.ticked:
+    if second is None or not second.ticked:
         return "off"
 
-    if review.reference.name == conductor:
+    if second.reference.name == conductor:
         return "same_ai"
 
     return None

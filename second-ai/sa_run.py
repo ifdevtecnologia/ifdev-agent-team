@@ -1,10 +1,12 @@
-"""`plan` and `run` of the second validation (decision record 0008). `plan` reports what would happen and starts no
-AI. `run` starts the second AI once, when every gate passes, and returns one result: `done` with the validated
-answer, or `not_run` with one reason of a closed list. A `not_run` never counts as an approval, and no result has
-an approval in it."""
+"""`plan` and `run` of the second validation (decision record 0008 and its amendment of 2026-12-05). `plan` reports
+what would happen and starts no AI. `run` starts the second AI once, when every gate passes, and returns one result
+of its kind, the review of a change or of an architecture proposal: `done` with the validated answer, or `not_run`
+with one reason of a closed list. A `not_run` never counts as an approval, and no result has an approval in it: the
+verdict of an architecture review is the second AI's opinion, as data."""
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -21,7 +23,9 @@ from sa_adapters import Answer, Completed, Job
 from ts_schema import KNOWN_AIS, PHASES, AIReference, Settings
 
 VERSION = 1
-KIND = "review"
+# The kinds of `run`, and the line of `## Second validation` that switches each on. Each line decides only for its own
+# kind.
+KINDS = {sa_answer.ARCHITECTURE: sa_gate.ARCHITECTURE, sa_answer.REVIEW: sa_gate.REVIEW}
 # Every reason of a `not_run`, in the order the gates and the run can give them (docs/second-ai.md lists them).
 REASONS = (
     "nested", "no_file", "settings_invalid", "off", "same_ai", "not_installed", "repository_unreadable", "no_consent",
@@ -34,10 +38,14 @@ UNREADABLE = (sa_git.GitError, OSError)
 
 
 class Request(NamedTuple):
+    kind: str
     conductor: str
     repository: str
-    base: str
     brief: str
+    # The base commit of a review, None for an architecture review.
+    base: str | None = None
+    # The architecture proposal, None for a review.
+    proposal: str | None = None
     # The findings of the second AI's earlier answer (sa_answer.previous), or None.
     previous: list[dict[str, Any]] | None = None
 
@@ -57,15 +65,16 @@ class UsageProblem(Exception):
 
 
 class ForeignInterpreter(Exception):
-    """`plan` refuses the interpreter (sa_gate.foreign_interpreter) once a second validation of Review would run."""
+    """`plan` refuses the interpreter (sa_gate.foreign_interpreter) once a second validation of Architecture or Review
+    would run."""
 
 
-def _result(reason: str | None, **fields: Any) -> dict[str, Any]:
+def _result(kind: str, reason: str | None, **fields: Any) -> dict[str, Any]:
     if reason is not None and reason not in REASONS:
         raise ValueError("unknown reason")
 
     result = {
-        "v": VERSION, "kind": KIND, "status": "not_run" if reason else "done", "reason": reason, "ai": None,
+        "v": VERSION, "kind": kind, "status": "not_run" if reason else "done", "reason": reason, "ai": None,
         "requested_model": None, "requested_effort": None, "model_confirmation": None, "read_scope": None,
         "duration_s": None, "base": None, "change": None, "changed_files": None, "diff": None, "ignored_changes": None,
         "ignored_check": None, "leftover_scratch": [], "result": None,
@@ -76,74 +85,109 @@ def _result(reason: str | None, **fields: Any) -> dict[str, Any]:
 
 
 def run(request: Request, options: Options) -> dict[str, Any]:
+    kind = request.kind
+
     if sa_gate.nested():
-        return _result("nested")
+        return _result(kind, "nested")
 
     loaded = sa_gate.load_settings(options.home)
 
     if loaded.reason:
-        return _result(loaded.reason)
+        return _result(kind, loaded.reason)
 
     settings = loaded.settings
-    reason = sa_gate.review_reason(settings, request.conductor)
+    reason = sa_gate.second_reason(settings, request.conductor, KINDS[kind])
 
     if reason == "off":
-        return _result(reason)
+        return _result(kind, reason)
 
-    reference = settings.second[sa_gate.REVIEW].reference
+    reference = settings.second[KINDS[kind]].reference
     described = {"ai": reference.name.lower(), "requested_model": reference.model, "requested_effort": reference.effort}
 
     if reason:
-        return _result(reason, **described)
+        return _result(kind, reason, **described)
 
     project, around, reason = _identity(request.repository)
     reason = reason or sa_gate.project_reason(project, settings)
 
     if reason:
-        return _result(reason, **described)
+        return _result(kind, reason, **described)
 
     adapter = sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
 
     if adapter is None:
-        return _result("no_adapter", **described)
+        return _result(kind, "no_adapter", **described)
 
     described["read_scope"] = adapter.READ_SCOPE
     reason, executable = _tools(reference, project, around)
 
     if reason:
-        return _result(reason, **described)
+        return _result(kind, reason, **described)
 
     try:
-        change = sa_change.build(project.toplevel, request.base)
+        prompt = _prompt(request, project.toplevel, described)
     except sa_change.BaseError:
         raise UsageProblem("the base is not a commit with a merge base with HEAD") from None
     except sa_change.TooLarge:
-        return _result("change_too_large", **described)
+        return _result(kind, "change_too_large", **described)
     except UNREADABLE:
-        return _result("repository_unreadable", **described)
+        return _result(kind, "repository_unreadable", **described)
 
-    described.update(base=change.base, change=change.digest, changed_files=len(change.files),
-                     diff="list_only" if change.diff is None else "embedded")
     seconds = options.timeout_seconds or settings.value("limits.timeout") * 60
     repositories = (project.path, project.toplevel)
 
     try:
         base = sa_process.scratch_base(repositories)
     except sa_process.UnsafeLocation:
-        return _result("unsafe_location", **described)
+        return _result(kind, "unsafe_location", **described)
 
     described["leftover_scratch"] = sa_process.leftovers(base)
     scratch = sa_process.make_scratch(base)
 
     try:
-        prompt = sa_prompt.compose(project.toplevel, change, request.brief, sa_project.INSTRUCTION_FILES, request.previous)
-        job = Job(KIND, project.toplevel, reference.model, reference.effort, scratch.work, loaded.home)
+        job = Job(kind, project.toplevel, reference.model, reference.effort, scratch.work, loaded.home)
         previous = None if request.previous is None else frozenset(finding["id"] for finding in request.previous)
 
         return _validate(adapter, executable, job, (prompt, previous), scratch, (*repositories, *around), seconds,
                          reference, described)
     finally:
         sa_process.remove_scratch(scratch)
+
+
+def _prompt(request: Request, toplevel: str, described: dict[str, Any]) -> bytes:
+    """The prompt of <request>, with what identifies what the AI reviews added to <described>. A review reads the
+    change since its base; an architecture review reads only HEAD, which is None before the first commit, and its
+    `change` is the digest of HEAD and the proposal. Raises sa_change.BaseError, sa_change.TooLarge, sa_git.GitError
+    or OSError."""
+    if request.kind == sa_answer.ARCHITECTURE:
+        head = _head(toplevel)
+        digest = hashlib.sha256(f"{head or ''}\0{request.proposal}".encode("utf-8", "surrogateescape"))
+        described["change"] = f"sha256:{digest.hexdigest()}"
+
+        return sa_prompt.compose_architecture(toplevel, head, request.brief, request.proposal,
+                                              sa_project.INSTRUCTION_FILES, request.previous)
+
+    change = sa_change.build(toplevel, request.base)
+    described.update(base=change.base, change=change.digest, changed_files=len(change.files),
+                     diff="list_only" if change.diff is None else "embedded")
+
+    return sa_prompt.compose(toplevel, change, request.brief, sa_project.INSTRUCTION_FILES, request.previous)
+
+
+def _head(toplevel: str) -> str | None:
+    """The commit of HEAD, or None when HEAD is unborn: it names a branch that does not exist yet. Raises
+    sa_git.GitError when HEAD's commit is missing, whether detached or on a branch, or HEAD cannot be read."""
+    head = sa_git.text(toplevel, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+
+    if head:
+        return head
+
+    # Without ^{commit}, rev-parse succeeds for a branch that exists even when its commit is missing.
+    if sa_git.text(toplevel, "symbolic-ref", "-q", "HEAD") and sa_git.text(toplevel, "rev-parse", "--verify",
+                                                                              "--quiet", "HEAD") is None:
+        return None
+
+    raise sa_git.GitError("HEAD cannot be read")
 
 
 def _identity(repository: str) -> tuple[sa_project.Identity | None, tuple[str, ...], str | None]:
@@ -171,7 +215,8 @@ def _identity(repository: str) -> tuple[sa_project.Identity | None, tuple[str, .
 def _tools(reference: AIReference, project: sa_project.Identity, around: tuple[str, ...]) -> tuple[str | None, str | None]:
     """(reason, executable): the AI's executable outside the repository and the working trees <around> it, the user's
     own Git configuration read from outside the repository, and a Git configuration without filters, which `git diff`
-    would start."""
+    would start. An architecture review, which runs no `git diff`, keeps the same gates: one sequence for both kinds
+    (decision record 0008, amendment of 2026-12-05)."""
     repositories = (project.path, project.toplevel)
     executable = sa_git.find(KNOWN_AIS[reference.name].executable, (*repositories, *around))
 
@@ -200,7 +245,7 @@ def _validate(adapter: Any, executable: str, job: Job, question: tuple[bytes, fr
     try:
         before = sa_guard.fingerprint(job.repository)
     except UNREADABLE:
-        return _result("repository_unreadable", **described)
+        return _result(job.kind, "repository_unreadable", **described)
 
     reason, answer, duration = _start(adapter, executable, job, prompt, scratch, repositories, seconds)
     described["duration_s"] = duration
@@ -209,31 +254,31 @@ def _validate(adapter: Any, executable: str, job: Job, question: tuple[bytes, fr
         comparison = sa_guard.compare(before, sa_guard.fingerprint(job.repository))
     except UNREADABLE:
         # What the AI did made the repository unreadable: that is a change too.
-        return _result("tree_changed", **described)
+        return _result(job.kind, "tree_changed", **described)
 
     described.update(ignored_changes=comparison.ignored_changes, ignored_check=comparison.ignored_check)
 
     if comparison.changed:
-        return _result("tree_changed", **described)
+        return _result(job.kind, "tree_changed", **described)
 
     if reason:
-        return _result(reason, **described)
+        return _result(job.kind, reason, **described)
 
     try:
-        result = sa_answer.validate(answer.text, previous) if isinstance(answer.text, str) else None
+        result = sa_answer.validate(answer.text, job.kind, previous) if isinstance(answer.text, str) else None
     except sa_answer.BadAnswer:
         result = None
 
     if result is None:
-        return _result("bad_output", **described)
+        return _result(job.kind, "bad_output", **described)
 
     confirmation = _confirmation(reference.model, answer.model)
     described["model_confirmation"] = confirmation
 
     if confirmation == "mismatch":
-        return _result("model_mismatch", **described)
+        return _result(job.kind, "model_mismatch", **described)
 
-    return _result(None, **described, result=result)
+    return _result(job.kind, None, **described, result=result)
 
 
 def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_process.Scratch,
@@ -315,22 +360,38 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
 
     settings = loaded.settings
 
-    # When no second validation of Review would run (off, or its AI conducts the session), the plan is the usual one in
-    # any interpreter.
-    if sa_gate.review_reason(settings, conductor) is None and sa_gate.foreign_interpreter(repository):
+    # When no second validation would run (each line off, or its AI conducts the session), the plan is the usual one
+    # in any interpreter.
+    if _running(settings, conductor) and sa_gate.foreign_interpreter(repository):
         raise ForeignInterpreter()
 
     project, around, git_reason = _identity(repository)
     output["phases"] = {phase: _phase(settings.phases.get(phase), conductor) for phase in PHASES}
     output["project"] = {**_project(project, settings), "consent_text": _consent_text(settings, conductor, project, options)}
-    output["second_validation"] = {"review": _review(settings, conductor, project, around, git_reason, options),
-                                   "testing": _testing(settings)}
+    output["second_validation"] = {
+        **{kind: _second(settings, line, conductor, project, around, git_reason, options) for kind, line in KINDS.items()},
+        "testing": _testing(settings),
+    }
 
     return output
 
 
+def _running(settings: Settings, conductor: str) -> list[AIReference]:
+    """The AIs of the second validations that the settings would run with this conductor, each once, in the order of
+    the phases."""
+    references: list[AIReference] = []
+
+    for line in KINDS.values():
+        reference = settings.second[line].reference if sa_gate.second_reason(settings, conductor, line) is None else None
+
+        if reference is not None and all(reference.name != other.name for other in references):
+            references.append(reference)
+
+    return references
+
+
 def _not_run(reason: str) -> dict[str, Any]:
-    return {"review": {"state": "not_run", "reason": reason}, "testing": {"state": "not_run", "reason": reason}}
+    return {kind: {"state": "not_run", "reason": reason} for kind in (*KINDS, "testing")}
 
 
 def _phase(reference: AIReference | None, conductor: str) -> dict[str, Any]:
@@ -353,32 +414,36 @@ def _project(project: sa_project.Identity | None, settings: Settings) -> dict[st
 
 
 def _consent_text(settings: Settings, conductor: str, project: sa_project.Identity | None, options: Options) -> str | None:
-    """The question for a project that is not listed, only when a line could allow it and the second validation of
-    Review would otherwise run there, by the read scope of its AI's adapter."""
-    if project is None or sa_gate.review_reason(settings, conductor) or sa_project.opted_out(project.path) \
-            or sa_project.consent(project, settings) != sa_project.NOT_LISTED:
+    """The question for a project that is not listed, only when a line could allow it and a second validation of
+    Architecture or Review would otherwise run there: one paragraph for each AI of those lines that has an adapter, by
+    its read scope. The same project line allows both kinds."""
+    if project is None or sa_project.opted_out(project.path) or sa_project.consent(project, settings) != sa_project.NOT_LISTED:
         return None
 
     line = sa_project.proposed_line(project)
-    reference = settings.second[sa_gate.REVIEW].reference
-    adapter = None if line is None else sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
+    texts = []
 
-    if adapter is None:
-        return None
+    for reference in _running(settings, conductor) if line else ():
+        adapter = sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
 
-    return sa_project.consent_text(reference.name, line, provider=adapter.PROVIDER, read_scope=adapter.READ_SCOPE,
-                                   verified=adapter.VERIFIED, local_data=adapter.LOCAL_DATA)
+        if adapter is not None:
+            texts.append(sa_project.consent_text(reference.name, line, provider=adapter.PROVIDER,
+                                                 read_scope=adapter.READ_SCOPE, verified=adapter.VERIFIED,
+                                                 local_data=adapter.LOCAL_DATA))
+
+    return "\n\n".join(texts) or None
 
 
-def _review(settings: Settings, conductor: str, project: sa_project.Identity | None, around: tuple[str, ...],
+def _second(settings: Settings, line: str, conductor: str, project: sa_project.Identity | None, around: tuple[str, ...],
             git_reason: str | None, options: Options) -> dict[str, Any]:
-    """The gates of `run` up to its executable and the Git filters, in the same order; nothing is started."""
-    reason = sa_gate.review_reason(settings, conductor)
+    """The gates of `run` of the second validation <line> up to its executable and the Git filters, in the same order;
+    nothing is started."""
+    reason = sa_gate.second_reason(settings, conductor, line)
 
     if reason == "off":
         return {"state": "off", "reason": reason}
 
-    reference = settings.second[sa_gate.REVIEW].reference
+    reference = settings.second[line].reference
     reason = reason or git_reason or sa_gate.project_reason(project, settings)
     adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
     reason = reason or (None if adapter else "no_adapter") or _tools(reference, project, around)[0]

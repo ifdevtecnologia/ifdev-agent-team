@@ -99,28 +99,36 @@ INTERNAL_ERROR = 70
 # directory removed; the exit status is then 128 plus the signal's number, as a shell gives it.
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 MAX_BRIEF = 64 * 1024
+MAX_PROPOSAL = 256 * 1024
 ENGINE_COMMANDS = ("plan", "run")
 USAGE = """\
 Usage: second_ai.py check
        second_ai.py plan --conductor <ai> --repo <directory>
        second_ai.py run --kind review --conductor <ai> --repo <directory> --base <commit> --brief <file>
                         [--previous <findings>]
+       second_ai.py run --kind architecture --conductor <ai> --repo <directory> --brief <file>
+                        --proposal <file> [--previous <findings>]
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
   run         run the second validation and print one JSON result, "done" or "not_run" with its reason
   -h, --help  show this help
 
-<ai> is the AI that conducts the session (claude, codex, cursor or antigravity). <file> holds the objective and the
-acceptance criteria, in UTF-8, at most 64 KiB. <findings> is a JSON file, at most 2 MiB, with the findings of the
-second AI's earlier answer, each with an "id" S1, S2...: the answer then confirms each one. Run it with the system's
-python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without problems, any plan and any run
-result (also "not_run"), 1 problems of the file (check), 2 usage or output error, or a refused interpreter or
-installation (plan and run), 70 unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by
-SIGINT, SIGTERM or SIGHUP.
+<ai> is the AI that conducts the session (claude, codex, cursor or antigravity). The --brief <file> holds the
+objective and the acceptance criteria (for architecture, also the decision to make and the scope), in UTF-8, at most
+64 KiB; the --proposal <file> holds the architecture proposal, in UTF-8, at most 256 KiB. <findings> is a JSON file,
+at most 2 MiB (3 MiB for architecture), with the findings of the second AI's earlier answer of the same kind, each
+with an "id" S1, S2...: the answer then confirms each one. Run it with the system's python3 -I -S -B, outside a
+virtual environment. Exit status: 0 for a check without problems, any plan and any run result (also "not_run"), 1
+problems of the file (check), 2 usage or output error, or a refused interpreter or installation (plan and run), 70
+unexpected internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
-RUN_OPTIONS = ("--kind", "--conductor", "--repo", "--base", "--brief")
+# The options each kind of run requires; the options of the other kind are refused.
+RUN_OPTIONS = {
+    "review": ("--kind", "--conductor", "--repo", "--base", "--brief"),
+    "architecture": ("--kind", "--conductor", "--repo", "--brief", "--proposal"),
+}
 OPTIONAL_RUN_OPTIONS = ("--previous",)
 _PRIVATE: "dict[int, bool]" = {}
 
@@ -161,25 +169,55 @@ def _read(path: str, name: str, limit: int) -> bytes:
     return data
 
 
-def _brief(path: str) -> str:
-    data = _read(path, "brief", MAX_BRIEF)
+def _text(path: str, name: str, limit: int) -> str:
+    data = _read(path, name, limit)
 
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
-        raise _Usage("the brief is not UTF-8 text") from None
+        raise _Usage(f"the {name} is not UTF-8 text") from None
 
 
-def _previous(path: "str | None") -> "list | None":
+def _proposal(path: "str | None") -> "str | None":
+    if path is None:
+        return None
+
+    proposal = _text(path, "proposal", MAX_PROPOSAL)
+
+    if not proposal.strip():
+        raise _Usage("the proposal is empty")
+
+    return proposal
+
+
+def _previous(path: "str | None", kind: str) -> "list | None":
     if path is None:
         return None
 
     import sa_answer
 
     try:
-        return sa_answer.previous(_read(path, "previous findings file", sa_answer.MAX_PREVIOUS))
+        return sa_answer.previous(_read(path, "previous findings file", sa_answer.SCHEMAS[kind].max_previous), kind)
     except sa_answer.BadPrevious:
         raise _Usage("the previous findings are not valid") from None
+
+
+def _run_options(arguments: "list[str]") -> "dict[str, str]":
+    """The options of `run`, checked for its kind: the second validation of Testing comes in a later release."""
+    pairs = dict(zip(arguments[::2], arguments[1::2]))
+    kind = pairs.get("--kind")
+
+    if kind is None:
+        raise _Usage("missing or unknown arguments")
+
+    if kind not in RUN_OPTIONS:
+        raise _Usage("only --kind review or architecture is supported")
+
+    for other, owner in (("--proposal", "architecture"), ("--base", "review")):
+        if other in pairs and kind != owner:
+            raise _Usage(f"{other} is only for --kind {owner}")
+
+    return _options(arguments, RUN_OPTIONS[kind], OPTIONAL_RUN_OPTIONS)
 
 
 def _check_installation(adapter_directory: str) -> None:
@@ -310,18 +348,16 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
             except sa_run.ForeignInterpreter:
                 raise _Refused(INTERPRETER) from None
         else:
-            values = _options(rest, RUN_OPTIONS, OPTIONAL_RUN_OPTIONS)
-
-            # The second validation of Testing comes in a later release.
-            if values["--kind"] != sa_run.KIND:
-                raise _Usage("only --kind review is supported")
+            values = _run_options(rest)
+            kind = values["--kind"]
 
             # Before any Git command or process of run.
             if sa_gate.foreign_interpreter(values["--repo"]):
                 raise _Refused(INTERPRETER)
 
-            request = sa_run.Request(values["--conductor"], values["--repo"], values["--base"], _brief(values["--brief"]),
-                                     _previous(values.get("--previous")))
+            request = sa_run.Request(kind, values["--conductor"], values["--repo"], _text(values["--brief"], "brief", MAX_BRIEF),
+                                     base=values.get("--base"), proposal=_proposal(values.get("--proposal")),
+                                     previous=_previous(values.get("--previous"), kind))
             _print(sa_run.run(request, options))
     except (_Usage, sa_run.UsageProblem) as error:
         print(f"error: {error}\n{USAGE}", end="", file=sys.stderr)

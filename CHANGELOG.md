@@ -133,8 +133,31 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   back to the `architect` before the decision goes to the owner. In `process-metrics` it records only
   its invocation, with the verdict `none`, like the `architect`: it neither estimates nor records
   findings.
+- Second validation of Architecture by Codex: a new line of `## Second validation`,
+  ``- [x] Architecture: Codex[, model `m`][, effort `e`]``, independent of the Review line, makes
+  another AI also review each architecture proposal, at the same time as the `architecture-reviewer`
+  and never instead of it. `second_ai.py run --kind architecture --brief <file> --proposal <file>`
+  (no `--base`; the proposal in UTF-8, at most 256 KiB, not empty) runs Codex once with the same
+  command, gates (`unsafe_filters` included), scratch directory and repository comparison as a review,
+  and sends only the brief (objective, criteria, decision to make and scope), the proposal, the
+  repository's path and its `HEAD` commit: no diff, and no file the proposal cites. The answer has a
+  closed schema with a `verdict` (`approved`, `approved_with_reservations` or `redo`), findings with a
+  severity from `critical` to `low` and an excerpt of the proposal, the specialized reviewers the diff
+  will need and open questions; the verdict is the second AI's opinion, never an approval, and only you
+  decide. `--previous` works for this kind too (at most 3 MiB). `plan` reports `architecture` beside
+  `review`, `check` lists the line, and the consent text now lists what an architecture review sends;
+  the same project line allows both kinds, so an allowed project is not asked again. The `second-ai`
+  skill gives you both verdicts side by side, each finding once with who raised it, and the
+  divergences. A settings file with an `Architecture` line is refused by older toolkit versions. See
+  `docs/second-ai.md`.
 
 ### Changed
+- The `second-ai` skill asks you before a second validation runs when the toolkit checkout that runs
+  the engine has commits or uncommitted changes in its `second-ai` or `settings` directories or the
+  skill, compared with its default branch, for reviews and architecture reviews alike. It used to ask
+  only when the change under review touched those files; a proposal that only plans such a change
+  does not count. The skill also removes the brief's temporary directory once a run returns, and
+  keeps secrets and real personal data out of the proposal it sends.
 - `issues.csv` of the `process-metrics` extractor has three new columns,
   `first_to_homologation_at`, `first_to_homologation_source` and `escaped_tracked`, and
   `role_effort.csv` has two, `checks_run` and `checks_blocked`. The documented export also asks for

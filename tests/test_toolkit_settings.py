@@ -90,6 +90,7 @@ class GrammarTests(unittest.TestCase):
             "Implementation": ("Claude", None, None),
         })
         self.assertEqual(settings.second, {
+            "Architecture": (True, ("Codex", None, "high")),
             "Review": (True, ("Codex", "gpt-6.2-astra", "medium")),
             "Testing": (True, ("Codex", None, None)),
         })
@@ -235,6 +236,24 @@ class GrammarTests(unittest.TestCase):
             self.assert_line("Second validation", f"- [{tick}] Review: Codex, effort `turbo`", Message.EFFORT)
             self.assert_line("Second validation", f"- [{tick}] Review: Gemini", Message.UNKNOWN_AI)
             self.assert_line("Second validation", f"- [{tick}] Review: Codex, fast", Message.REFERENCE)
+
+    def test_the_architecture_line(self) -> None:
+        # #124 AC1, AC2: its own line, Codex only, ticked, once; the messages name the three lines.
+        section = HEAD + "## Second validation\n"
+        settings = ts_parse.parse((section + "- [x] Architecture: Codex, model `m-1`, effort `high`\n- [ ] Review: Codex\n").encode())
+
+        self.assertEqual(settings.second, {"Architecture": (True, ("Codex", "m-1", "high")), "Review": (False, ("Codex", None, None))})
+        self.assertEqual(ts_parse.parse((section + "- [ ] Architecture: Codex\n").encode()).second["Architecture"].ticked, False)
+        self.assert_line("Second validation", "- [x] Architecture: Claude", Message.CAPABILITY)
+        self.assert_found("# Toolkit settings v1\n## AIs\n- [x] Claude\n- [ ] Codex\n## Second validation\n- [ ] Architecture: Codex\n",
+                          (6, Message.UNTICKED_AI))
+        self.assert_found(section + "- [x] Architecture: Codex\n- [ ] Architecture: Codex\n", (7, Message.DUPLICATE_SECOND))
+        self.assert_line("Second validation", "- [x] architecture: Codex", Message.UNKNOWN_SECOND)
+        self.assert_line("Second validation", "- [x] Architecture", Message.SECOND_FORMAT)
+
+        for message in (Message.UNKNOWN_SECOND, Message.SECOND_FORMAT):
+            self.assertLess(message.value.index("Architecture"), message.value.index("Review"))
+            self.assertLess(message.value.index("Review"), message.value.index("Testing"))
 
     def test_new_tests_need_a_ticked_testing(self) -> None:
         section = HEAD + "## Second validation\n- [x] Testing may write new tests\n"
@@ -411,7 +430,8 @@ class ExampleFileTests(unittest.TestCase):
         for setting in VALUE_SETTINGS:
             self.assertRegex(text, rf"(?m)^## {setting.section}\n(?:.*\n)*?- {setting.label}: ", setting.key)
 
-        for pattern in (r"- [A-Za-z]+: Claude, model `[^`]+`, effort `[^`]+`", r"- [A-Za-z]+: Claude$", r"- \[x\] Review: Codex",
+        for pattern in (r"- [A-Za-z]+: Claude, model `[^`]+`, effort `[^`]+`", r"- [A-Za-z]+: Claude$", r"- \[x\] Architecture: Codex",
+                        r"- \[x\] Review: Codex",
                         r"- \[x\] Testing: Codex", rf"- \[ \] {ts_schema.MAY_WRITE_TESTS}", r"- \[x\] `/[^`]+` origin `[a-z.]+/[^`]+`",
                         r"- \[x\] `/[^`]+` origin `none`", r"- \[ \] `/[^`]+`$"):
             self.assertRegex(text, rf"(?m)^{pattern}")
@@ -514,9 +534,9 @@ class CheckTests(CommandTestCase):
 
         self.assertEqual(self.check(0), f"""\
 {SHOWN}: valid
-Only the second validation of Review changes a session yet: another AI, a model or an effort for a phase and
-the second validation of Testing are not supported yet, and the notifications, the process metrics and the
-benchmark do not read it yet.
+Only the second validations of Architecture and Review change a session yet: another AI, a model or an effort
+for a phase and the second validation of Testing are not supported yet, and the notifications, the process
+metrics and the benchmark do not read it yet.
 
 AIs:
 - Claude: on (executable not found)
@@ -533,6 +553,7 @@ Phases (the principal AI is the one that conducts the session):
 - Testing: the principal AI
 
 Second validation:
+- Architecture: Codex, effort high (runs when another AI conducts, in an allowed project)
 - Review: Codex, model gpt-6.2-astra, effort medium (runs when another AI conducts, in an allowed project)
 - Testing: Codex (not supported yet)
 - Testing may write new tests: no
@@ -558,6 +579,23 @@ Benchmark:
 
 For the last three sections, an environment variable that is set and not empty wins over the file (see get).
 """)
+
+    def test_a_ticked_architecture_line_runs_and_an_unticked_one_is_off(self) -> None:
+        # #124 AC1
+        self.write(HEAD + "## Second validation\n- [x] Architecture: Codex\n")
+
+        self.assertIn("\n- Architecture: Codex (runs when another AI conducts, in an allowed project)\n- Review: off\n", self.check(0))
+        self.write(HEAD + "## Second validation\n- [ ] Architecture: Codex\n")
+        self.assertIn("\nSecond validation:\n- Architecture: off\n- Review: off\n", self.check(0))
+
+    def test_a_refused_architecture_line_repeats_no_value(self) -> None:
+        # #124 AC2
+        self.write(HEAD + "## Second validation\n- [x] Architecture: Claude, model `synthetic-value-7f3a`\n- [x] Design: Codex\n")
+        output = self.check(1)
+
+        self.assertIn("line 6: this AI cannot be used in this line\n", output)
+        self.assertIn("line 7: only Architecture, Review and Testing have a second validation\n", output)
+        self.assertNotIn("synthetic-value-7f3a", output)
 
     def test_defaults_and_switched_off_lines(self) -> None:
         self.write(HEAD + "## Second validation\n- [ ] Review: Codex\n")

@@ -4,10 +4,10 @@ For the owner of a machine: one personal file for the settings of the toolkit. I
 
 ## What works today
 
-**Reading and checking the file**, and the **second validation of Review by Codex**:
+**Reading and checking the file**, and the **second validations of Architecture and Review by Codex**:
 
 - running a phase with another AI, or with a chosen model or effort, is **not supported yet**;
-- the second validation of Review runs with Codex, through its commands `plan` and `run` (see [The second validation](#the-second-validation)) and the `second-ai` skill, which tells the main agent when to run them (see [In a session](#in-a-session)). Codex needs its own login, made once by you (see [Codex](#codex)). The second validation of Testing comes in a later release;
+- the second validation of Review (a review of the change) and the second validation of Architecture (a review of each architecture proposal, see [The review of an architecture proposal](#the-review-of-an-architecture-proposal)) run with Codex, through its commands `plan` and `run` (see [The second validation](#the-second-validation)) and the `second-ai` skill, which tells the main agent when to run them (see [In a session](#in-a-session)). Codex needs its own login, made once by you (see [Codex](#codex)). The second validation of Testing comes in a later release;
 - the notifications, the process metrics and the benchmark start reading their settings in a later release; until then they keep using their environment variables only.
 
 You can write the file now; everything that is not executed yet is reported as "not supported yet".
@@ -35,6 +35,7 @@ There is no field for tokens, keys or passwords, and unknown fields are refused.
 - Implementation: Claude
 
 ## Second validation
+- [x] Architecture: Codex, effort `high`
 - [x] Review: Codex, model `gpt-6.2-astra`, effort `medium`
 - [x] Testing: Codex
 - [ ] Testing may write new tests
@@ -65,7 +66,7 @@ The form is strict: the title first, then these eight headings (none is required
 
 - **AIs:** tick the ones you use. An AI that is not listed is not ticked. Every other line that names an AI needs it ticked, even when that line's own box is not.
 - **Phases:** Analysis, Architecture, Design, Implementation, Review and Testing. A phase without a line is run by the principal AI, the one that conducts the session. The model and the effort are separate, optional fields, in that order; the effort is never taken from the model's name.
-- **Second validation:** Review and Testing are switched on and off separately, and only Codex can do them. `Testing may write new tests` can be ticked only with Testing ticked.
+- **Second validation:** Architecture, Review and Testing are switched on and off separately, and only Codex can do them. Each line decides only for its own kind: a ticked Review does not switch on the review of architecture proposals, nor the reverse. `Testing may write new tests` can be ticked only with Testing ticked.
 - **Limits:** the time limit of one second validation, from 1 to 60 minutes; 20 without the line.
 - **Projects:** where the second validation may happen. `[x]` allows a project, matched by the absolute path of its main working tree and by its origin (`host/owner/repository`); `none` is only for a project with no remote at all, and a project whose origin cannot be written in this form cannot be allowed. `[ ]` forbids it whatever its origin, and it also covers the directories below it and the same directory reached through a symbolic link or `..` (an allowed line, instead, must be the main working tree's real path, without links). A project that is not listed is not allowed. A project's own `second-ai: off` still wins.
 - **Process metrics, Notifications and Benchmark:** the operational settings below. A path is absolute and normalized: from `/`, without `~`, `.`, `..`, doubled or final slashes, between backquotes.
@@ -76,7 +77,7 @@ The form is strict: the title first, then these eight headings (none is required
 | --- | --- | --- | --- | --- |
 | AIs | `- [x] Name` or `- [ ] Name` | see [AIs](#ais) [none ticked] | — | — |
 | Phases | ``- Phase: AI, model `m`, effort `e` `` | a ticked AI; model and effort optional [the principal AI] | — | — |
-| Second validation | `- [x] Review: Codex`, `- [x] Testing: Codex`, `- [x] Testing may write new tests` | Codex only, ticked [off] | — | — |
+| Second validation | `- [x] Architecture: Codex`, `- [x] Review: Codex`, `- [x] Testing: Codex`, `- [x] Testing may write new tests` | Codex only, ticked [off] | — | — |
 | Limits | `- Timeout: n minutes` | 1 to 60 [20] | — | — |
 | Projects | ``- [x] `path` origin `origin` ``, ``- [ ] `path` `` | allowed or forbidden [none allowed] | — | — |
 | Process metrics | ``- Local directory: `path` `` | the directory of the local records [not set] | `metrics.dir` | `PROCESS_METRICS_DIR` |
@@ -92,7 +93,7 @@ The settings of the AIs come from the file only. For an operational setting, the
 | AI | In a phase | In the second validation | Efforts |
 | --- | --- | --- | --- |
 | Claude | yes | no | `low`, `medium`, `high`, `xhigh`, `max` |
-| Codex | yes | Review, Testing | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
+| Codex | yes | Architecture, Review, Testing | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
 | Cursor | no adapter yet | no adapter yet | none |
 | Antigravity | no adapter yet | no adapter yet | none |
 
@@ -127,7 +128,7 @@ With a valid file, the output says:
 - **A phase with a model or an effort:** `not supported yet`, whichever AI conducts the session.
 - **A phase with only an AI:** `runs only when this AI conducts; with another AI conducting, not supported yet`. When that AI conducts, it is the same as leaving the phase out.
 - **A phase without a line:** `the principal AI`.
-- **Second validation:** for a ticked Review, `runs when another AI conducts, in an allowed project`; for a ticked Testing, `not supported yet`; `off` for the rest.
+- **Second validation:** for a ticked Architecture or Review, `runs when another AI conducts, in an allowed project`; for a ticked Testing, `not supported yet`; `off` for the rest.
 - **Limits, projects and the operational settings:** the values of the file, `(default)` for a default and `not set` for a path without a value. An environment variable is not shown: `get` gives the value in effect.
 - **A notice first** when the group or others can read the file: run `chmod 600` on it.
 
@@ -150,27 +151,30 @@ python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.
 
 ## The second validation
 
-An independent review of the change by another AI, beside the team's own Review ([decision record 0008](decisions/0008-second-ai.md)). It complements the roles and never replaces one: its findings are checked by the main agent, a result is never an approval, and a second validation that did not run never counts as one.
+An independent review of the change by another AI, beside the team's own Review, and of each architecture proposal, beside the `architecture-reviewer` ([decision record 0008](decisions/0008-second-ai.md) and its amendment of 2026-12-05). It complements the roles and never replaces one: its findings are checked by the main agent, a result is never an approval, and a second validation that did not run never counts as one.
 
 ```bash
 python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" plan --conductor claude --repo .
 python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" run --kind review --conductor claude --repo . --base main --brief /path/to/brief.md
+python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py" run --kind architecture --conductor claude --repo . --brief /path/to/brief.md --proposal /path/to/proposal.md
 ```
 
 `plan` and `run` refuse with exit status 2 when the toolkit or the interpreter cannot be trusted with a second validation, with a fixed message and without any value:
 
 - the installation, checked first, before any module of the checkout is imported (the settings code included): the checkout itself, its `second-ai` or `settings` directory, or one of the source files they may load (the adapters included) is a symbolic link, belongs to another user, can be written by others, or can be written by a group that is not your own private group, or by more users than its group through a POSIX access control list: `error: the files of the toolkit's second-ai and settings directories must belong to you, and only you may write in them (your own private group may)`. Each module is then read through a file descriptor opened without following a link, checked again on that descriptor and compiled from the bytes read, so a file replaced after the first check is refused too and never runs. Your private group is your effective group when no other user belongs to it, neither as a member in the group database nor by having it as their primary group; when that cannot be read, the group counts as shared. A group-writable file of your private group is still refused when it has an access control list, or when whether it has one cannot be read (a file system without access control lists has none). The check covers the checkout and what is inside it, not the folders above it: keep the checkout in a folder that only you can write in. So a checkout cloned with a umask of 002 on a system with one group per user (common on Linux) is accepted. When your group is shared, run `chmod -R g-w second-ai settings` in the checkout (and `chmod g-w .` for the checkout itself), and again when a `git pull` adds a file. The group members come from the system's databases as Python reads them: with a directory service (LDAP, NSS) that does not list every user, a shared group can look private, so with one, remove group write instead;
-- the interpreter: Python runs in a virtual environment, or its real executable is inside the repository or the working trees around it: `error: run this command with the system's python3, outside a virtual environment and outside the repository and the working trees around it`. `run` checks it before any Git command or process. `plan` checks it only when a second validation of Review would run: without a file, with a file that is not valid, inside another second validation, with Review not ticked, or when the AI of Review conducts the session (`same_ai`), `plan` prints its usual JSON (exit 0) in any interpreter, because nothing would run.
+- the interpreter: Python runs in a virtual environment, or its real executable is inside the repository or the working trees around it: `error: run this command with the system's python3, outside a virtual environment and outside the repository and the working trees around it`. `run` checks it before any Git command or process. `plan` checks it only when a second validation of Architecture or Review would run: without a file, with a file that is not valid, inside another second validation, with neither line ticked, or when the AI of each ticked line conducts the session (`same_ai`), `plan` prints its usual JSON (exit 0) in any interpreter, because nothing would run.
 
 `check` does neither.
 
 - `--conductor` is the AI that conducts the session (`claude`, `codex`, `cursor` or `antigravity`); the second validation never uses that same AI.
 - `--repo` is the working tree to review; a linked worktree shares the identity of its main working tree.
-- `--base` is the commit the change is compared with; the merge base of it and `HEAD` is used.
-- `--brief` is a UTF-8 file of at most 64 KiB with the objective and the acceptance criteria, written by the main agent in a private temporary directory, without the conversation or the team's findings.
-- `--previous` (optional) is a JSON file of at most 2 MiB (room for the largest result `run` prints, written back whole) with the findings of the second AI's earlier answer on the same change, `{"findings": [...]}`: at most 30, each exactly as the result gave it, plus an `"id"` `S1`, `S2` and so on, unique. They are checked and cleaned like an answer and sent as data, and the answer then says for each one whether it is fixed (see [The result](#the-result)). A file that breaks any of these rules is a usage error (exit 2), and the message repeats nothing of it.
+- `--kind` is `review` (a review of the change) or `architecture` (a review of an architecture proposal); any other kind, `testing` included, is a usage error.
+- `--base` (review only) is the commit the change is compared with; the merge base of it and `HEAD` is used. With `--kind architecture` it is a usage error.
+- `--brief` is a UTF-8 file of at most 64 KiB with the objective and the acceptance criteria (for an architecture proposal, also the decision to make and the scope), written by the main agent in a private temporary directory, without the conversation or the team's findings; the main agent removes that directory once the run returns.
+- `--proposal` (architecture only, required) is a UTF-8 file of at most 256 KiB with the architecture proposal, exactly as given to the `architecture-reviewer`, written like the brief. Neither holds secrets or real personal data: when the proposal contains any, the main agent replaces them with synthetic values in both copies, the one the `architecture-reviewer` gets and the file, or does not run. A file that cannot be read, is larger, is not UTF-8 or holds only blanks is a usage error (exit 2), and so is `--proposal` with `--kind review`.
+- `--previous` (optional) is a JSON file of at most 2 MiB for a review and 3 MiB for an architecture review (room for the largest result `run` prints, written back whole) with the findings of the second AI's earlier answer of the same kind, on the same change or proposal, `{"findings": [...]}`: at most 30, each exactly as the result gave it, plus an `"id"` `S1`, `S2` and so on, unique. They are checked and cleaned like an answer and sent as data, and the answer then says for each one whether it is fixed (see [The result](#the-result)); a finding of the other kind's schema is refused. A file that breaks any of these rules is a usage error (exit 2), and the message repeats nothing of it.
 
-`plan` starts no AI and changes nothing (it runs read-only Git commands only). It prints one JSON object: `settings` (`valid`, `no_file`, `settings_invalid` or `nested`), the state of each phase as `check` reports it, the state of each second validation (`ready`, `off`, `not_supported_yet`, or `not_run` with the reason `run` would give before starting anything) and the project (`consent`: `allowed`, `forbidden`, `not_listed` or `unsupported`, with its path, its origin and whether its own instructions switch the second validation off). For a project that is not listed it proposes the exact line to add, `- [x] \`path\` origin \`origin\``, only when the settings check reads that line back as exactly this project; a project whose origin cannot be written in a line (with a port, a local path or a remote that is not called `origin`) gets none. Only you add the line, by hand, and only when you agree. With that line, and only when Review is ticked, its AI is not the one that conducts, its adapter exists and the project does not switch the second validation off, `consent_text` holds the question the main agent shows you before you decide: what is sent, that the AI can read the whole project (ignored files and Git history included) and, depending on its adapter's `read_scope`, the other files of your user, that what it reads goes to its provider, named by the adapter, under the terms of the account logged in to it, and what was sent stays there, that every new file Git does not ignore is sent whole (check `git status` first) and, from the second review cycle on, the findings of its earlier answer too, that not opening secrets is an instruction and not a barrier, that changes are detected but not reverted, that the project's path may identify you or a client, when the read scope was verified, what its CLI keeps on this computer when its adapter says so, that the line allows the AI that the Review line names at the time of a review (whichever it is then, not one AI in particular), and how to stop (untick the line, or `second-ai: off` in the project). It is null otherwise. Characters outside ASCII in a path are printed escaped (`\u00e9`), as JSON allows.
+`plan` starts no AI and changes nothing (it runs read-only Git commands only). It prints one JSON object: `settings` (`valid`, `no_file`, `settings_invalid` or `nested`), the state of each phase as `check` reports it, the state of each second validation, `architecture`, `review` and `testing` (`ready`, `off`, `not_supported_yet`, or `not_run` with the reason `run` would give before starting anything; each line is evaluated on its own, with the same gates in the same order) and the project (`consent`: `allowed`, `forbidden`, `not_listed` or `unsupported`, with its path, its origin and whether its own instructions switch the second validation off). For a project that is not listed it proposes the exact line to add, `- [x] \`path\` origin \`origin\``, only when the settings check reads that line back as exactly this project; a project whose origin cannot be written in a line (with a port, a local path or a remote that is not called `origin`) gets none. Only you add the line, by hand, and only when you agree. With that line, and only when Architecture or Review is ticked, the AI of that line is not the one that conducts, its adapter exists and the project does not switch the second validation off, `consent_text` holds the question the main agent shows you before you decide (one paragraph per AI, should the two lines ever name different ones): what is sent at each review of a change and at each review of an architecture proposal (the proposal whole, the decision to make and the commit the project is at), that the AI is told not to open the files outside the project that a proposal names but that its read scope says whether it can, that the AI can read the whole project (ignored files and Git history included) and, depending on its adapter's `read_scope`, the other files of your user, that what it reads goes to its provider, named by the adapter, under the terms of the account logged in to it, and what was sent stays there, that every new file Git does not ignore is sent whole (check `git status` first) and, from the second review cycle on, the findings of its earlier answer too, that not opening secrets is an instruction and not a barrier, that changes are detected but not reverted, that the project's path may identify you or a client, when the read scope was verified, what its CLI keeps on this computer when its adapter says so, that the line allows the AIs that the Architecture and Review lines name at the time of a review (whichever they are then, not one AI in particular; the same line covers both kinds, so a project already allowed is not asked again), and how to stop (untick the line, or `second-ai: off` in the project). It is null otherwise. Characters outside ASCII in a path are printed escaped (`\u00e9`), as JSON allows.
 
 `plan` evaluates the gates 1 to 8 of [When it runs](#when-it-runs), in the same order as `run`, and nothing else: it looks for the AI's executable without starting it, and it does not build the change, prepare the scratch directory or run the AI's own checks, so `run` may still answer `change_too_large`, `repository_unreadable`, `unsafe_location`, `not_authenticated`, `unsafe_tool_home` or an outcome of the run. `plan` answers `repository_unreadable` itself when a Git command cannot start or passes its limit, or the Git filters cannot be read. Like `check`, `plan` prints the project's path and origin: when an agent runs it, they enter that agent's session and reach its provider.
 
@@ -182,7 +186,7 @@ In this order, the first that fails gives its reason, and the AI is not started:
 
 1. not inside another second validation (the variable `IFDEV_SECOND_AI`, which its process gets);
 2. the settings file exists and is valid, `HOME` is your home directory, and your home directory and `~/.config` (followed through a link) belong to you and only you can write in them;
-3. Review is ticked in `## Second validation`, and its AI is not the one that conducts;
+3. the line of the kind is ticked in `## Second validation` (`Architecture` for `--kind architecture`, `Review` for `--kind review`), and its AI is not the one that conducts;
 4. Git 2.26 or newer is found in an absolute directory of `PATH` outside the repository (`not_installed`; an older Git cannot report where a filter is configured, so every project gives `repository_unreadable` at gate 8), and the project is a Git working tree its repository lists (not a bare repository or a separate Git directory);
 5. the root `AGENTS.md` or `CLAUDE.md` of the main working tree has no line `second-ai: off`, exactly and alone on its line (it wins over everything in the file);
 6. no `[ ]` line covers the project, and an `[x]` line has exactly the realpath of its main working tree and its origin;
@@ -214,7 +218,7 @@ There is **no sensitive-path filter**: a tracked file that holds a secret or per
 {"v": 1, "kind": "review", "status": "done", "reason": null, "ai": "codex", "requested_model": "gpt-6.2-astra", "requested_effort": "medium", "model_confirmation": "confirmed", "read_scope": "user_files", "duration_s": 312.4, "base": "<commit>", "change": "sha256:<digest>", "changed_files": 3, "diff": "embedded", "ignored_changes": 0, "ignored_check": "complete", "leftover_scratch": [], "result": {"completed": true, "summary": "text", "findings": [{"kind": "defect", "severity": "medium", "file": "src/app.py", "line": 12, "title": "text", "explanation": "text", "suggestion": "text"}]}}
 ```
 
-- `status` is `done` or `not_run`; there is no approval in any field. With `not_run`, `result` is null and `reason` is one of the table below. Fields that were not reached are null.
+- `status` is `done` or `not_run`; no field approves anything (the `verdict` of an architecture review is the second AI's opinion, see [The review of an architecture proposal](#the-review-of-an-architecture-proposal)). With `not_run`, `result` is null and `reason` is one of the table below. Fields that were not reached are null.
 - `result` is the AI's answer after validation: exactly the keys above, at most 30 findings, titles of at most 200 characters and other texts of at most 2000 (a text that redaction lengthens past its bound is cut to it, so that a result stays valid as `--previous`), the whole answer at most 1 MiB. An empty list of findings is accepted only with `"completed": true` and a summary. Control, bidirectional and invisible characters are removed. An answer that breaks any rule, or that carries a record block of the toolkit's process instrument (also written with JSON escapes or hidden characters), is discarded whole. Instructions written in the answer are never followed.
 - Redaction is best effort. These credential formats are replaced by `[redacted]`: AWS access key IDs, GitHub tokens, Slack tokens (`xox…`, `xapp-…`), OpenAI and Anthropic keys (`sk-…`), Google API keys, private key blocks, bearer tokens, GitLab tokens (`glpat-…`), npm tokens (`npm_…`), Stripe live keys (`sk_live_…`, `rk_live_…`), JSON Web Tokens, the value after `password`, `passwd` or `pwd` with `=` or `:`, also at the end of a name (`DB_PASSWORD=`) or as a quoted key (`"password": `), and the user and password of a URL, even when the password holds an `@`. Other secrets, and personal data, are not redacted: read the answer before you copy it anywhere.
 - `file` is a path relative to the repository, or null: an absolute path or one with a `..` component becomes null.
@@ -227,7 +231,7 @@ There is **no sensitive-path filter**: a tracked file that holds a secret or per
 | `nested` | Called from inside a second validation; nothing was read. |
 | `no_file` | There is no settings file. |
 | `settings_invalid` | The file is not valid or not safe, `HOME` is not your home directory, or your home directory or `~/.config` is not yours alone. Run `check`. |
-| `off` | Review is not ticked in `## Second validation`. |
+| `off` | The line of the kind (Architecture or Review) is not ticked in `## Second validation`. |
 | `same_ai` | The AI of the second validation is the one that conducts. |
 | `no_consent` | The project is not allowed by an `[x]` line with its exact path and origin, or it is not a supported Git working tree. |
 | `project_off` | The project's `AGENTS.md` or `CLAUDE.md` has `second-ai: off`. |
@@ -237,7 +241,7 @@ There is **no sensitive-path filter**: a tracked file that holds a secret or per
 | `repository_unreadable` | Before the AI started: a Git command could not start or passed its limit of 5 minutes, the Git filters, the change or the first comparison could not be read (also with a Git older than 2.26, which cannot read the filters' scope), or a changed file could not be read. `plan` gives it too when Git cannot start or hangs. |
 | `unsafe_git_config` | `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` is set to a path inside the repository (also through a link) or to a relative path. |
 | `unsafe_filters` | The repository's own Git configuration defines a clean or process filter, which `git diff` would start. |
-| `change_too_large` | More than 2000 changed files. |
+| `change_too_large` | More than 2000 changed files (a review only). |
 | `unsafe_location` | No temporary directory outside the repository is available. |
 | `not_authenticated` | The AI's own check says it is not logged in (for Codex, `codex login status` in its dedicated home). |
 | `unsafe_tool_home` | The AI's own home is missing, is not a directory of yours alone (for Codex, mode 0700, reached through directories of yours alone) or holds instructions, configuration, skills or plugins that it must not load. It is never created. |
@@ -251,9 +255,27 @@ There is **no sensitive-path filter**: a tracked file that holds a secret or per
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `plan` printed its JSON, or `run` printed its result, `done` or `not_run` |
-| 2 | wrong arguments (an unknown option, a `--kind` other than `review`, a brief or earlier findings that cannot be read, are too large or are not valid, a base that is not a commit), a missing `-I` or `-S`, a refused interpreter or installation, or an output that cannot be written |
+| 2 | wrong arguments (an unknown option, a `--kind` other than `review` or `architecture`, `--base` with `--kind architecture` or `--proposal` with `--kind review`, a brief, proposal or earlier findings that cannot be read, are too large or are not valid, an empty proposal, a base that is not a commit), a missing `-I` or `-S`, a refused interpreter or installation, or an output that cannot be written |
 | 70 | an unexpected internal error: only `error: unexpected internal error` is printed, without any value |
 | 130, 143, 129 | interrupted by `SIGINT`, `SIGTERM` or `SIGHUP`: the AI's process group was stopped, its scratch directory removed, and only `error: interrupted` is printed |
+
+### The review of an architecture proposal
+
+With `Architecture` ticked, the main agent runs `run --kind architecture` for each architecture proposal, at the same time as the `architecture-reviewer` and never instead of it. The gates, the scratch directory, the environment, the adapter and its command, the time limit and the comparison of the repository before and after are those of a review: a change to the repository during the run is `tree_changed`, and the reasons of the table above apply, except `change_too_large`, which cannot occur. The repository's own clean or process filters still give `unsafe_filters`, although no `git diff` runs, so that both kinds keep one sequence of gates and the same `plan`.
+
+What is sent, by standard input: the absolute path of the repository, the commit `HEAD` points to (or that there is no commit yet; a `HEAD` whose commit is missing gives `repository_unreadable`), the brief (objective, acceptance criteria, decision to make and scope) and the proposal, each between delimiters with a random code of the run, and, with `--previous`, the earlier findings. No list of files and no diff are sent, and the files the proposal cites are not attached. The AI reads the code itself, in the working tree at that path: uncommitted changes are part of what it reads, while `change` identifies only `HEAD` and the proposal. It is told to read only inside the repository and to report, in `open_questions`, a path outside it that the proposal names, without opening it; that is an instruction, and the `read_scope` of its adapter says what it can read. The same rule is in the prompt of a review, which reports such a path in its summary.
+
+The result has the keys of a review's result, with `kind` `architecture`, `base`, `changed_files` and `diff` null, and `change` the digest of `HEAD` and the proposal. Its `result` has exactly these keys:
+
+```json
+{"completed": true, "summary": "text", "verdict": "approved_with_reservations", "findings": [{"severity": "high", "excerpt": "quoted text of the proposal", "file": "src/app.py", "title": "text", "explanation": "text", "suggestion": "text"}], "specialized_reviewers": [{"name": "security-reviewer", "reason": "text"}], "open_questions": [{"question": "text", "reason": "text"}]}
+```
+
+- `verdict` is `approved`, `approved_with_reservations` or `redo`: the second AI's opinion, which binds no one. A `done` with `approved`, or with no findings, approves nothing; only you decide, and a `not_run` never counts either.
+- At most 30 findings, with `severity` `critical`, `high`, `medium` or `low`, an `excerpt` of the proposal or null, and `file` as in a review; at most 6 `specialized_reviewers`, each named once, among `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `api-reviewer`, `performance-reviewer` and `ux-reviewer`; at most 10 `open_questions`. Titles of at most 200 characters and other texts of at most 2000, cleaned and redacted, and the whole answer at most 1 MiB, as for a review; an empty list of findings needs `"completed": true` and a summary.
+- With `--previous`, the earlier findings have this schema, each with its `"id"`, and `confirmations` say whether the revised proposal addresses each one.
+
+The result of a review has no `verdict`. A settings file with an `Architecture` line is refused by a toolkit older than this one: untick the line, or remove it, before going back to such a version.
 
 ### Codex
 
@@ -301,12 +323,13 @@ What Codex can read: the whole project, ignored files and Git history included, 
 The `second-ai` skill, installed for Claude Code and Codex, holds the flow, and one sentence of the global instructions points to it at the start of a task that changes executable behavior:
 
 - the main agent runs `plan` once at the start of the task. Without a file, or with the second validations off, nothing changes. A phase that names another AI, model or effort is asked about once, before that phase, and is not run without an answer. A ticked Testing is reported as not run, `not supported yet`, without a question;
-- in a project that is not listed, it shows you `consent_text` once per session; only you add the line, by hand, and without your answer nothing runs. A project's `second-ai: off`, a `[ ]` line, a project that no line can allow (`no_consent` without `consent_text`) or a restriction of the session means no run and no question. Your `[x]` line allows whichever AI the Review line names when a review runs: changing that AI later uses the same line;
+- in a project that is not listed, it shows you `consent_text` once per session; only you add the line, by hand, and without your answer nothing runs. A project's `second-ai: off`, a `[ ]` line, a project that no line can allow (`no_consent` without `consent_text`) or a restriction of the session means no run and no question. Your `[x]` line allows whichever AI the Review line names when a review runs, and whichever AI the Architecture line names when a proposal is reviewed: changing those AIs later uses the same line;
+- with Architecture `ready`, it starts one `run --kind architecture` for each cycle of the `architecture-reviewer`, in the background at the same time, with a brief of only the objective, the acceptance criteria, the decision to make and the scope, and the proposal exactly as the `architecture-reviewer` gets it, both without secrets or real personal data (replaced with synthetic values in both copies of the proposal, or no run), and changes nothing in the working tree (no branch, no decision record written) until it returns. You get one delivery: both verdicts side by side, each finding once, marked as the `architecture-reviewer`'s, Codex's or both, the divergences, and the main agent's decision on each finding that only Codex raised; a `not_run` leaves the `architecture-reviewer`'s review standing, with the reason;
 - with Review `ready`, it starts one `run` per review cycle, in the background beside the `reviewer`, with a brief of only the objective and the acceptance criteria, without secrets or real personal data, and the default branch as `--base`, and changes nothing in the working tree until the run returns. From the second cycle on it passes `--previous` with only the second AI's earlier findings, and runs without it, saying so, when `run` refuses that file;
 - when the interpreter is refused, it tries once more with the system's `python3` (`command -p -v python3`), then reports the error and goes on without a second validation;
 - it merges duplicate findings with the reviewer's, verifies in the code each one that only the second AI raised, accepts or refuses each with its reason, and never takes the result as an approval;
 - its report gives, per phase and cycle, the AI, the model (confirmed or not), the effort, and the result or `not run` with its reason. A second validation that did not run does not prevent COMPLETE. The decision on each finding stays in the session report; a pull request body gives only the counts;
-- when the change touches the `second-ai` or `settings` directories or the `second-ai` skill of the checkout that runs it, it asks you before each run, because the run would use the code under review.
+- when the toolkit checkout that runs the engine has commits or uncommitted changes in the `second-ai` or `settings` directories or the `second-ai` skill, compared with its default branch, it asks you before each run of either kind, because the run would use that code; a proposal that only plans such a change does not count.
 
 ### Adapters
 
@@ -352,8 +375,8 @@ A problem is shown as `line <n>: <message>`, or `file: <message>` when it is abo
 | write the phase as "- Phase: AI", without a checkbox | Delete the line to leave the phase to the principal AI. |
 | unknown phase | Only Analysis, Architecture, Design, Implementation, Review and Testing exist. |
 | this phase is repeated | Keep one line. |
-| write the second validation as "- [x] Review: AI" or "- [x] Testing: AI" | Or the exact text of the new-tests line. |
-| only Review and Testing have a second validation | Remove the line. |
+| write the second validation as "- [x] Architecture: AI", "- [x] Review: AI" or "- [x] Testing: AI" | Or the exact text of the new-tests line. |
+| only Architecture, Review and Testing have a second validation | Remove the line. |
 | this second validation is repeated | Keep one line. |
 | new tests are ticked without a ticked second validation of Testing | Tick Testing too, or untick this line. |
 | unknown setting in this section | See the [settings table](#settings) for the lines of each section. |
