@@ -1,6 +1,6 @@
 ---
 name: second-ai
-description: Flow of the second validation, an independent review by another AI of the change beside the team's Review and of each architecture proposal beside the `architecture-reviewer`, and a check of the change against the acceptance criteria in each Testing cycle beside the `qa` agent, as the user's toolkit settings allow it per project — the plan at the start of the task, the consent question, one run per cycle, merging and verifying its findings and reporting it. Use at the start of a task that changes executable behavior, when the Architect's proposal goes to the `architecture-reviewer`, when entering Review and before each run of the `qa` agent.
+description: Flow of the phase lines and of the second validation — the model and effort the user's toolkit settings give each phase, passed at every start of its roles, and an independent review by another AI of the change beside the team's Review and of each architecture proposal beside the `architecture-reviewer`, and a check of the change against the acceptance criteria in each Testing cycle beside the `qa` agent, as the user's toolkit settings allow it per project — the plan at the start of the task, the consent question, one run per cycle, merging and verifying its findings and reporting it. Use before the first role of each task (phase lines), at the start of a task that changes executable behavior, when the Architect's proposal goes to the `architecture-reviewer`, when entering Review and before each run of the `qa` agent.
 ---
 
 # Second validation by another AI
@@ -11,11 +11,26 @@ The engine is `"$HOME/.local/share/ifdev-agent-team/second-ai/second_ai.py"`, wh
 
 The settings come only from the user's toolkit settings file, which agents never edit. `--conductor` is always the AI that conducts this session (`claude`, `codex`, `cursor` or `antigravity`).
 
+## Phase lines (every task that starts a role)
+
+Before the first role of each task, whether or not it changes executable behavior, run `plan` once: `python3 -I -S -B <engine> plan --conductor <ai> --repo <working tree>`. It starts no AI and changes nothing. Each entry of `phases` says how to start the roles it lists in `roles`:
+
+- `applied`: at every start of one of its roles in this task, the estimators of an estimation step included, start it with `model` as its model and `applied_effort` as its effort, leaving out a null one (how the conducting tool takes them is in its adapter). Never convert or replace either.
+- `principal`, or a phase without an entry: pass neither; the tool's defaults apply.
+- `not_supported` (its `reason`, such as `model_not_alias`, a model the tool does not accept) or `not_supported_yet` (another AI, or a conducting AI that cannot apply a phase yet): ask the user once, before that phase, whether the conducting AI may run it as usual. A yes runs its roles with neither parameter; without an answer, that phase is not run.
+- A model the tool refuses when a role starts: that role does not start. Report it, and never retry with another model or without one.
+- Implementation `applied`: delegate its work to the `debugger`, the `dev` (or the `devops` holding the Dev role) and the `tech-writer` when they apply, instead of doing it yourself, so its model and effort apply.
+- An effort `auto`: until the task's estimate is accepted, `applied_effort` is null (`effort_basis` `no_estimate`), so every role started before it (a `debugger`, the estimators, the phases before the estimate) uses the tool's default: report "auto: no estimate (started before the accepted estimate)". Once the estimate is accepted, run `plan` again with `--story-points <n>`, the story points of the task's accepted estimate, as the estimation step records them: the ones accepted in this session, otherwise the first planning block of the task's local records, otherwise the earliest planning marker comment on its issue authored by the login of `gh api user --jq .login`. From then on, every start of a role of that phase passes that plan's `applied_effort` (`effort_basis` `estimate`), the same for the rest of the task. Without an accepted estimate (no estimation step, a skipped step, no issue, records of another account, or story points that do not match their votes), `auto` stays at the tool's default and the report says "auto: no estimate". A fixed effort (`effort_basis` `fixed`) never changes with the estimate.
+- `settings` `settings_invalid` or `nested`, or a `plan` that refuses: pass nothing for any phase and report "phase lines not applied: <reason>". `no_file`: pass nothing and report nothing.
+- Report each role start of a phase with a line: the phase, the requested model, its confirmation (`not confirmed` while the tool does not report the model a subagent ran), the effort and, for `auto`, the level applied and its basis (the story points, or "auto: no estimate").
+
 ## At the start of the task
 
-1. Run `plan` once: `python3 -I -S -B <engine> plan --conductor <ai> --repo <working tree>`. It starts no AI and changes nothing.
-2. When `settings` is `no_file`, or the second validations are `off` and no phase is `not_supported_yet`, nothing changes: work as if this skill did not exist. `architecture`, `review` and `testing` in `second_validation` are independent: each item below applies to each of them.
-3. A phase whose state is `not_supported_yet` names another AI, model or effort that cannot run yet. Ask the user once, before that phase, whether the conducting AI may run it as usual. Without an answer, that phase is not run.
+The second validations apply only to a task that changes executable behavior; they use the same `plan`.
+
+1. Use the `plan` of the phase lines, run once (above).
+2. When `settings` is `no_file`, or the second validations are `off`, nothing changes for them: work as if the rest of this skill did not exist. `architecture`, `review` and `testing` in `second_validation` are independent: each item below applies to each of them.
+3. The phases follow [Phase lines](#phase-lines-every-task-that-starts-a-role); a phase that is `not_supported` or `not_supported_yet` is asked about once, before that phase.
 4. Testing `ready`: the second validation runs in each Testing cycle (below). Its `writing` is `true` when the user ticked "Testing may write new tests": the second AI may then also propose new test files, which the `reviewer` agent reviews before `apply` writes the approved ones (below). Ask nothing more: the ticked line is the user's choice.
 5. Review `ready`: the second validation runs in each review cycle (below). Architecture `ready`: it runs in each cycle of the `architecture-reviewer` (below).
 6. Architecture, Review or Testing `not_run` with the reason `no_consent` and a `consent_text` in `project`: show the user that text, unchanged, once per session; one text and one line cover every kind. Only the user adds the line it names, by hand; never write it for them. Without an answer, or with a no, the second validation does not run in this session. When the user says they added it, run `plan` again. With `no_consent` and a null `consent_text`, no line can allow the project (for example its origin cannot be written in one): report the reason and do not ask.
