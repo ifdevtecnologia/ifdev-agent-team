@@ -254,7 +254,9 @@ What the second AI sees:
   project, allowlisted environment, no network); a process that leaves the AI's process group may
   survive a timeout, and the scratch directory has no disk quota. Each Testing cycle waits for the run,
   up to the time limit, and uses the account's quota. A codex CLI update may change what the `exclude`
-  keys mean, so checks H9 and H10 are rerun for each new version, and a new platform needs its own check.
+  keys mean, so checks H9 and H10 are rerun for each new version, together with whether Codex's own process
+  reads or writes the `HOME`, the `TMPDIR` or the working directory, or runs `git` there, after the first
+  command; a new platform needs its own check.
 - In the later release that writes tests, an injected test file may try to fool the reviewer, and once
   approved the `qa` agent runs it with full privileges before any human sees it (owner Q6).
 

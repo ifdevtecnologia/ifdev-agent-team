@@ -249,8 +249,8 @@ def _identity(repository: str) -> tuple[sa_project.Identity | None, tuple[str, .
 def _tools(reference: AIReference, project: sa_project.Identity, around: tuple[str, ...]) -> tuple[str | None, str | None]:
     """(reason, executable): the AI's executable outside the repository and the working trees <around> it, the user's
     own Git configuration read from outside the repository, and a Git configuration without filters, which `git diff`
-    would start. An architecture review, which runs no `git diff`, keeps the same gates: one sequence for both kinds
-    (decision record 0008, amendment of 2026-12-05)."""
+    would start. An architecture review, which runs no `git diff`, keeps the same gates: one sequence for every kind
+    (decision record 0008, amendments of 2026-12-05)."""
     repositories = (project.path, project.toplevel)
     executable = sa_git.find(KNOWN_AIS[reference.name].executable, (*repositories, *around))
 
@@ -430,7 +430,13 @@ def _running(settings: Settings, conductor: str) -> list[AIReference]:
 
 
 def _not_run(reason: str) -> dict[str, Any]:
-    return {kind: {"state": "not_run", "reason": reason} for kind in KINDS}
+    return {kind: {"state": "not_run", "reason": reason, **_writing(kind)} for kind in KINDS}
+
+
+def _writing(kind: str) -> dict[str, bool]:
+    """Whether a verification writes tests: never in this release, whatever the new-tests line says. Every entry of
+    `testing` in a plan has it, whichever gate stopped it."""
+    return {"writing": False} if kind == sa_answer.TESTING else {}
 
 
 def _phase(reference: AIReference | None, conductor: str) -> dict[str, Any]:
@@ -477,8 +483,8 @@ def _second(settings: Settings, kind: str, conductor: str, project: sa_project.I
             git_reason: str | None, options: Options) -> dict[str, Any]:
     """The gates of `run` of the second validation of <kind> up to its executable and the Git filters, in the same
     order; nothing is started. A verification also says its sandbox, like the other kinds, and whether it writes
-    tests: not yet in this release, whatever the new-tests line says."""
-    extra = {"writing": False} if kind == sa_answer.TESTING else {}
+    tests (_writing)."""
+    extra = _writing(kind)
     line = KINDS[kind]
     reason = sa_gate.second_reason(settings, conductor, line)
 

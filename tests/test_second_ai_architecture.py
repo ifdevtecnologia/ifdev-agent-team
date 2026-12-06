@@ -541,8 +541,11 @@ class PlanTests(ArchitectureTestCase):
         (self.bin / "codex").unlink()
         self.assertEqual(self.plan()["second_validation"]["architecture"]["reason"], "not_installed")
         self.write_settings("invalid\n")
+        # The testing entry also says that it writes no test (F14).
         self.assertEqual(self.plan()["second_validation"],
-                         {kind: {"state": "not_run", "reason": "settings_invalid"} for kind in ("architecture", "review", "testing")})
+                         {"architecture": {"state": "not_run", "reason": "settings_invalid"},
+                          "review": {"state": "not_run", "reason": "settings_invalid"},
+                          "testing": {"state": "not_run", "reason": "settings_invalid", "writing": False}})
         self.assert_nothing_started()
 
     def test_plan_gives_the_reason_run_would_give(self) -> None:

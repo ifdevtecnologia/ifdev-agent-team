@@ -160,16 +160,31 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   most 3 MiB. On Linux, Codex may run the project's tests and checks in a sandbox that writes only in
   its own scratch working directory, without network (`codex exec -s workspace-write` with
   `/tmp` and `$TMPDIR` excluded); elsewhere it runs read-only. A repository under `/tmp`, `$TMPDIR` or
-  the scratch base is refused for it (`unsafe_location`), and instruction files written during the run
-  discard the result (`instructions_written`). Every result now has a `sandbox` key, and every kind
-  keeps the answer file outside the working directory, which holds the run's `HOME` and `TMPDIR`. A
-  state never replaces a result or a check of the `qa` agent, and `blocked` or a `not_run` is not a
-  failure. `check` and `plan` report Testing as running; `Testing may write new tests` stays not
-  supported yet (`plan` says `writing` `false`). The consent text now says what a Testing cycle sends
-  and that Codex may run the project's commands, whose output goes to OpenAI; the same project line
-  allows every kind, so an allowed project is not asked again. See `docs/second-ai.md`.
+  the scratch base is refused for it (`unsafe_location`), and an instruction file found in its working
+  directory or `HOME` at the end of the run, or a `HOME` or `TMPDIR` that is no longer a real directory
+  of yours, discards the result (`instructions_written`). A state never replaces a result or a check of
+  the `qa` agent, and `blocked` or a `not_run` is not a failure. `Testing may write new tests` stays
+  not supported yet. The consent text now says what a Testing cycle sends, that Codex may run the
+  project's commands, whose output goes to OpenAI, and that the project's code then runs with Codex's
+  read access, so Testing is not for code you do not trust; the same project line allows every kind,
+  so an allowed project is not asked again. See `docs/second-ai.md`.
 
 ### Changed
+- Second validation, with the verification of Testing: `check` reports a ticked `Testing: Codex` line
+  as `runs when another AI conducts, in an allowed project` instead of not supported yet. `plan` has a
+  `testing` entry in `second_validation`, whose `writing` is always `false` in this release, in every
+  entry, also when `nested`, `no_file` or `settings_invalid` stopped it. Every result of `run`, and
+  every entry of `plan` once the adapter is found, has a new `sandbox` key (`read_only` or
+  `scratch_write`), with `v` still 1: a consumer ignores the keys it does not know, and `v` changes
+  only when a key or a value is removed, renamed or changes meaning. For every kind, the AI now starts
+  in the `work` directory of its scratch directory, which holds its `HOME` (`work/home`) and `TMPDIR`
+  (`work/tmp`), and Codex writes its answer (`-o`) to `out/codex-answer.txt` beside it, out of the
+  reach of its commands.
+- For authors of a second-validation adapter: the adapter contract (`second-ai/sa_adapters.py`) now
+  requires `SANDBOXES`, the sandboxes the adapter runs with the platforms where each was verified; a
+  module without it is refused as not following the contract. Add `SANDBOXES = {"read_only": None}`
+  to keep running read-only on every platform. `command(job)` gets the chosen sandbox in
+  `job.sandbox` and the directory for an answer file in `job.output`.
 - The `second-ai` skill asks you before a second validation runs when the toolkit checkout that runs
   the engine has commits or uncommitted changes in its `second-ai` or `settings` directories or the
   skill, compared with its default branch, for reviews and architecture reviews alike. It used to ask
@@ -264,6 +279,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    per user) is accepted. With a shared group, run `chmod -R g-w` on those two directories. The
    directories on the way to the dedicated home (`~/.local`, `~/.local/state` and
    `~/.local/state/ifdev-agent-team`) must not be writable by the group or others (`chmod go-w`).
+8. If you ticked `- [x] Testing: Codex` before this release, when it was reported as not supported
+   yet, it now runs in each `qa` cycle of every allowed project, without a new question, and runs the
+   project's tests there, whose output goes to the provider. Untick the line to keep it off. Nothing
+   needs reinstalling.
 
 ## 0.2.0 - 2026-11-12
 

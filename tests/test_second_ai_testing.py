@@ -9,9 +9,13 @@ acceptance criteria it covers."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import stat
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -402,12 +406,166 @@ class SandboxTests(SyntheticTestingCase):
         self.set_mode(answer=testing_answer(), actions=[["write", "notes.txt", "x"], ["makedirs", "home/.cache"]])
         self.assertEqual(self.run_testing()["status"], "done")
 
+    def test_a_home_or_tmpdir_that_is_no_longer_a_real_directory_discards_the_result(self) -> None:
+        # F18: a link there would let the AI load, or its commands write, what lies elsewhere.
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+
+        for name in ("home", "tmp"):
+            with self.subTest(directory=name):
+                swap = f"import os; os.rmdir({name!r}); os.symlink({str(elsewhere)!r}, {name!r})"
+                self.set_mode(answer=testing_answer(), actions=[["run", [sys.executable, "-IS", "-c", swap]]])
+
+                self.assert_not_run(self.run_testing(), "instructions_written")
+                self.assert_scratch_removed()
+                self.assertTrue(elsewhere.is_dir())
+
+    def test_a_home_that_cannot_be_listed_discards_the_result(self) -> None:
+        # F23
+        self.set_mode(answer=testing_answer(), actions=[["chmod", "home", 0]])
+
+        self.assert_not_run(self.run_testing(), "instructions_written")
+        self.assert_scratch_removed()
+
+    def test_the_order_of_the_reasons_after_the_run(self) -> None:
+        # F23: tree_changed first, then instructions_written, then the run's own outcome (docs/second-ai.md).
+        written = ["write", "AGENTS.md", "x"]
+        cases = {
+            "tree_changed": ({"actions": [written, ["write", str(self.repo / "app.txt"), "x"]]}, {}),
+            "instructions_written before timeout": ({"actions": [written, ["sleep", 5]]}, {"timeout": 0.5}),
+            "instructions_written before exit_error": ({"actions": [written], "exit": 3}, {}),
+            "instructions_written before bad_output": ({"actions": [written], "raw": "not json"}, {}),
+        }
+
+        for name, (mode, options) in cases.items():
+            with self.subTest(case=name):
+                self.set_mode(answer=testing_answer(), **mode)
+
+                self.assert_not_run(self.run_testing(**options), name.split(" ")[0])
+                self.assert_scratch_removed()
+
     def test_a_review_is_not_judged_by_what_its_working_directory_holds(self) -> None:
         # AC14: a read-only sandbox lets no command write there.
         self.lines(REVIEW_LINE)
         self.set_mode(answer=answer(), actions=[["write", "AGENTS.md", "x"]])
 
         self.assertEqual(self.run_review()["status"], "done")
+
+
+class ScratchTests(unittest.TestCase):
+    """F18, F20: the checks of the scratch directory after a run and its removal, in a temporary directory."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        context = engine()
+        context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        self.process = module("sa_process")
+        self.scratch = self.process.make_scratch(str(self.tmp))
+        # Outside the scratch directory, without write permission: its mode must never change.
+        self.outside = self.tmp / "outside"
+        self.outside.mkdir()
+        (self.outside / "kept.txt").write_text("synthetic")
+        self.outside.chmod(0o500)
+        self.addCleanup(self.outside.chmod, 0o700)
+
+    def outside_mode(self) -> int:
+        return stat.S_IMODE(self.outside.stat().st_mode)
+
+    def test_a_home_or_tmpdir_of_another_owner_counts_as_written(self) -> None:
+        # F18
+        self.assertFalse(self.process.instructions_written(self.scratch))
+
+        with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1):
+            self.assertTrue(self.process.instructions_written(self.scratch))
+
+    def test_a_missing_tmpdir_counts_as_written(self) -> None:
+        # F18
+        os.rmdir(self.scratch.tmp)
+
+        self.assertTrue(self.process.instructions_written(self.scratch))
+
+    def test_the_removal_never_changes_what_a_link_points_to(self) -> None:
+        # F20: a link present from the start, and one swapped in for a directory after it was listed or checked.
+        swapped = Path(self.scratch.work) / "swapped"
+        real_scandir, real_islink = os.scandir, os.path.islink
+
+        def swap() -> None:
+            if os.path.isdir(swapped) and not real_islink(swapped):
+                swapped.rmdir()
+                swapped.symlink_to(self.outside)
+
+        class Listing:
+            """os.scandir that swaps the link in once the directory holding it was listed."""
+
+            def __init__(self, path: Any = ".") -> None:
+                with real_scandir(path) as entries:
+                    self.entries = list(entries)
+
+                if any(entry.name == swapped.name for entry in self.entries):
+                    swap()
+
+            def __enter__(self) -> Listing:
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                pass
+
+            def __iter__(self) -> Any:
+                return iter(self.entries)
+
+            def close(self) -> None:
+                pass
+
+        def islink(path: Any) -> bool:
+            # The check saw a directory; the link arrives right after it.
+            seen = real_islink(path)
+
+            if os.fspath(path) == str(swapped):
+                swap()
+
+            return seen
+
+        cases = {
+            "present from the start": (),
+            "swapped after the listing": ((os, "scandir", Listing),),
+            "swapped after the check": ((os.path, "islink", islink),),
+        }
+
+        for name, patches in cases.items():
+            with self.subTest(case=name):
+                scratch = self.process.make_scratch(str(self.tmp))
+                swapped = Path(scratch.work) / "swapped"
+
+                if patches:
+                    swapped.mkdir()
+                else:
+                    swapped.symlink_to(self.outside)
+
+                with contextlib.ExitStack() as stack:
+                    for target, attribute, value in patches:
+                        stack.enter_context(mock.patch.object(target, attribute, value))
+
+                    self.process.remove_scratch(scratch)
+
+                self.assertFalse(os.path.lexists(scratch.root))
+                self.assertEqual(self.outside_mode(), 0o500)
+                self.assertEqual((self.outside / "kept.txt").read_text(), "synthetic")
+
+    def test_the_removal_unlocks_what_the_process_left_without_permissions(self) -> None:
+        # F20: the directories are still reached, also one without read permission.
+        locked = Path(self.scratch.work) / "a"
+        (locked / "b").mkdir(parents=True)
+        (locked / "b" / "file").write_text("x")
+        (locked / "b").chmod(0)
+        locked.chmod(0o500)
+        Path(self.scratch.home).chmod(0)
+
+        self.process.remove_scratch(self.scratch)
+
+        self.assertFalse(os.path.lexists(self.scratch.root))
 
 
 class AdapterContractTests(unittest.TestCase):
@@ -468,7 +626,7 @@ class CodexTestingTests(CodexTestingCase):
                                                                  'model_reasoning_effort="medium"'))
 
     def test_a_review_result_keeps_its_keys(self) -> None:
-        # AC14: only the scratch paths moved, and the sandbox is reported.
+        # AC14, F13: the keys, values and meaning a review result had are unchanged; only the new sandbox key is added.
         self.lines(REVIEW_LINE)
         self.set_mode(answer=answer())
         result = self.run_review()
@@ -513,8 +671,23 @@ class PlanTests(SyntheticTestingCase):
         self.lines(TESTING_LINE, projects="- [x] `/srv/other` origin `github.com/example/other`")
         self.assertEqual(self.plan()["second_validation"]["testing"]["reason"], "no_consent")
         self.assert_not_run(self.run_testing(), "no_consent")
+        self.assert_nothing_started()
+
+    def test_every_testing_entry_of_a_plan_says_it_does_not_write(self) -> None:
+        # F14, F21: also when a gate before the settings stopped it.
         self.write_settings("invalid\n")
-        self.assertEqual(self.plan()["second_validation"]["testing"], {"state": "not_run", "reason": "settings_invalid"})
+        cases = {"settings_invalid": {}, "nested": {"env": {**self.env, "IFDEV_SECOND_AI": "1"}}}
+
+        for reason, options in cases.items():
+            with self.subTest(reason=reason):
+                second = self.plan(**options)["second_validation"]
+
+                self.assertEqual(second["testing"], {"state": "not_run", "reason": reason, "writing": False})
+                self.assertEqual(second["review"], {"state": "not_run", "reason": reason})
+
+        (self.home / ".config/ifdev-agent-team/config.md").unlink()
+        self.assertEqual(self.plan()["second_validation"]["testing"], {"state": "not_run", "reason": "no_file",
+                                                                       "writing": False})
         self.assert_nothing_started()
 
     def test_plan_refuses_the_interpreter_when_only_testing_would_run(self) -> None:
@@ -537,7 +710,8 @@ class PlanTests(SyntheticTestingCase):
 
         for part in ("At each Testing cycle it sends Codex the objective, the acceptance criteria and the same list, diff "
                      "and new files as at a review", "may run the project's commands and tests in its sandbox, without "
-                     "network", "what they print goes to its provider too", "tests that Codex proposes may be added to "
+                     "network", "what they print goes to its provider too", "The project's code then runs with the same read access as "
+                     "Codex, so do not allow Testing on code you do not trust", "tests that Codex proposes may be added to "
                      "the project once the team's reviewer, an AI agent, approves them",
                      "(Architecture, Review, Testing)", "at the time of a review or of a Testing cycle"):
             self.assertIn(part, text)
@@ -588,6 +762,17 @@ class DocumentationTests(unittest.TestCase):
 
         self.assertIn("4. Testing `ready`", skill)
         self.assertNotIn("Testing is `not_supported_yet`", skill)
+        # F19: the main agent waits for the run, which never blocks when interrupted.
+        self.assertIn("wait for it to return before the `qa` agent starts", section)
+        self.assertIn("run it in the background and wait for it to return", section)
+        self.assertIn("An interrupted run (exit status 130, 143 or 129, with `error: interrupted`) is reported as not run",
+                      section)
+        self.assertNotIn("foreground", skill)
+        # F22: merging with a reviewer's findings is for a review or an architecture review.
+        using = skill.split("\n## Using the result\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("For a review or an architecture review, merge them with the `reviewer`'s or the "
+                      "`architecture-reviewer`'s", using)
+        self.assertIn("a Testing cycle follows its own section", using)
         self.assertNotRegex(skill, r"(?i)process[- ]metrics")
 
     def test_the_always_loaded_sentence_covers_testing(self) -> None:
@@ -610,8 +795,26 @@ class DocumentationTests(unittest.TestCase):
                      "/path/to/criteria.json", "### The verification of a change against its criteria", "`--criteria` (testing only, required)",
                      "`scratch_write`", "sandbox_workspace_write.exclude_slash_tmp=true", "| `instructions_written` |",
                      "`not_verifiable`", "at most 3 MiB for a verification", "writes no test yet",
-                     "the same line covers every kind", "Testing may write new tests: yes (not supported yet)"):
+                     "the same line covers every kind", "Testing may write new tests: yes (not supported yet)",
+                     # F10 to F13, F17 to F19, F22, F23
+                     "the project's code then runs with the same read access as the AI, so Testing is not to be allowed "
+                     "on code you do not trust", "(the text already says so; this release writes no test)",
+                     "A verification also sends the acceptance criteria of its `--criteria` file, and in a Testing cycle "
+                     "what the project's commands and tests print", "in `work/home` and `work/tmp`, what its commands and "
+                     "the project's tests wrote (caches, outputs, copies of the data they read)",
+                     "a consumer ignores the keys it does not know", "`v` changes only when a key or a value is removed, "
+                     "renamed or changes meaning", "present in its working directory or `HOME` at the end of the run",
+                     "a `HOME` or `TMPDIR` that is no longer a real directory of yours",
+                     "After the run, `tree_changed` comes first, then `instructions_written`, then the run's own outcome",
+                     "whether Codex's own process reads or writes the `HOME`, the `TMPDIR` or the working directory, or "
+                     "runs `git` there, after the first command", "waits for it to return before the `qa` agent starts",
+                     "An interrupted run (exit status 130, 143 or 129, `error: interrupted`) is reported as not run",
+                     "for a review or an architecture review, it merges duplicate findings"):
             self.assertIn(part, guide)
+
+        self.assertNotIn("in the foreground", guide)
+        self.assertNotIn("(in a later release)", guide)
+        self.assertNotIn("written in its working directory or `HOME` during the run", guide)
 
     def test_the_decision_records_hold_the_accepted_amendment(self) -> None:
         # AC24
@@ -634,12 +837,26 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("<!-- Testing checks the change against the acceptance criteria in each Testing cycle; it writes no test "
                       "yet. -->\n", example)
         self.assertIn("<!-- - [x] Testing: Codex -->\n", example)
+        # F9: a line ticked before this release runs now.
+        self.assertIn("<!-- A Testing line ticked before this release now runs in each qa cycle of an allowed project and "
+                      "runs the project's tests, whose output goes to the provider; untick it to keep it off. -->\n", example)
         unreleased = self.read("CHANGELOG.md").split("\n## ")[1]
         added, upgrade = unreleased.split("### Upgrade")
+        added, changed = added.split("### Changed")
 
-        self.assertIn("- Second validation of Testing by Codex:", added.split("### Changed")[0])
+        self.assertIn("- Second validation of Testing by Codex:", added)
         self.assertIn("run --kind testing", added)
         self.assertNotIn("Testing by Codex", upgrade)
+        self.assertIn("If you ticked `- [x] Testing: Codex` before this release", upgrade)
+        self.assertIn("Untick the line to keep it off.", upgrade)
+        # F15, F16: the changes to existing contracts are under Changed, the adapter's among them.
+        for part in ("has a new `sandbox` key", "`v` changes\n  only when a key or a value is removed", "`work/home`",
+                     "`out/codex-answer.txt`", "requires `SANDBOXES`", 'Add `SANDBOXES = {"read_only": None}`',
+                     "also when `nested`, `no_file` or `settings_invalid` stopped it"):
+            self.assertIn(part, changed)
+
+        for part in ("`sandbox` key", "SANDBOXES"):
+            self.assertNotIn(part, added.split("- Second validation of Testing by Codex:")[1].split("\n- ")[0])
         self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), sorted(
             f"{name}.py" for name in ("second_ai", "sa_adapter_codex", "sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git",
                                       "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run")))

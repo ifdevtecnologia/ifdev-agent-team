@@ -118,8 +118,19 @@ def make_scratch(base: str) -> Scratch:
 
 
 def instructions_written(scratch: Scratch) -> bool:
-    """Whether the working directory or the home holds a file of INSTRUCTION_NAMES, in any case, or cannot be listed.
-    Only names are read."""
+    """Whether, at the end of a run, the working directory or the home holds a file of INSTRUCTION_NAMES, in any case,
+    or cannot be listed, or the home or the temporary directory is no longer a real directory of this user: a link
+    there would have let the AI load, or its commands write, what lies elsewhere. Both discard the result with one
+    reason, instructions_written. Only names and metadata are read."""
+    for directory in (scratch.home, scratch.tmp):
+        try:
+            status = os.lstat(directory)
+        except OSError:
+            return True
+
+        if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid():
+            return True
+
     for directory in (scratch.work, scratch.home):
         try:
             names = os.listdir(directory)
@@ -134,16 +145,32 @@ def instructions_written(scratch: Scratch) -> bool:
 
 def remove_scratch(scratch: Scratch) -> None:
     """Removes the scratch directory, also what the process left there without write or read permission. What still
-    cannot be removed is reported by the next run, as a leftover."""
-    for directory, subdirectories, _ in os.walk(scratch.root):
+    cannot be removed is reported by the next run, as a leftover. Each directory is reached through the descriptor of
+    its parent, never through a symbolic link, also when a process that outlived the run swaps one in."""
+    for _, subdirectories, _, parent in os.fwalk(scratch.root):
         for name in subdirectories:
-            path = os.path.join(directory, name)
-
-            if not os.path.islink(path):
-                with contextlib.suppress(OSError):
-                    os.chmod(path, 0o700)
+            with contextlib.suppress(OSError):
+                _allow_owner(name, parent)
 
     shutil.rmtree(scratch.root, ignore_errors=True)
+
+
+def _allow_owner(name: str, parent: int) -> None:
+    """Gives the owner every permission on the directory <name> of the directory open at <parent>. A symbolic link of
+    that name is refused (Linux) or only the link itself changes (macOS): what it points to is never changed."""
+    if os.chmod in os.supports_follow_symlinks:
+        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)
+
+        return
+
+    # O_PATH opens even a directory without read permission, and fchmod refuses such a descriptor: its entry in
+    # /proc names that directory itself.
+    descriptor = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+
+    try:
+        os.chmod(f"/proc/self/fd/{descriptor}", 0o700)
+    finally:
+        os.close(descriptor)
 
 
 def environment(scratch: Scratch, repositories: tuple[str, ...], additions: dict[str, str]) -> dict[str, str]:
