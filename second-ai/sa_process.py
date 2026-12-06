@@ -88,7 +88,9 @@ def check_writable_location(repositories: tuple[str, ...], base: str, refused: t
     could write there whatever it is told (check H9). <refused> is None for the real roots, /tmp and the session's
     $TMPDIR; tests give their own."""
     if refused is None:
-        refused = tuple(os.path.realpath(root) for root in ("/tmp", os.environ.get("TMPDIR", "")) if root)
+        # Only compared against, never written to.
+        system_tmp = "/tmp"  # NOSONAR
+        refused = tuple(os.path.realpath(root) for root in (system_tmp, os.environ.get("TMPDIR", "")) if root)
 
     if any(within(repository, root) for repository in repositories for root in (base, *refused)):
         raise UnsafeLocation()

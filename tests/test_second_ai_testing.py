@@ -220,7 +220,7 @@ class AnswerTests(SyntheticTestingCase):
 
     def test_texts_are_cleaned_and_paths_outside_the_repository_dropped(self) -> None:
         # AC5
-        self.set_mode(answer=testing_answer(criteria=[state("AC1", evidence="ok‮ sk-" + "a" * 40), state("AC2")],
+        self.set_mode(answer=testing_answer(criteria=[state("AC1", evidence="ok\u202e sk-" + "a" * 40), state("AC2")],
                                             suggested_tests=[suggested(file="../outside.py")]))
         result = self.run_testing()["result"]
 
@@ -284,7 +284,7 @@ class CriteriaUsageTests(SyntheticTestingCase):
             "blank text": self.write_criteria([{"id": "AC1", "text": " \n\t"}], "blank.json"),
             "text too long": self.write_criteria([{"id": "AC1", "text": "x" * 2001}], "long-text.json"),
             "control character": self.write_criteria([{"id": "AC1", "text": f"{VALUE}\u0007"}], "control.json"),
-            "bidirectional character": self.write_criteria([{"id": "AC1", "text": f"{VALUE}‮"}], "bidi.json"),
+            "bidirectional character": self.write_criteria([{"id": "AC1", "text": f"{VALUE}\u202e"}], "bidi.json"),
             "invisible character": self.write_criteria([{"id": "AC1", "text": f"{VALUE}⠀"}], "invisible.json"),
             "duplicate key": self.write_criteria(f'[{{"id": "AC1", "id": "AC2", "text": "{VALUE}"}}]'.encode(), "key.json"),
         }
