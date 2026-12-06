@@ -122,9 +122,9 @@ status of this record stays Accepted.
 **Amendment (2026-12-05, issue #111).** The `Testing` line now switches on the check of the change
 against its acceptance criteria in each Testing cycle (0008, amendment of the same date): `check`
 reports a ticked Testing line as running when another AI conducts, in an allowed project, like
-Architecture and Review. `Testing may write new tests` switches on proposed tests in a later
-release: until then `check` reports it as `yes (not supported yet)` and `plan` says `writing`
-`false`; it is still refused without a ticked Testing. The same `[x]` project line allows all three
+Architecture and Review. `Testing may write new tests` switches on proposed tests: `check`
+reports it as `yes` and `plan` says `writing` `true`; it is still refused without a ticked
+Testing. The same `[x]` project line allows all three
 kinds (owner Q3), so a project already allowed is not asked again, and the consent text says what a
 Testing cycle sends, that the AI may run the project's commands and tests in its sandbox without
 network and that their output goes to its provider, and that with the new-tests line the tests it

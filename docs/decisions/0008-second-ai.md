@@ -6,7 +6,7 @@
   validation of Architecture, a review of each architecture proposal (decisions 4, 9 and 12).
 - **Amended by:** the amendment of 2026-12-05 (issue #111, accepted by the owner on 2026-12-05): the second
   validation of Testing, a check of the change against its acceptance criteria in each Testing cycle (decisions
-  3, 4, 5, 9, 10 and 12); the tests it proposes come in a later release.
+  3, 4, 5, 9, 10 and 12), and the tests it proposes when `Testing may write new tests` is ticked.
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).
 - **Approval:** the owner approved this decision on 2026-12-01, after changing the proposal: the second AI works on the real repository, read-only, instead of a filtered copy. Starting its process in a scratch directory (decision 5) is the architect's reading of that answer.
@@ -57,10 +57,11 @@ What the second AI sees:
    `plan` (state of each phase, consent, starts no AI) and `run`. The neutral, on-demand skill
    `second-ai` holds the flow, and one sentence in `core/instructions.md` points to it.
 
-   **Amendment (2026-12-05, issue #111).** A later release adds the command `apply --conductor <ai> --repo <dir> --staged <dir>
-   --accept <file>`, which writes into the project only the proposed tests the team's reviewer approved
-   (decision 10). It applies the same gates as `run`, the Testing line and `Testing may write new
-   tests` both ticked; this release does not have it. The status of this record stays Accepted.
+   **Amendment (2026-12-05, issue #111).** A fourth command, `apply --conductor <ai> --repo <dir> --staged <dir>
+   --accept <file>`, writes into the project only the proposed tests the team's reviewer approved
+   (decision 10). It applies the gates of `run` up to the project's consent (listed in the guide),
+   with the Testing line and `Testing may write new tests` both ticked, and removes the staging directory afterwards, applied or refused, when it
+   recognizes it. The status of this record stays Accepted.
 4. **Change.** The runtime sends by standard input the objective, the criteria, the base commit, the
    list of changed files and the diff of tracked and new, non-ignored files. A large diff is replaced
    by the list, explicitly. A digest identifies the change. No sensitive-path filter applies; the AI
@@ -184,11 +185,11 @@ What the second AI sees:
    distinct criteria of the list, with a relative file or null, a title and a description): the
    channel for helpers, fixtures and anything else as text (owner Q4). A missing, repeated or unknown
    identifier, a key outside the schema, a record marker or an oversized answer is `bad_output`; an
-   answer without findings and suggested tests needs `"completed": true` and a summary. A later
-   release adds a `tests` key (relative path, criteria and content) when `Testing may write new tests`
-   is ticked; until then a `tests` key is `bad_output`. Each schema has its own bound: 1 MiB for the
-   other kinds, 3 MiB for a verification, a practical bound for one state per criterion besides the
-   findings, and the proposed tests later. The result keeps `"v": 1`; it gains the `testing` kind and,
+   answer without findings, suggested tests and proposed tests needs `"completed": true` and a summary.
+   With `Testing may write new tests` ticked, the answer also has a `tests` key (relative path,
+   criteria and content; it may be empty); without it, a `tests` key is `bad_output`. Each schema has
+   its own bound: 1 MiB for the other kinds, 3 MiB for a verification, a practical bound for one
+   state per criterion besides the findings and the proposed tests. The result keeps `"v": 1`; it gains the `testing` kind and,
    for every kind, a `sandbox` key; a verification has no verdict. The status of this record stays
    Accepted.
 10. **Tests.** The second AI never writes in the project. New test files return as data and enter only
@@ -199,20 +200,22 @@ What the second AI sees:
     **Amendment (2026-12-05, issue #111).** The verification runs once in every Testing cycle (owner Q7), only when the
     `qa` agent runs, after the reviewers have no material findings left and before the `qa` agent, which
     waits for it to return, up to the time limit; the working tree does not change until it returns. The `qa`
-    agent gets its suggested tests as suggestions and, later, the applied tests labelled as written by
+    agent gets its suggested tests as suggestions and the applied tests labelled as written by
     the second AI and reviewed, never its states or findings (owner Q2); the main agent compares the
-    states with the `qa` agent's results per criterion afterwards and decides each divergence. In a
-    later release, with `Testing may write new tests` ticked, proposed tests return as answer data and
+    states with the `qa` agent's results per criterion afterwards and decides each divergence. With
+    `Testing may write new tests` ticked, proposed tests return as answer data and
     pass a mechanical location rule only after a valid answer and an unchanged repository: new files
     of a known test naming family, next to a tracked test of the same family at the base, never
     helpers, fixtures, `conftest` or configuration, bounded in number and size and free of hidden
-    characters and credential patterns. One violation refuses the whole set with a closed reason, and
+    characters, credential patterns and e-mail addresses outside the reserved example domains (owner
+    decision of 2026-12-06). One violation refuses the whole set with a closed reason, and
     an accepted set is staged outside the repository; the second AI never writes in the project. The
     team's reviewer, an AI agent, reviews the staged files before any run and approves or rejects each,
     never editing one (owner Q6: its approval is enough; the owner sees the tests in the pull request);
     `apply` (decision 3) checks that the staged files did not change, reruns the rule against the
-    current tree and writes only the approved files, never creating a directory, all or nothing. This
-    release writes no test. The status of this record stays Accepted.
+    current tree and writes only the approved files, never creating a directory, all or nothing. A
+    staging directory that no `apply` removed is reported in a result's `leftover_staged`, apart from
+    the scratch directories. The status of this record stays Accepted.
 11. **Recursion.** An environment mark refuses nested calls, the empty HOME hides the file and the
     runtime, and the prompt forbids team roles, other AIs, records and publishing.
 12. **Not run.** Every reason is explicit and from a closed list. "Not run" never counts as approval,
@@ -258,7 +261,10 @@ What the second AI sees:
   keys mean, so checks H9 and H10 are rerun for each new version, together with whether Codex's own process
   reads or writes the `HOME`, the `TMPDIR` or the working directory, or runs `git` there, after the first
   command; a new platform needs its own check.
-- In the later release that writes tests, an injected test file may try to fool the reviewer, and once
+- With proposed tests, the files are written by the second AI, may repeat what it read, and are committed and
+  pushed with the change; the rule refuses only credential-like content and e-mail addresses outside the reserved
+  domains in them, not all personal data, and the reviewer is told to reject real-looking personal data. An
+  injected test file may try to fool the reviewer, and once
   approved the `qa` agent runs it with full privileges before any human sees it (owner Q6).
 
 ## Implementation
