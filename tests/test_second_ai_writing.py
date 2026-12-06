@@ -139,8 +139,8 @@ class RuleTests(WritingCase):
 
         contents = {
             "not_utf8": ["\ud800" + CONTENT],
-            "hidden_characters": [CONTENT + "#‮", CONTENT + "\x07", CONTENT + "​", CONTENT + "⠀",
-                                  CONTENT + "﻿", CONTENT + " "],
+            "hidden_characters": [CONTENT + "#\u202e", CONTENT + "\x07", CONTENT + "\u200b", CONTENT + "\u2800",
+                                  CONTENT + "\ufeff", CONTENT + "\u00a0"],
             "shebang": ["#!/bin/sh\n" + CONTENT],
             "too_large": [CONTENT + "#" * (64 * 1024)],
             "empty_content": ["", " \n\t\r\n"],
@@ -230,7 +230,7 @@ class RuleTests(WritingCase):
         self.assertEqual(self.check([proposed("tests/test_existing.py", "#!x")]), ("target_exists", 1))
         self.assertEqual(self.check([proposed(".x/new.py", "")]), ("dot_component", 1))
         self.assertEqual(self.check([proposed("tests/test_a.py"), proposed("tests/TEST_A.PY")]), ("duplicate_path", 2))
-        self.assertEqual(self.check([proposed(content="\ud800‮#!")]), ("not_utf8", 1))
+        self.assertEqual(self.check([proposed(content="\ud800\u202e#!")]), ("not_utf8", 1))
         self.assertEqual(self.check([proposed(content="#!" + "x" * 70000)]), ("shebang", 1))
 
     def test_the_families_and_the_bounds_that_pass(self) -> None:
