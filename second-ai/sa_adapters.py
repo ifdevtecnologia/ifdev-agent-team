@@ -10,11 +10,16 @@ An adapter module defines:
 - `VERIFIED`: when and with which version of the AI's CLI the read scope was verified, for the consent text.
 - `PROVIDER`: the company that receives what the AI reads, named in the consent text.
 - `LOCAL_DATA`: one sentence for the consent text on what the AI's CLI keeps on this computer, or "".
+- `SANDBOXES`: the sandboxes of SANDBOXES the adapter runs, each with the platforms (prefixes of `sys.platform`) where
+  the isolation checks verified it, or None for every platform. The engine chooses the sandbox of each kind; a kind
+  that asks for `scratch_write` where it was not verified runs with `read_only`, and an adapter without either is
+  `no_adapter` for that kind.
 - `STDOUT_TAIL`: None to read the whole standard output (at most 2 MiB, past which the run is `bad_output`), or a
   number of bytes when the answer comes from a file: only that many last bytes of the standard output are kept,
   for `failure`, and its length is not bounded.
-- `command(job) -> Command`: the arguments after the executable and the environment variables the AI needs. The
-  prompt always goes by standard input; a shell is never used. It is called first, and must start nothing.
+- `command(job) -> Command`: the arguments after the executable and the environment variables the AI needs, for
+  the job's sandbox, with the answer file, if any, in the job's `output` directory. The prompt always goes by standard
+  input; a shell is never used. It is called first, and must start nothing.
 - `preflight(job, probe) -> str | None`: checks that start no model, with `probe(arguments)` running the AI's
   executable with those arguments in the same isolated environment as the run, the variables of `command(job)`
   included (10 seconds, bounded output; a probe stopped at that limit, or by a signal, has a negative exit status).
@@ -33,6 +38,10 @@ from types import ModuleType
 from typing import NamedTuple
 
 READ_SCOPES = ("project_only", "user_files")
+# read_only: the commands of the AI write nothing. scratch_write: they write only in their working directory, which
+# holds the HOME and TMPDIR of the process; the repository stays read-only.
+READ_ONLY, SCRATCH_WRITE = "read_only", "scratch_write"
+SANDBOXES = (READ_ONLY, SCRATCH_WRITE)
 PREFLIGHT_REASONS = ("not_authenticated", "unsafe_tool_home", "exit_error")
 FAILURE_REASONS = ("model_unavailable",)
 FUNCTIONS = ("preflight", "command", "parse", "failure")
@@ -49,6 +58,10 @@ class Job(NamedTuple):
     scratch: str
     # The home directory of the user, the one the settings were read from.
     home: str
+    # One of SANDBOXES, chosen by the engine for the kind and the platform.
+    sandbox: str
+    # A private directory outside the working directory, for an answer file: the commands of the AI cannot write in it.
+    output: str
 
 
 class Command(NamedTuple):
@@ -101,4 +114,26 @@ def _follows_contract(module: ModuleType) -> bool:
     return getattr(module, "READ_SCOPE", None) in READ_SCOPES \
         and all(isinstance(getattr(module, name, None), str) for name in ("VERIFIED", "PROVIDER", "LOCAL_DATA")) \
         and (tail is None or (type(tail) is int and tail > 0)) \
+        and _valid_sandboxes(getattr(module, "SANDBOXES", None)) \
         and all(callable(getattr(module, function, None)) for function in FUNCTIONS)
+
+
+def _valid_sandboxes(value: object) -> bool:
+    return isinstance(value, dict) and set(value) <= set(SANDBOXES) and all(
+        platforms is None or (isinstance(platforms, tuple) and platforms and all(
+            isinstance(platform, str) and platform for platform in platforms)) for platforms in value.values())
+
+
+def sandbox(adapter: ModuleType, wanted: str, platform: str) -> str | None:
+    """The sandbox for a kind that asks for <wanted> on <platform>: <wanted> where the adapter has it verified there,
+    else read_only where it has that, else None."""
+    for name in dict.fromkeys((wanted, READ_ONLY)):
+        if name not in adapter.SANDBOXES:
+            continue
+
+        platforms = adapter.SANDBOXES[name]
+
+        if platforms is None or platform.startswith(platforms):
+            return name
+
+    return None

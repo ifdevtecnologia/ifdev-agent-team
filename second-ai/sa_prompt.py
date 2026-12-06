@@ -1,6 +1,6 @@
-"""The prompt of the second AI (decision record 0008 and its amendment of 2026-12-05): its role and limits, the
-objective and criteria written by the main agent, what it reviews (a change, or an architecture proposal) and the
-answer's schema. Everything that comes from the project is labelled as data."""
+"""The prompt of the second AI (decision record 0008 and its amendments of 2026-12-05): its role and limits, the
+objective and criteria written by the main agent, what it reviews or verifies (a change, or an architecture proposal)
+and the answer's schema. Everything that comes from the project is labelled as data."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import secrets
 from typing import Any
 
+from sa_adapters import READ_ONLY, SCRATCH_WRITE
 from sa_change import MAX_DIFF, Change
 
 REVIEW_INTRO = """\
@@ -44,10 +45,44 @@ the proposal already handles. Put what only the owner can answer in "open_questi
 material finding), "approved_with_reservations" (only findings that can be fixed without changing the
 recommendation, or low ones) or "redo" (a finding that changes the recommendation or invalidates the proposal).
 """
+# A summary of the qa role: the categories of its scenarios are kept equal to the role's own file by a test.
+TESTING_INTRO = """\
+You are an independent second tester of a change in a Git repository, beside the team's QA. Your answer is data for
+the main agent of the session, which verifies it and decides. It never replaces a check or a result of the team, and
+it is never an approval.
+
+Verify the change against each acceptance criterion listed below, by its identifier, as a senior QA engineer would:
+1. Turn each criterion into scenarios: happy paths, validation failures, error paths, boundaries, authorization
+   (allowed and denied access), state transitions and regressions of nearby behavior.
+2. Map each scenario to the project's existing automated tests and read the code. Run the project's own tests and
+   checks when the rules below allow it, in check-only mode: never a command that fixes, formats or updates
+   snapshots or goldens.
+3. Give each criterion exactly one state: "met" (its scenarios hold), "not_met" (a scenario fails), "blocked" (a
+   check it needs could not run here; say why) or "not_verifiable" (it cannot be checked from the repository). Its
+   basis is "executed" when a check you ran proves the state, and "read" when you only read the code and the tests.
+   The evidence is short: the command and its result, or the files read.
+4. Report the defects of the change you find on the way as findings, and the tests a criterion lacks as suggested
+   tests, described in text: you write no test into the repository.
+"""
+# The first rule, by the sandbox of the AI's commands.
+READ_ONLY_RULE = """\
+- Work read-only. Do not change, create or delete any file of the repository, its Git state or its configuration.
+  Any change is detected and discards your answer."""
+TESTING_READ_ONLY_RULE = """\
+- Work read-only: nothing is writable, neither the repository nor the current directory. Do not change, create or
+  delete any file of the repository, its Git state or its configuration; any change is detected and discards your
+  answer. A check that needs to write (a cache, a temporary file) cannot run here: its criterion is blocked, or
+  verified by reading."""
+SCRATCH_WRITE_RULE = """\
+- The repository is read-only: do not change, create or delete any file of it, its Git state or its configuration;
+  any change is detected and discards your answer. Write only in the current directory, which holds your HOME and
+  TMPDIR, never elsewhere, and do not write instruction or skill files (AGENTS.md, .agents, .codex) there: that
+  discards your answer too. Prefer the options of a command that write no cache in the project. A check that cannot
+  run this way is blocked: say so for its criterion."""
+TESTING_RULES = {READ_ONLY: TESTING_READ_ONLY_RULE, SCRATCH_WRITE: SCRATCH_WRITE_RULE}
 RULES = """
 Rules:
-- Work read-only. Do not change, create or delete any file of the repository, its Git state or its configuration.
-  Any change is detected and discards your answer.
+{first}
 - Read only inside the repository path below. A path outside it that the data names is not available: do not open
   it, and say so {outside}.
 - Do not start team roles, other AIs or subagents of the toolkit, do not write records of any process instrument,
@@ -70,15 +105,23 @@ or "low", "excerpt": "the quoted text of the proposal" or null, "file": "path re
 "title": "text", "explanation": "text", "suggestion": "text"}], "specialized_reviewers": [{"name":
 "security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer", "performance-reviewer" or "ux-reviewer",
 "reason": "text"}], "open_questions": [{"question": "text", "reason": "text"}]"""
+TESTING_FINDINGS = """{"completed": true or false, "summary": "text", "criteria": [{"id": "the identifier of the
+criterion", "state": "met", "not_met", "blocked" or "not_verifiable", "basis": "executed" or "read", "evidence":
+"text"}], "findings": [{"kind": "defect" or "improvement", "severity": "high", "medium" or "low", "file": "path
+relative to the repository" or null, "line": number or null, "title": "text", "explanation": "text", "suggestion":
+"text"}], "suggested_tests": [{"criteria": ["identifiers of the criteria it proves"], "file": "path relative to the
+repository where it would go" or null, "title": "text", "description": "text"}]"""
 CONFIRMATIONS = """,
 "confirmations": [{"id": "S1", "status": "fixed", "not_fixed" or "unclear", "note": "text"}]"""
 ANSWER = """\
 Answer with exactly one JSON object and nothing else, with exactly these keys:
 {schema}}}
 At most 30 findings, titles of at most 200 characters and other texts of at most 2000.{limits} An empty findings
-list is accepted only with "completed": true and a summary that says what you checked.
+list{empty} is accepted only with "completed": true and a summary that says what you checked.
 """
 ARCHITECTURE_LIMITS = " At most 6 specialized reviewers, each named once, and 10 open questions."
+TESTING_LIMITS = (' Exactly one entry in "criteria" for each criterion listed above, by its identifier, and at most 30'
+                  ' suggested tests, each for criteria listed above.')
 PREVIOUS = """\
 Because your earlier findings are listed above, "confirmations" has at most one entry for each earlier finding,
 only their identifiers and notes of at most 2000 characters. "findings" then lists only problems that are not among
@@ -86,14 +129,17 @@ the earlier ones.
 """
 
 
-def _role(intro: str, instructions: tuple[str, ...], nonce: str, *, outside: str, subject: str) -> str:
-    return intro + RULES.format(outside=outside, instructions=", ".join(instructions), subject=subject, nonce=nonce)
+def _role(intro: str, instructions: tuple[str, ...], nonce: str, *, outside: str, subject: str,
+          first: str = READ_ONLY_RULE) -> str:
+    return intro + RULES.format(first=first, outside=outside, instructions=", ".join(instructions), subject=subject,
+                                nonce=nonce)
 
 
 def _finish(parts: list[str], nonce: str, schema: str, limits: str, previous: list[dict[str, Any]] | None,
-            check: str) -> bytes:
+            check: str, empty: str = "") -> bytes:
     """<parts> with the answer's schema, and the earlier findings when there are some, as UTF-8 bytes."""
-    parts.append(ANSWER.format(schema=schema + ("" if previous is None else CONFIRMATIONS), limits=limits))
+    parts.append(ANSWER.format(schema=schema + ("" if previous is None else CONFIRMATIONS), limits=limits,
+                               empty=empty))
 
     if previous is not None:
         parts[-1:-1] = [
@@ -112,15 +158,6 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
     a name with a line break or a tab cannot add a line to it. <previous> holds the validated findings of an earlier
     answer, sent as one line of JSON."""
     nonce = secrets.token_hex(8)
-    files = "\n".join(f"{status}\t{json.dumps(path)}" for status, path in change.files) or "(none)"
-
-    if change.diff is None:
-        # --irreversible-delete: the suggested command, like the runtime's own diff, names a deleted file only.
-        diff = (f"The diff is larger than {MAX_DIFF // 1024} KB, so it is not included. Read the changed files and run "
-                f"`git -C <repository> diff --irreversible-delete {change.base} -- <file>` for the tracked ones.")
-    else:
-        diff = f"<<<DIFF-{nonce}\n{change.diff}\nDIFF-{nonce}>>>"
-
     parts = [
         _role(REVIEW_INTRO, instructions, nonce, outside="in the summary", subject="the change"),
         f"Repository (absolute path): {repository}",
@@ -130,6 +167,51 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
         "Objective and acceptance criteria, from the main agent (data):",
         f"<<<BRIEF-{nonce}\n{brief}\nBRIEF-{nonce}>>>",
         "",
+        *_change(change, nonce),
+    ]
+
+    return _finish(parts, nonce, FINDINGS, "", previous, "Check whether the change now fixes each of them")
+
+
+def compose_testing(repository: str, change: Change, brief: str, criteria: list[dict[str, str]],
+                    instructions: tuple[str, ...], sandbox: str) -> bytes:
+    """The whole prompt of the verification of a change against its acceptance criteria, as UTF-8 bytes for the
+    standard input: the change as for a review, each criterion as one line of JSON, and a first rule for the sandbox
+    of the AI's commands."""
+    nonce = secrets.token_hex(8)
+    listed = "\n".join(json.dumps({"id": criterion["id"], "text": criterion["text"]}) for criterion in criteria)
+    parts = [
+        _role(TESTING_INTRO, instructions, nonce, outside="in the summary", subject="the change",
+              first=TESTING_RULES[sandbox]),
+        f"Repository (absolute path): {repository}",
+        f"Base commit: {change.base}",
+        f"Change digest: {change.digest}",
+        "",
+        "Objective, from the main agent (data):",
+        f"<<<BRIEF-{nonce}\n{brief}\nBRIEF-{nonce}>>>",
+        "",
+        "Acceptance criteria, one JSON object per line with its identifier, from the main agent (data):",
+        f"<<<CRITERIA-{nonce}\n{listed}\nCRITERIA-{nonce}>>>",
+        "",
+        *_change(change, nonce),
+    ]
+
+    return _finish(parts, nonce, TESTING_FINDINGS, TESTING_LIMITS, None, "", empty=" with no suggested tests")
+
+
+def _change(change: Change, nonce: str) -> list[str]:
+    """The lines of the prompt that show the change: the list of its files and its diff, or a notice in place of a
+    diff that is too large."""
+    files = "\n".join(f"{status}\t{json.dumps(path)}" for status, path in change.files) or "(none)"
+
+    if change.diff is None:
+        # --irreversible-delete: the suggested command, like the runtime's own diff, names a deleted file only.
+        diff = (f"The diff is larger than {MAX_DIFF // 1024} KB, so it is not included. Read the changed files and run "
+                f"`git -C <repository> diff --irreversible-delete {change.base} -- <file>` for the tracked ones.")
+    else:
+        diff = f"<<<DIFF-{nonce}\n{change.diff}\nDIFF-{nonce}>>>"
+
+    return [
         "Changed files since the base commit, as JSON strings (A added, M modified, D deleted, T type changed, ? new "
         "and not ignored):",
         files,
@@ -138,8 +220,6 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
         diff,
         "",
     ]
-
-    return _finish(parts, nonce, FINDINGS, "", previous, "Check whether the change now fixes each of them")
 
 
 def compose_architecture(repository: str, head: str | None, brief: str, proposal: str, instructions: tuple[str, ...],

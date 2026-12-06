@@ -143,8 +143,9 @@ class CodexTestCase(EngineTestCase):
         return super().plan(conductor, repo, adapters=options.pop("adapters", RUNTIME), **options)
 
     def expected_arguments(self, work: str, *model: str) -> list[str]:
+        """The read-only command, with the answer file in the directory beside the working directory (#111)."""
         return ["exec", "-s", "read-only", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--json", "-o",
-                os.path.join(work, ANSWER_FILE), *model, "-"]
+                os.path.join(os.path.dirname(work), "out", ANSWER_FILE), *model, "-"]
 
 
 class CommandTests(CodexTestCase):
@@ -163,7 +164,8 @@ class CommandTests(CodexTestCase):
         self.assertEqual(record["executable"], str(self.bin / "codex"))
         self.assertEqual(record["argv"], self.expected_arguments(record["cwd"], "-m", MODEL, "-c",
                                                                  'model_reasoning_effort="medium"'))
-        self.assertEqual(record["cwd_entries"], [])
+        # #111: the working directory holds only the empty HOME and TMPDIR of the process.
+        self.assertEqual(sorted(record["cwd_entries"]), ["home", "tmp"])
         self.assertNotEqual(Path(record["cwd"]).resolve(), self.repo)
         self.assertIn(BRIEF, record["prompt"])
         self.assertIn(f"Repository (absolute path): {self.repo}", record["prompt"])

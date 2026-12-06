@@ -45,6 +45,8 @@ SECRETS = {
     "HTTP_PROXY": "http://synthetic-proxy.invalid:3128", "ALL_PROXY": "http://synthetic-proxy.invalid:3128",
     "NO_PROXY": "synthetic.invalid",
 }
+# The sandboxes of the synthetic adapter, as the Codex adapter declares them.
+SANDBOXES = '{"read_only": None, "scratch_write": ("linux",)}'
 MODULE_NAMES = ("second_ai", "toolkit_settings", "ts_schema", "ts_read", "ts_parse", "sa_adapters", "sa_answer", "sa_change",
                 "sa_gate", "sa_git", "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run")
 
@@ -59,6 +61,7 @@ VERIFIED = "verified on a synthetic date, synthetic-cli 0.0.0"
 PROVIDER = "Synthetic Provider"
 LOCAL_DATA = ""
 STDOUT_TAIL = None
+SANDBOXES = {sandboxes}
 
 
 def preflight(job, probe):
@@ -255,9 +258,9 @@ class EngineTestCase(unittest.TestCase):
 
         shutil.rmtree(path, ignore_errors=True)
 
-    def write_adapter(self, read_scope: str = "project_only") -> None:
+    def write_adapter(self, read_scope: str = "project_only", sandboxes: str = SANDBOXES) -> None:
         adapter = self.adapters / "sa_adapter_codex.py"
-        adapter.write_text(ADAPTER.format(read_scope=read_scope))
+        adapter.write_text(ADAPTER.format(read_scope=read_scope, sandboxes=sandboxes))
         # The modes the installation check of plan and run requires, whatever the umask of the tests.
         adapter.chmod(0o600)
         self.adapters.chmod(0o700)
@@ -303,10 +306,11 @@ class EngineTestCase(unittest.TestCase):
 
     def call(self, *arguments: str, env: dict[str, str] | None = None, home: Path | None = None,
              adapters: Path | None = None, timeout: float | None = 30, patches: tuple = (),
-             installation: bool = False) -> tuple[int, str, str]:
+             installation: bool = False, refused: tuple[str, ...] = (), platform: str = "linux") -> tuple[int, str, str]:
         """The command in this process: (exit status, stdout, stderr). The modes of this checkout's files depend on
         the umask of whoever cloned it, so the installation check runs only with <installation>; its own tests use a
-        copy of the checkout."""
+        copy of the checkout. The temporary directories of the tests are below /tmp, so no root is <refused> to a
+        writing sandbox unless a test says so, and the platform is <platform> whatever the host is."""
         output, errors = io.StringIO(), io.StringIO()
 
         with engine() as command, mock.patch.dict(os.environ, self.env if env is None else env, clear=True), \
@@ -319,7 +323,7 @@ class EngineTestCase(unittest.TestCase):
 
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
                 status = command.main(list(arguments), str(home or self.home), adapter_directory=str(adapters or self.adapters),
-                                      timeout_seconds=timeout)
+                                      timeout_seconds=timeout, writable_refused=refused, platform=platform)
 
         return status, output.getvalue(), errors.getvalue()
 

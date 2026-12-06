@@ -40,7 +40,7 @@ Fix material findings from the reviewers and QA (via Dev or directly), rerun the
 
 **Process metrics.** On a task tracked by an issue, follow the `process-metrics` skill, which records role runs and board moves; the project's instructions choose its mode with `process-metrics: on`, `local` or `off`, and without that line the skill asks the user first. If the skill is not installed, say so in the report and continue without it. With the mode `on` or `local`, its estimation step runs before the Dev.
 
-**Second validation.** At the start of a task that changes executable behavior, follow the `second-ai` skill when it is installed: where the user's toolkit settings and the project allow it, another AI also reviews the change and each architecture proposal, which never replaces a role, approves or blocks the delivery.
+**Second validation.** At the start of a task that changes executable behavior, follow the `second-ai` skill when it is installed: where the user's toolkit settings and the project allow it, another AI also reviews the change and each architecture proposal and checks the change against the acceptance criteria in each Testing cycle, which never replaces a role, approves or blocks the delivery.
 
 ## Changelog
 

@@ -4,6 +4,9 @@
 - **Amended by:** 0009 (settings file, code location and consent).
 - **Amended by:** the amendment of 2026-12-05 (issue #124, accepted by the owner on 2026-12-05): the second
   validation of Architecture, a review of each architecture proposal (decisions 4, 9 and 12).
+- **Amended by:** the amendment of 2026-12-05 (issue #111, accepted by the owner on 2026-12-05): the second
+  validation of Testing, a check of the change against its acceptance criteria in each Testing cycle (decisions
+  3, 4, 5, 9, 10 and 12); the tests it proposes come in a later release.
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).
 - **Approval:** the owner approved this decision on 2026-12-01, after changing the proposal: the second AI works on the real repository, read-only, instead of a filtered copy. Starting its process in a scratch directory (decision 5) is the architect's reading of that answer.
@@ -53,6 +56,11 @@ What the second AI sees:
    their capabilities and efforts, and each adapter is one module. Commands: `check` (starts no AI),
    `plan` (state of each phase, consent, starts no AI) and `run`. The neutral, on-demand skill
    `second-ai` holds the flow, and one sentence in `core/instructions.md` points to it.
+
+   **Amendment (2026-12-05, issue #111).** A later release adds the command `apply --conductor <ai> --repo <dir> --staged <dir>
+   --accept <file>`, which writes into the project only the proposed tests the team's reviewer approved
+   (decision 10). It applies the same gates as `run`, the Testing line and `Testing may write new
+   tests` both ticked; this release does not have it. The status of this record stays Accepted.
 4. **Change.** The runtime sends by standard input the objective, the criteria, the base commit, the
    list of changed files and the diff of tracked and new, non-ignored files. A large diff is replaced
    by the list, explicitly. A digest identifies the change. No sensitive-path filter applies; the AI
@@ -78,6 +86,18 @@ What the second AI sees:
    `change_too_large` cannot occur. Each kind has its own line in the settings (0009), decides only
    for itself, and is evaluated separately by `plan`; the same project line allows both. The status
    of this record stays Accepted.
+
+   **Amendment (2026-12-05, issue #111).** A third kind, `run --kind testing --base <commit> --brief <file> --criteria
+   <file>`, checks the change against its acceptance criteria in each Testing cycle. It sends what a
+   review sends (the list, the diff and the new non-ignored files since the base), with a brief of
+   only the objective and the criteria from a JSON file of 1 to 50 `{"id", "text"}` objects (at most
+   256 KiB, identifiers unique also when the case is ignored, texts without hidden characters), each
+   on its own line in a block with a random code of the run. `--criteria` belongs only to this kind,
+   and `--proposal` and `--previous` are refused with it: each cycle starts afresh. Its role is a
+   summary of the `qa` role kept inside the engine, whose categories of scenarios a test keeps equal
+   to the role's file. The same gates apply in the same order, and the same project line allows every
+   kind (owner Q3: ticking Testing is the opt-in, and projects already allowed are not asked again).
+   The status of this record stays Accepted.
 5. **Access.** The AI reads the real repository, ignored files included, through a read-only sandbox.
    Its process starts in an empty private scratch directory, so the project's tool configuration,
    hooks and servers are not loaded automatically [A] and its instruction files are read as project
@@ -85,6 +105,26 @@ What the second AI sees:
    own login, made by the owner, without global instructions. In Testing only the scratch directory is
    writable, so checks that need temporary files can run; if the owner's check shows the project would
    be writable, Testing uses the fully read-only mode.
+
+   **Amendment (2026-12-05, issue #111).** The checks H9 and H10 of 2026-12-05 (codex-cli 0.167.2, Linux, run by the
+   main agent at the owner's request) showed that `codex sandbox` has no writing profile, and that
+   `codex exec -s workspace-write` with `sandbox_workspace_write.exclude_slash_tmp=true` and
+   `sandbox_workspace_write.exclude_tmpdir_env_var=true` lets the commands write only in the working
+   directory: not in the project, its `.git`, its ignored files, `/tmp`, `$TMPDIR`, the dedicated home
+   or a directory beside the working directory, and without network; without those keys `/tmp` is
+   writable, a repository there included. So each kind asks the engine for a sandbox: a review and an
+   architecture review `read_only`, a verification `scratch_write`. Each adapter declares its
+   sandboxes and the platforms where each was verified (Codex: `scratch_write` on Linux only, owner
+   Q5); elsewhere a verification runs `read_only` (fallback A, changed in one table), and an adapter
+   without a sandbox for the kind is `no_adapter`. One scratch layout serves every kind: the working
+   directory `work`, holding `HOME` (`work/home`) and `TMPDIR` (`work/tmp`), and the answer file's
+   directory `out` beside it, out of the commands' reach; a review and an architecture review change
+   only those paths. With `scratch_write`, a repository below the scratch base, `/tmp` or the
+   session's `$TMPDIR` is `unsafe_location`, and an instruction file the AI loads (`AGENTS.md`,
+   `AGENTS.override.md`, `.agents`, `.codex`) found in `work` or `work/home` at the end of the run, or
+   a `work/home` or `work/tmp` that is no longer a real directory of the user, discards the result
+   (`instructions_written`): detected, not prevented, and nothing persists across runs.
+   The status of this record stays Accepted.
 6. **Reads outside the project** are blocked when the owner's checks prove that the CLI can do it [U].
    Until then, and if it cannot, the consent text says that the other files of the user may be read.
    The owner runs the isolation checks before the first real adapter is switched on.
@@ -136,10 +176,43 @@ What the second AI sees:
    architecture review. The result keeps `"v": 1`: it only gains the `architecture` kind, and a
    review's result is unchanged and has no verdict. No check ties the verdict to the findings. The
    status of this record stays Accepted.
+
+   **Amendment (2026-12-05, issue #111).** A verification's answer has exactly `completed`, `summary`, `criteria`
+   (exactly one entry per criterion, with a `state` `met`, `not_met`, `blocked` or `not_verifiable`,
+   a `basis` `executed` or `read` and an evidence of at most 2000 characters; no check ties the state
+   to the basis), `findings` (as in a review) and `suggested_tests` (at most 30, each for 1 to 50
+   distinct criteria of the list, with a relative file or null, a title and a description): the
+   channel for helpers, fixtures and anything else as text (owner Q4). A missing, repeated or unknown
+   identifier, a key outside the schema, a record marker or an oversized answer is `bad_output`; an
+   answer without findings and suggested tests needs `"completed": true` and a summary. A later
+   release adds a `tests` key (relative path, criteria and content) when `Testing may write new tests`
+   is ticked; until then a `tests` key is `bad_output`. Each schema has its own bound: 1 MiB for the
+   other kinds, 3 MiB for a verification, a practical bound for one state per criterion besides the
+   findings, and the proposed tests later. The result keeps `"v": 1`; it gains the `testing` kind and,
+   for every kind, a `sandbox` key; a verification has no verdict. The status of this record stays
+   Accepted.
 10. **Tests.** The second AI never writes in the project. New test files return as data and enter only
     after the answer and the repository comparison pass, only in the project's existing test
     locations, rejected as a set on any violation, and are reviewed before anyone runs them. Testing
     runs in sequence: second AI, review of its tests, `qa`.
+
+    **Amendment (2026-12-05, issue #111).** The verification runs once in every Testing cycle (owner Q7), only when the
+    `qa` agent runs, after the reviewers have no material findings left and before the `qa` agent, which
+    waits for it to return, up to the time limit; the working tree does not change until it returns. The `qa`
+    agent gets its suggested tests as suggestions and, later, the applied tests labelled as written by
+    the second AI and reviewed, never its states or findings (owner Q2); the main agent compares the
+    states with the `qa` agent's results per criterion afterwards and decides each divergence. In a
+    later release, with `Testing may write new tests` ticked, proposed tests return as answer data and
+    pass a mechanical location rule only after a valid answer and an unchanged repository: new files
+    of a known test naming family, next to a tracked test of the same family at the base, never
+    helpers, fixtures, `conftest` or configuration, bounded in number and size and free of hidden
+    characters and credential patterns. One violation refuses the whole set with a closed reason, and
+    an accepted set is staged outside the repository; the second AI never writes in the project. The
+    team's reviewer, an AI agent, reviews the staged files before any run and approves or rejects each,
+    never editing one (owner Q6: its approval is enough; the owner sees the tests in the pull request);
+    `apply` (decision 3) checks that the staged files did not change, reruns the rule against the
+    current tree and writes only the approved files, never creating a directory, all or nothing. This
+    release writes no test. The status of this record stays Accepted.
 11. **Recursion.** An environment mark refuses nested calls, the empty HOME hides the file and the
     runtime, and the prompt forbids team roles, other AIs, records and publishing.
 12. **Not run.** Every reason is explicit and from a closed list. "Not run" never counts as approval,
@@ -151,6 +224,11 @@ What the second AI sees:
     engine never branches on it and the status stays `done` or `not_run`. A `done` with `approved`,
     or with no findings, approves nothing; only the owner decides, and a "not run" never counts. The
     status of this record stays Accepted.
+
+    **Amendment (2026-12-05, issue #111).** A state of a criterion is the second AI's opinion, as data: it never replaces
+    a result or a check of the `qa` agent, `blocked` and `not_verifiable` are reported as such and are
+    not failures, and a verification that did not run is a notice, like any "not run". The status of
+    this record stays Accepted.
 13. **Records.** No new process metrics record. The text of the skill and the always-loaded sentence
     do not mention the instrument, because the benchmark isolation refuses unknown mentions [V].
 
@@ -170,6 +248,18 @@ What the second AI sees:
 - Codex has no cost limit in its help [V]; only the timeout applies (configurable, 20 minutes by
   default).
 - A branch that edits the runtime runs its own version, like every linked item of the toolkit.
+- Since the amendment of issue #111, project code runs in the second AI's sandbox in each Testing cycle:
+  it may read what the AI can read (`user_files` for Codex), and what it prints goes to the provider; an
+  untrusted repository (a third party's pull request) is a reason to untick Testing. Projects allowed
+  before that amendment get Testing without a new question (owner Q3). Many suites stay blocked (read-only
+  project, allowlisted environment, no network); a process that leaves the AI's process group may
+  survive a timeout, and the scratch directory has no disk quota. Each Testing cycle waits for the run,
+  up to the time limit, and uses the account's quota. A codex CLI update may change what the `exclude`
+  keys mean, so checks H9 and H10 are rerun for each new version, together with whether Codex's own process
+  reads or writes the `HOME`, the `TMPDIR` or the working directory, or runs `git` there, after the first
+  command; a new platform needs its own check.
+- In the later release that writes tests, an injected test file may try to fool the reviewer, and once
+  approved the `qa` agent runs it with full privileges before any human sees it (owner Q6).
 
 ## Implementation
 

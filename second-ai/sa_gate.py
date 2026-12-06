@@ -19,6 +19,7 @@ from ts_schema import Settings, SettingsError
 # The lines of `## Second validation` that the engine runs.
 ARCHITECTURE = "Architecture"
 REVIEW = "Review"
+TESTING = "Testing"
 
 
 class Loaded(NamedTuple):
@@ -89,8 +90,8 @@ def foreign_interpreter(repository: str) -> bool:
 
 
 def second_reason(settings: Settings, conductor: str, name: str) -> str | None:
-    """off when the second validation <name> (ARCHITECTURE or REVIEW) is not ticked, same_ai when its AI conducts the
-    session. Each line decides only for itself."""
+    """off when the second validation <name> (ARCHITECTURE, REVIEW or TESTING) is not ticked, same_ai when its AI
+    conducts the session. Each line decides only for itself."""
     second = settings.second.get(name)
 
     if second is None or not second.ticked:

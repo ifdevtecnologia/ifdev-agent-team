@@ -8,6 +8,8 @@
   no `ai.md` support on 2026-12-02; two independent reviews.
 - **Amended by:** the amendment of 2026-12-05 (issue #124, accepted by the owner on 2026-12-05): the
   `Architecture` line of `## Second validation`.
+- **Amended by:** the amendment of 2026-12-05 (issue #111, accepted by the owner on 2026-12-05): the
+  `Testing` line of `## Second validation` runs.
 
 ## Context
 
@@ -116,6 +118,19 @@ same `[x]` project line allows both kinds, so a project already allowed is not a
 the consent text lists what an architecture review sends. No setting, section, managed item or
 installer step is added. A toolkit older than this amendment refuses a file with the line. The
 status of this record stays Accepted.
+
+**Amendment (2026-12-05, issue #111).** The `Testing` line now switches on the check of the change
+against its acceptance criteria in each Testing cycle (0008, amendment of the same date): `check`
+reports a ticked Testing line as running when another AI conducts, in an allowed project, like
+Architecture and Review. `Testing may write new tests` switches on proposed tests in a later
+release: until then `check` reports it as `yes (not supported yet)` and `plan` says `writing`
+`false`; it is still refused without a ticked Testing. The same `[x]` project line allows all three
+kinds (owner Q3), so a project already allowed is not asked again, and the consent text says what a
+Testing cycle sends, that the AI may run the project's commands and tests in its sandbox without
+network and that their output goes to its provider, and that with the new-tests line the tests it
+proposes may be added after the team's reviewer approves them. No setting, section, managed item or
+installer step is added; the lines already existed, so older toolkits accept the file. The status
+of this record stays Accepted.
 
 ### `get` contract
 

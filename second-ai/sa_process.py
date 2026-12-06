@@ -1,6 +1,8 @@
 """Starts the second AI's process (decision record 0008): in a new private scratch directory outside the repository,
 with an allowlisted environment and an empty HOME, its own process group, the prompt by standard input, bounded
-output and a time limit that stops the whole group."""
+output and a time limit that stops the whole group. The working directory holds the HOME and the TMPDIR of the
+process, the only places a writing sandbox lets its commands write, and the directory of the answer file sits beside
+it, out of their reach."""
 
 from __future__ import annotations
 
@@ -38,8 +40,14 @@ class Outcome(NamedTuple):
     seconds: float
 
 
+# What the AI loads at its start from its working directory or its HOME (check H10): written there during a run,
+# they could change what the AI does next.
+INSTRUCTION_NAMES = ("agents.md", "agents.override.md", ".agents", ".codex")
+
+
 class UnsafeLocation(Exception):
-    """No temporary directory outside the repository is available."""
+    """No temporary directory outside the repository is available, or a writing sandbox could write in the
+    repository."""
 
 
 def leftovers(base: str) -> list[str]:
@@ -75,18 +83,35 @@ def scratch_base(repositories: tuple[str, ...]) -> str:
     return real
 
 
+def check_writable_location(repositories: tuple[str, ...], base: str, refused: tuple[str, ...] | None = None) -> None:
+    """Raises UnsafeLocation when a repository is below the scratch base or a root of <refused>: a writing sandbox
+    could write there whatever it is told (check H9). <refused> is None for the real roots, /tmp and the session's
+    $TMPDIR; tests give their own."""
+    if refused is None:
+        # The roots are only compared against, never written to.
+        roots = ("/tmp", os.environ.get("TMPDIR", ""))  # NOSONAR
+        refused = tuple(os.path.realpath(root) for root in roots if root)  # NOSONAR
+
+    if any(within(repository, root) for repository in repositories for root in (base, *refused)):
+        raise UnsafeLocation()
+
+
 class Scratch(NamedTuple):
     root: str
-    # The working directory of the process, empty when it starts.
+    # The working directory of the process, empty when it starts but for home and tmp.
     work: str
     home: str
     tmp: str
+    # The directory of an answer file, outside the working directory.
+    out: str
 
 
 def make_scratch(base: str) -> Scratch:
-    """A new directory, mode 0700, holding the empty working directory, the empty home and the temporary directory."""
+    """A new directory, mode 0700, holding the working directory, with the empty home and temporary directory inside
+    it, and the empty directory of the answer file."""
     root = tempfile.mkdtemp(prefix=PREFIX, dir=base)
-    scratch = Scratch(root, *(os.path.join(root, name) for name in ("work", "home", "tmp")))
+    work = os.path.join(root, "work")
+    scratch = Scratch(root, work, os.path.join(work, "home"), os.path.join(work, "tmp"), os.path.join(root, "out"))
 
     for path in scratch[1:]:
         os.mkdir(path, 0o700)
@@ -94,18 +119,60 @@ def make_scratch(base: str) -> Scratch:
     return scratch
 
 
+def instructions_written(scratch: Scratch) -> bool:
+    """Whether, at the end of a run, the working directory or the home holds a file of INSTRUCTION_NAMES, in any case,
+    or cannot be listed, or the home or the temporary directory is no longer a real directory of this user: a link
+    there would have let the AI load, or its commands write, what lies elsewhere. Both discard the result with one
+    reason, instructions_written. Only names and metadata are read."""
+    for directory in (scratch.home, scratch.tmp):
+        try:
+            status = os.lstat(directory)
+        except OSError:
+            return True
+
+        if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid():
+            return True
+
+    for directory in (scratch.work, scratch.home):
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return True
+
+        if any(name.lower() in INSTRUCTION_NAMES for name in names):
+            return True
+
+    return False
+
+
 def remove_scratch(scratch: Scratch) -> None:
     """Removes the scratch directory, also what the process left there without write or read permission. What still
-    cannot be removed is reported by the next run, as a leftover."""
-    for directory, subdirectories, _ in os.walk(scratch.root):
+    cannot be removed is reported by the next run, as a leftover. Each directory is reached through the descriptor of
+    its parent, never through a symbolic link, also when a process that outlived the run swaps one in."""
+    for _, subdirectories, _, parent in os.fwalk(scratch.root):
         for name in subdirectories:
-            path = os.path.join(directory, name)
-
-            if not os.path.islink(path):
-                with contextlib.suppress(OSError):
-                    os.chmod(path, 0o700)
+            with contextlib.suppress(OSError):
+                _allow_owner(name, parent)
 
     shutil.rmtree(scratch.root, ignore_errors=True)
+
+
+def _allow_owner(name: str, parent: int) -> None:
+    """Gives the owner every permission on the directory <name> of the directory open at <parent>. A symbolic link of
+    that name is refused (Linux) or only the link itself changes (macOS): what it points to is never changed."""
+    if os.chmod in os.supports_follow_symlinks:
+        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)
+
+        return
+
+    # O_PATH opens even a directory without read permission, and fchmod refuses such a descriptor: its entry in
+    # /proc names that directory itself.
+    descriptor = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+
+    try:
+        os.chmod(f"/proc/self/fd/{descriptor}", 0o700)
+    finally:
+        os.close(descriptor)
 
 
 def environment(scratch: Scratch, repositories: tuple[str, ...], additions: dict[str, str]) -> dict[str, str]:

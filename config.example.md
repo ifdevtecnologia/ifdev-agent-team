@@ -17,6 +17,8 @@
 
 ## Second validation
 <!-- The AI named here must be ticked in ## AIs. -->
+<!-- Testing checks the change against the acceptance criteria in each Testing cycle; it writes no test yet. -->
+<!-- A Testing line ticked before this release now runs in each qa cycle of an allowed project and runs the project's tests, whose output goes to the provider; untick it to keep it off. -->
 <!-- - [x] Architecture: Codex, model `codex-model-name`, effort `high` -->
 <!-- - [x] Review: Codex, model `codex-model-name`, effort `medium` -->
 <!-- - [x] Testing: Codex -->
