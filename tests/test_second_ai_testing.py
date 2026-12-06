@@ -42,6 +42,10 @@ WORKSPACE_WRITE = ["-s", "workspace-write", "-c", "sandbox_workspace_write.exclu
                    "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
 
 
+# The `staged` of a verification without the new-tests line (slice S2).
+STAGED_OFF = {"state": "off", "reason": None, "entry": None, "directory": None, "manifest": None, "files": []}
+
+
 def state(identifier: str, **fields: Any) -> dict[str, Any]:
     value = {"id": identifier, "state": "met", "basis": "executed", "evidence": "python3 -m unittest: OK"}
     value.update(fields)
@@ -122,7 +126,7 @@ class RunTests(SyntheticTestingCase):
                          ("scratch_write", self.base, 0, "embedded"))
         self.assertEqual(result["result"], {"completed": True, "summary": "Verified the synthetic change.",
                                             "criteria": [state("AC1"), state("AC2")], "findings": [finding()],
-                                            "suggested_tests": [suggested()]})
+                                            "suggested_tests": [suggested()], "staged": STAGED_OFF})
         self.assertNotIn("verdict", result["result"])
         self.assertEqual(len(self.records()), 1)
         self.assert_scratch_removed()
@@ -626,7 +630,8 @@ class CodexTestingTests(CodexTestingCase):
                                                                  'model_reasoning_effort="medium"'))
 
     def test_a_review_result_keeps_its_keys(self) -> None:
-        # AC14, F13: the keys, values and meaning a review result had are unchanged; only the new sandbox key is added.
+        # AC14, F13: the keys, values and meaning a review result had are unchanged; only the new sandbox key and, with
+        # slice S2, leftover_staged, always empty for a review, are added.
         self.lines(REVIEW_LINE)
         self.set_mode(answer=answer())
         result = self.run_review()
@@ -634,7 +639,8 @@ class CodexTestingTests(CodexTestingCase):
         self.assertEqual(list(result), ["v", "kind", "status", "reason", "ai", "requested_model", "requested_effort",
                                         "model_confirmation", "read_scope", "sandbox", "duration_s", "base", "change",
                                         "changed_files", "diff", "ignored_changes", "ignored_check", "leftover_scratch",
-                                        "result"])
+                                        "leftover_staged", "result"])
+        self.assertEqual(result["leftover_staged"], [])
         self.assertEqual(result["result"], {"completed": True, "summary": "Checked the synthetic change.",
                                             "findings": [finding()]})
 
@@ -652,15 +658,18 @@ class PlanTests(SyntheticTestingCase):
     """AC2, AC3: plan reports Testing like the other lines, without writing, and the consent text says what a
     Testing cycle sends and may run."""
 
-    def test_plan_reports_testing_on_its_own_and_never_writing(self) -> None:
-        # AC2, F7
+    def test_plan_reports_testing_on_its_own_and_whether_it_writes(self) -> None:
+        # AC2; slice S2 flips F7: writing follows the new-tests line.
         self.lines(TESTING_LINE, "- [x] Testing may write new tests")
         second = self.plan()["second_validation"]
 
         self.assertEqual(list(second), ["architecture", "review", "testing"])
         self.assertEqual(second["testing"], {"state": "ready", "reason": None, "ai": "codex", "model": None, "effort": None,
-                                             "read_scope": "project_only", "sandbox": "scratch_write", "writing": False})
+                                             "read_scope": "project_only", "sandbox": "scratch_write", "writing": True})
         self.assertEqual(second["review"], {"state": "off", "reason": "off"})
+        self.lines(TESTING_LINE)
+        self.assertFalse(self.plan()["second_validation"]["testing"]["writing"])
+        self.lines(TESTING_LINE, "- [x] Testing may write new tests")
         self.assertEqual(self.plan(platform="darwin")["second_validation"]["testing"]["sandbox"], "read_only")
         self.lines(REVIEW_LINE, "- [ ] Testing: Codex")
         second = self.plan()["second_validation"]
@@ -713,6 +722,11 @@ class PlanTests(SyntheticTestingCase):
                      "network", "what they print goes to its provider too", "The project's code then runs with the same read access as "
                      "Codex, so do not allow Testing on code you do not trust", "tests that Codex proposes may be added to "
                      "the project once the team's reviewer, an AI agent, approves them",
+                     # #111 F28
+                     "the team's QA then runs them with your full privileges, outside any sandbox",
+                     # #111 F44
+                     "Those files are written by Codex, may repeat what it read, and are committed and pushed with the "
+                     "change", "not all personal data",
                      "(Architecture, Review, Testing)", "at the time of a review or of a Testing cycle"):
             self.assertIn(part, text)
 
@@ -794,11 +808,11 @@ class DocumentationTests(unittest.TestCase):
         for part in ("run --kind testing --conductor claude --repo . --base main --brief /path/to/brief.md --criteria "
                      "/path/to/criteria.json", "### The verification of a change against its criteria", "`--criteria` (testing only, required)",
                      "`scratch_write`", "sandbox_workspace_write.exclude_slash_tmp=true", "| `instructions_written` |",
-                     "`not_verifiable`", "at most 3 MiB for a verification", "writes no test yet",
-                     "the same line covers every kind", "Testing may write new tests: yes (not supported yet)",
+                     "`not_verifiable`", "at most 3 MiB for a verification", "It never writes into the project",
+                     "the same line covers every kind", "Testing may write new tests: yes`",
                      # F10 to F13, F17 to F19, F22, F23
                      "the project's code then runs with the same read access as the AI, so Testing is not to be allowed "
-                     "on code you do not trust", "(the text already says so; this release writes no test)",
+                     "on code you do not trust", "### Proposed tests",
                      "A verification also sends the acceptance criteria of its `--criteria` file, and in a Testing cycle "
                      "what the project's commands and tests print", "in `work/home` and `work/tmp`, what its commands and "
                      "the project's tests wrote (caches, outputs, copies of the data they read)",
@@ -814,6 +828,8 @@ class DocumentationTests(unittest.TestCase):
 
         self.assertNotIn("in the foreground", guide)
         self.assertNotIn("(in a later release)", guide)
+        self.assertNotIn("writes no test yet", guide)
+        self.assertNotIn("new tests: yes (not supported yet)", guide)
         self.assertNotIn("written in its working directory or `HOME` during the run", guide)
 
     def test_the_decision_records_hold_the_accepted_amendment(self) -> None:
@@ -824,7 +840,9 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("- **Amended by:** 0009 (settings file, code location and consent).\n", decision)
         self.assertRegex(decision, r"(?m)^- \*\*Status:\*\* Accepted")
         self.assertGreaterEqual(decision.count(marker), 1)
-        self.assertIn("later release", decision.split(marker, 1)[1])
+        # Slice S2: the amendment describes apply and the proposed tests as they are, not for a later release.
+        self.assertIn("`apply --conductor <ai> --repo <dir> --staged <dir>", decision.split(marker, 1)[1])
+        self.assertNotIn("later release", decision)
 
         record = self.read("docs/decisions/0009-toolkit-settings.md")
         self.assertIn(marker, record)
@@ -834,8 +852,11 @@ class DocumentationTests(unittest.TestCase):
     def test_the_example_and_the_changelog(self) -> None:
         # AC24: no managed item.
         example = self.read("config.example.md")
-        self.assertIn("<!-- Testing checks the change against the acceptance criteria in each Testing cycle; it writes no test "
-                      "yet. -->\n", example)
+        self.assertIn("<!-- Testing checks the change against the acceptance criteria in each Testing cycle; with the new-tests "
+                      "line it may also propose new test files, written only once the team's reviewer approves them. -->\n",
+                      example)
+        self.assertIn("<!-- A new-tests line ticked before this release now lets it propose new test files in each qa cycle",
+                      example)
         self.assertIn("<!-- - [x] Testing: Codex -->\n", example)
         # F9: a line ticked before this release runs now.
         self.assertIn("<!-- A Testing line ticked before this release now runs in each qa cycle of an allowed project and "
@@ -849,6 +870,11 @@ class DocumentationTests(unittest.TestCase):
         self.assertNotIn("Testing by Codex", upgrade)
         self.assertIn("If you ticked `- [x] Testing: Codex` before this release", upgrade)
         self.assertIn("Untick the line to keep it off.", upgrade)
+        # Slice S2: a new-tests line ticked earlier now proposes tests.
+        self.assertIn("If you ticked `- [x] Testing may write new tests` before this release", upgrade)
+        self.assertIn("- Proposed tests from the second validation of Testing:", added)
+        self.assertIn("second_ai.py apply", added)
+        self.assertNotIn("stays\n  not supported yet", added)
         # F15, F16: the changes to existing contracts are under Changed, the adapter's among them.
         for part in ("has a new `sandbox` key", "`v` changes\n  only when a key or a value is removed", "`work/home`",
                      "`out/codex-answer.txt`", "requires `SANDBOXES`", 'Add `SANDBOXES = {"read_only": None}`',
@@ -859,7 +885,8 @@ class DocumentationTests(unittest.TestCase):
             self.assertNotIn(part, added.split("- Second validation of Testing by Codex:")[1].split("\n- ")[0])
         self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), sorted(
             f"{name}.py" for name in ("second_ai", "sa_adapter_codex", "sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git",
-                                      "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run")))
+                                      "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run",
+                                      "sa_tests")))
 
 
 if __name__ == "__main__":

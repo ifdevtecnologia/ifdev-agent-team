@@ -21,6 +21,8 @@ import sa_git
 from sa_git import within
 
 PREFIX = "ifdev-second-ai-"
+# The directories of proposed tests waiting for `apply` (sa_tests.stage), reported apart from the scratch directories.
+STAGED_PREFIX = PREFIX + "staged-"
 # Copied from the session when set; everything else, credentials and proxies included, stays out.
 ALLOWED_VARIABLES = ("LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_COLLATE", "LC_NUMERIC", "LC_TIME", "TZ")
 NESTED_VARIABLE = "IFDEV_SECOND_AI"
@@ -52,6 +54,16 @@ class UnsafeLocation(Exception):
 
 def leftovers(base: str) -> list[str]:
     """Scratch directories of earlier runs that were stopped before removing theirs. They are reported, never deleted."""
+    return [path for path in _owned(base) if not os.path.basename(path).startswith(STAGED_PREFIX)]
+
+
+def staged_leftovers(base: str) -> list[str]:
+    """Directories of proposed tests that no `apply` removed. They are reported, never deleted."""
+    return [path for path in _owned(base) if os.path.basename(path).startswith(STAGED_PREFIX)]
+
+
+def _owned(base: str) -> list[str]:
+    """The directories of <base> whose name starts with PREFIX and that belong to this user, in order."""
     try:
         names = sorted(os.listdir(base))
     except OSError:

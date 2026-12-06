@@ -84,6 +84,9 @@ CRITERION = {"id": str, "state": str, "basis": str, "evidence": str}
 STATES = ("met", "not_met", "blocked", "not_verifiable")
 BASES = ("executed", "read")
 SUGGESTED_TEST = {"criteria": list, "file": OPTIONAL_TEXT, "title": str, "description": str}
+# A proposed test file, only with `Testing may write new tests`: its path and content are checked by the location rule
+# (sa_tests), which refuses the whole set, and never come out in a result.
+TEST = {"path": str, "criteria": list, "content": str}
 BOUNDS = {"summary": MAX_TEXT, "title": MAX_TITLE, "explanation": MAX_TEXT, "suggestion": MAX_TEXT, "file": MAX_PATH,
           "note": MAX_TEXT, "excerpt": MAX_TEXT, "reason": MAX_TEXT, "question": MAX_TEXT, "evidence": MAX_TEXT,
           "description": MAX_TEXT}
@@ -206,11 +209,13 @@ def _identified(items: list[Any], schema: Schema) -> list[dict[str, Any]]:
 
 
 def validate(text: str, kind: str, previous: frozenset[str] | None = None,
-             identifiers: tuple[str, ...] = ()) -> dict[str, Any]:
+             identifiers: tuple[str, ...] = (), writing: bool = False) -> dict[str, Any]:
     """The answer of <kind> in <text>, validated and cleaned. With the identifiers of the earlier findings in
     <previous>, the answer also has `confirmations`, and without them it must not. A verification has one state for
-    each criterion of <identifiers>, in that order. Raises BadAnswer."""
+    each criterion of <identifiers>, in that order, and, when it is <writing>, the proposed tests under `tests`, whose
+    paths and contents are left as they are for the location rule. Raises BadAnswer."""
     schema = SCHEMAS[kind]
+    top = schema.top if previous is None else {**schema.top, "confirmations": list}
 
     if len(text.encode("utf-8", "surrogatepass")) > schema.max_answer or RECORD_MARKER.search(text):
         raise BadAnswer()
@@ -220,7 +225,7 @@ def validate(text: str, kind: str, previous: frozenset[str] | None = None,
     except (ValueError, RecursionError):
         raise BadAnswer() from None
 
-    _check_object(answer, schema.top if previous is None else {**schema.top, "confirmations": list}, schema.choices)
+    _check_object(answer, {**top, "tests": list} if writing else top, schema.choices)
 
     if len(answer["findings"]) > MAX_FINDINGS:
         raise BadAnswer()
@@ -228,9 +233,10 @@ def validate(text: str, kind: str, previous: frozenset[str] | None = None,
     findings = [_finding(item, schema) for item in answer["findings"]]
     summary = _text(answer, "summary")
     suggested = _suggested(answer["suggested_tests"], identifiers) if kind == TESTING else []
+    tests = _tests(answer["tests"], identifiers) if writing else []
 
     # An empty list is a review only when the AI says it completed one, and says what it found.
-    if not findings and not suggested and (answer["completed"] is not True or not summary.strip()):
+    if not findings and not suggested and not tests and (answer["completed"] is not True or not summary.strip()):
         raise BadAnswer()
 
     result = {"completed": answer["completed"], "summary": summary}
@@ -238,6 +244,9 @@ def validate(text: str, kind: str, previous: frozenset[str] | None = None,
     if kind == TESTING:
         result.update(criteria=_states(answer["criteria"], identifiers, schema), findings=findings,
                       suggested_tests=suggested)
+
+        if writing:
+            result["tests"] = tests
     elif kind == ARCHITECTURE:
         # The verdict is data: nothing here or in the engine branches on it.
         result.update(verdict=answer["verdict"], findings=findings,
@@ -304,17 +313,32 @@ def _suggested(items: list[Any], identifiers: tuple[str, ...]) -> list[dict[str,
 
     for item in items:
         _check_object(item, SUGGESTED_TEST, {})
-        named = item["criteria"]
-
-        if not 1 <= len(named) <= MAX_CRITERIA or not all(isinstance(name, str) and name in identifiers for name in named) \
-                or len(set(named)) != len(named):
-            raise BadAnswer()
-
-        suggested.append({"criteria": list(named),
+        _criteria_of(item["criteria"], identifiers)
+        suggested.append({"criteria": list(item["criteria"]),
                           "file": None if item["file"] is None else _relative(_text(item, "file")),
                           "title": _text(item, "title"), "description": _text(item, "description")})
 
     return suggested
+
+
+def _tests(items: list[Any], identifiers: tuple[str, ...]) -> list[dict[str, Any]]:
+    """The proposed tests, each for 1 to 50 distinct criteria of <identifiers>. Their number, paths and contents are
+    the location rule's (sa_tests): a violation there refuses the set, it does not discard the answer."""
+    tests = []
+
+    for item in items:
+        _check_object(item, TEST, {})
+        _criteria_of(item["criteria"], identifiers)
+        tests.append({"path": item["path"], "criteria": list(item["criteria"]), "content": item["content"]})
+
+    return tests
+
+
+def _criteria_of(named: list[Any], identifiers: tuple[str, ...]) -> None:
+    """1 to 50 distinct identifiers of <identifiers>, or BadAnswer."""
+    if not 1 <= len(named) <= MAX_CRITERIA or not all(isinstance(name, str) and name in identifiers for name in named) \
+            or len(set(named)) != len(named):
+        raise BadAnswer()
 
 
 def _confirmations(items: list[Any], previous: frozenset[str]) -> list[dict[str, Any]]:

@@ -3,12 +3,15 @@ what would happen and starts no AI. `run` starts the second AI once, when every 
 of its kind, the review of a change or of an architecture proposal, or the verification of a change against its
 acceptance criteria: `done` with the validated answer, or `not_run` with one reason of a closed list. A `not_run`
 never counts as an approval, and no result has an approval in it: the verdict of an architecture review and the
-state of a criterion are the second AI's opinion, as data."""
+state of a criterion are the second AI's opinion, as data. With `Testing may write new tests`, a verification also
+stages the tests it proposes outside the repository, and `apply` writes the ones the team's reviewer approved."""
 
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
+import tempfile
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -21,6 +24,7 @@ import sa_guard
 import sa_process
 import sa_project
 import sa_prompt
+import sa_tests
 from sa_adapters import Answer, Completed, Job
 from ts_schema import KNOWN_AIS, PHASES, AIReference, Settings
 
@@ -40,6 +44,12 @@ REASONS = (
     "unsafe_location", "not_authenticated", "unsafe_tool_home", "tree_changed", "instructions_written", "bad_output",
     "timeout", "model_unavailable", "exit_error", "model_mismatch",
 )
+# Every reason `apply` refuses for, in the order of its gates and steps (docs/second-ai.md lists them); no_consent
+# also comes first, for a directory that is not a project.
+APPLY_REASONS = (
+    "nested", "no_file", "settings_invalid", "off", "same_ai", "not_installed", "repository_unreadable", "project_off",
+    "project_forbidden", "no_consent", "unsafe_location", "staged_changed", *sa_tests.REFUSALS, "write_failed",
+)
 # Reading the repository failed: Git failed or took too long, or a file could not be read.
 UNREADABLE = (sa_git.GitError, OSError)
 
@@ -57,6 +67,14 @@ class Request(NamedTuple):
     previous: list[dict[str, Any]] | None = None
     # The acceptance criteria of a verification (sa_answer.criteria), None for the other kinds.
     criteria: list[dict[str, str]] | None = None
+
+
+class ApplyRequest(NamedTuple):
+    conductor: str
+    repository: str
+    # The staging directory a verification printed, as given.
+    staged: str
+    accepted: sa_tests.Accepted
 
 
 class Options(NamedTuple):
@@ -91,7 +109,8 @@ def _result(kind: str, reason: str | None, **fields: Any) -> dict[str, Any]:
         "v": VERSION, "kind": kind, "status": "not_run" if reason else "done", "reason": reason, "ai": None,
         "requested_model": None, "requested_effort": None, "model_confirmation": None, "read_scope": None,
         "sandbox": None, "duration_s": None, "base": None, "change": None, "changed_files": None, "diff": None,
-        "ignored_changes": None, "ignored_check": None, "leftover_scratch": [], "result": None,
+        "ignored_changes": None, "ignored_check": None, "leftover_scratch": [], "leftover_staged": [],
+        "result": None,
     }
     result.update(fields)
 
@@ -143,8 +162,11 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     if reason:
         return _result(kind, reason, **described)
 
+    # Only the settings switch writing on: no option of the command line does.
+    writing = kind == sa_answer.TESTING and settings.may_write_tests
+
     try:
-        prompt = _prompt(request, project.toplevel, described, sandbox)
+        prompt = _prompt(request, project.toplevel, described, sandbox, writing)
     except sa_change.BaseError:
         raise UsageProblem("the base is not a commit with a merge base with HEAD") from None
     except sa_change.TooLarge:
@@ -164,14 +186,15 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         return _result(kind, "unsafe_location", **described)
 
     described["leftover_scratch"] = sa_process.leftovers(base)
+    described["leftover_staged"] = sa_process.staged_leftovers(base)
     scratch = sa_process.make_scratch(base)
 
     try:
         job = Job(kind, project.toplevel, reference.model, reference.effort, scratch.work, loaded.home, sandbox,
                   scratch.out)
 
-        return _validate(adapter, executable, job, (prompt, *_expected(request)), scratch, (*repositories, *around),
-                         seconds, reference, described)
+        return _validate(adapter, executable, job, (prompt, *_expected(request), writing), scratch,
+                         (*repositories, *around), seconds, reference, described)
     finally:
         sa_process.remove_scratch(scratch)
 
@@ -184,7 +207,7 @@ def _expected(request: Request) -> tuple[frozenset[str] | None, tuple[str, ...]]
     return previous, tuple(criterion["id"] for criterion in request.criteria or ())
 
 
-def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox: str) -> bytes:
+def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox: str, writing: bool) -> bytes:
     """The prompt of <request>, with what identifies what the AI reviews added to <described>. A review and a
     verification read the change since its base; an architecture review reads only HEAD, which is None before the
     first commit, and its `change` is the digest of HEAD and the proposal. Raises sa_change.BaseError,
@@ -203,7 +226,7 @@ def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox:
 
     if request.kind == sa_answer.TESTING:
         return sa_prompt.compose_testing(toplevel, change, request.brief, request.criteria,
-                                         sa_project.INSTRUCTION_FILES, sandbox)
+                                         sa_project.INSTRUCTION_FILES, sandbox, writing)
 
     return sa_prompt.compose(toplevel, change, request.brief, sa_project.INSTRUCTION_FILES, request.previous)
 
@@ -270,12 +293,13 @@ def _tools(reference: AIReference, project: sa_project.Identity, around: tuple[s
 
 
 def _validate(adapter: Any, executable: str, job: Job,
-              question: tuple[bytes, frozenset[str] | None, tuple[str, ...]], scratch: sa_process.Scratch,
+              question: tuple[bytes, frozenset[str] | None, tuple[str, ...], bool], scratch: sa_process.Scratch,
               repositories: tuple[str, ...], seconds: float, reference: AIReference,
               described: dict[str, Any]) -> dict[str, Any]:
     """Starts the AI between two fingerprints of the repository and judges what came out. <question> is the prompt,
-    the identifiers of the earlier findings it lists, if any, and those of its criteria."""
-    prompt, previous, identifiers = question
+    the identifiers of the earlier findings it lists, if any, those of its criteria, and whether it may propose
+    tests, which are staged only once everything else passed."""
+    prompt, previous, identifiers, writing = question
 
     try:
         before = sa_guard.fingerprint(job.repository)
@@ -304,8 +328,8 @@ def _validate(adapter: Any, executable: str, job: Job,
         return _result(job.kind, reason, **described)
 
     try:
-        result = sa_answer.validate(answer.text, job.kind, previous, identifiers) if isinstance(answer.text, str) \
-            else None
+        result = sa_answer.validate(answer.text, job.kind, previous, identifiers, writing) \
+            if isinstance(answer.text, str) else None
     except sa_answer.BadAnswer:
         result = None
 
@@ -318,7 +342,84 @@ def _validate(adapter: Any, executable: str, job: Job,
     if confirmation == "mismatch":
         return _result(job.kind, "model_mismatch", **described)
 
+    if job.kind == sa_answer.TESTING:
+        tests = result.pop("tests", None)
+
+        try:
+            refusal = sa_tests.check(tests, job.repository, described["base"]) if tests else None
+        except UNREADABLE:
+            return _result(job.kind, "repository_unreadable", **described)
+
+        result["staged"] = _staged(tests, refusal, job.repository, described["base"], os.path.dirname(scratch.root))
+
     return _result(job.kind, None, **described, result=result)
+
+
+def _staged(tests: list[dict[str, Any]] | None, refusal: sa_tests.Refusal | None, toplevel: str, base: str,
+            directory: str) -> dict[str, Any]:
+    """The `staged` of a verification: off without writing, none without tests, refused with the first violation of
+    the rule, or staged in a new directory of <directory>, the scratch base."""
+    if tests is None:
+        return sa_tests.staged("off")
+
+    if not tests:
+        return sa_tests.staged("none")
+
+    if refusal:
+        return sa_tests.staged("refused", refusal.reason, refusal.entry)
+
+    return sa_tests.stage(tests, directory, base, toplevel)
+
+
+def apply(request: ApplyRequest, options: Options) -> dict[str, Any]:
+    """Writes the staged tests that the team's reviewer approved, behind the gates of a verification and the new-tests
+    line, and removes the staging directory afterwards, whatever happened, when it is a staging directory of this
+    user in the scratch base."""
+    try:
+        reason, files = _apply(request, options)
+    finally:
+        if not sa_gate.nested():
+            sa_tests.discard(request.staged, os.path.realpath(tempfile.gettempdir()))
+
+    if reason is not None and reason not in APPLY_REASONS:
+        raise ValueError("unknown reason")
+
+    return {"v": VERSION, "kind": "apply", "status": "refused" if reason else "applied", "reason": reason,
+            "files": files}
+
+
+def _apply(request: ApplyRequest, options: Options) -> tuple[str | None, list[str]]:
+    if sa_gate.nested():
+        return "nested", []
+
+    loaded = sa_gate.load_settings(options.home)
+
+    if loaded.reason:
+        return loaded.reason, []
+
+    settings = loaded.settings
+    reason = sa_gate.second_reason(settings, request.conductor, sa_gate.TESTING)
+
+    if reason:
+        return reason, []
+
+    if not settings.may_write_tests:
+        return "off", []
+
+    project, _, reason = _identity(request.repository)
+    reason = reason or sa_gate.project_reason(project, settings)
+
+    if reason:
+        return reason, []
+
+    try:
+        base = sa_process.scratch_base((project.path, project.toplevel))
+
+        return sa_tests.apply(request.staged, base, project.toplevel, request.accepted)
+    except sa_process.UnsafeLocation:
+        return "unsafe_location", []
+    except UNREADABLE:
+        return "repository_unreadable", []
 
 
 def _start(adapter: Any, executable: str, job: Job, prompt: bytes, scratch: sa_process.Scratch,
@@ -430,13 +531,16 @@ def _running(settings: Settings, conductor: str) -> list[AIReference]:
 
 
 def _not_run(reason: str) -> dict[str, Any]:
-    return {kind: {"state": "not_run", "reason": reason, **_writing(kind)} for kind in KINDS}
+    return {kind: {"state": "not_run", "reason": reason, **_writing(kind, None)} for kind in KINDS}
 
 
-def _writing(kind: str) -> dict[str, bool]:
-    """Whether a verification writes tests: never in this release, whatever the new-tests line says. Every entry of
-    `testing` in a plan has it, whichever gate stopped it."""
-    return {"writing": False} if kind == sa_answer.TESTING else {}
+def _writing(kind: str, settings: Settings | None) -> dict[str, bool]:
+    """Whether a verification would propose tests: the new-tests line is ticked, which matters only when the entry is
+    ready. Every entry of `testing` in a plan has it, false when the settings could not be read."""
+    if kind != sa_answer.TESTING:
+        return {}
+
+    return {"writing": bool(settings and settings.may_write_tests)}
 
 
 def _phase(reference: AIReference | None, conductor: str) -> dict[str, Any]:
@@ -482,9 +586,9 @@ def _consent_text(settings: Settings, conductor: str, project: sa_project.Identi
 def _second(settings: Settings, kind: str, conductor: str, project: sa_project.Identity | None, around: tuple[str, ...],
             git_reason: str | None, options: Options) -> dict[str, Any]:
     """The gates of `run` of the second validation of <kind> up to its executable and the Git filters, in the same
-    order; nothing is started. A verification also says its sandbox, like the other kinds, and whether it writes
-    tests (_writing)."""
-    extra = _writing(kind)
+    order; nothing is started. A verification also says its sandbox, like the other kinds, and whether it would
+    propose tests (_writing)."""
+    extra = _writing(kind, settings)
     line = KINDS[kind]
     reason = sa_gate.second_reason(settings, conductor, line)
 

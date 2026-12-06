@@ -107,6 +107,7 @@ REQUIRED_FILES = (
     "second-ai/sa_project.py",
     "second-ai/sa_prompt.py",
     "second-ai/sa_run.py",
+    "second-ai/sa_tests.py",
     "targets/claude/adapter.md",
     "targets/claude/agent-footer.md",
     "targets/claude/hooks/agent-notify-hook.sh",

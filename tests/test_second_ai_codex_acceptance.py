@@ -16,7 +16,7 @@ from test_second_ai_codex import INTERPRETER, CodexTestCase
 
 
 class PlanWithTheCodexAdapterTests(CodexTestCase):
-    """AC12: check and plan treat Review: Codex as supported; since #111, Testing too, without writing tests."""
+    """AC12: check and plan treat Review: Codex as supported; since #111, Testing too, and since slice S2 the tests it proposes."""
 
     def test_ac12_plan_marks_the_review_and_the_testing_by_codex_ready(self) -> None:
         self.write_settings(self.settings_text(review=f"- [x] Review: Codex, model `{MODEL}`, effort `high`\n"
@@ -27,10 +27,10 @@ class PlanWithTheCodexAdapterTests(CodexTestCase):
         self.assertEqual(plan["second_validation"]["review"], {"state": "ready", "reason": None, "ai": "codex", "model": MODEL,
                                                                "effort": "high", "read_scope": "user_files",
                                                                "sandbox": "read_only"})
-        # #111 F7: no test is written in this release, whatever the new-tests line says.
+        # #111 slice S2: writing follows the ticked new-tests line.
         self.assertEqual(plan["second_validation"]["testing"], {"state": "ready", "reason": None, "ai": "codex", "model": None,
                                                                 "effort": None, "read_scope": "user_files",
-                                                                "sandbox": "scratch_write", "writing": False})
+                                                                "sandbox": "scratch_write", "writing": True})
         self.assertIsNone(plan["project"]["consent_text"])
         # plan starts no AI, not even the login check.
         self.assert_nothing_started()

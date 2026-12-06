@@ -1,5 +1,6 @@
 """Command line of the second validation (decision records 0008 and 0009). Its `check` is the check of the toolkit
-settings, loaded from the settings/ directory of the same checkout. `plan` and `run` are the engine (sa_*.py next to it); only `run` starts the second AI, and none of them uses the network itself."""
+settings, loaded from the settings/ directory of the same checkout. `plan`, `run` and `apply` are the engine (sa_*.py next
+to it); only `run` starts the second AI, only `apply` writes in the project, and none of them uses the network itself."""
 
 import sys
 
@@ -26,11 +27,11 @@ SETTINGS = os.path.join(CHECKOUT, "settings")
 # The modules of the settings before their command, whose own finder would otherwise load them.
 SETTINGS_MODULES = ("ts_schema", "ts_read", "ts_parse", "toolkit_settings")
 ENGINE_MODULES = ("sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git", "sa_guard", "sa_process", "sa_project",
-                  "sa_prompt", "sa_run")
+                  "sa_prompt", "sa_run", "sa_tests")
 MODULES = SETTINGS_MODULES + ENGINE_MODULES
-# Exit statuses, the same as the settings command's, which plan and run import only after checking the installation.
+# Exit statuses, the same as the settings command's, which plan, run and apply import only after checking the installation.
 VALID, USAGE_ERROR = 0, 2
-# Fixed messages of the two refusals of plan and run, without any value.
+# Fixed messages of the two refusals of plan, run and apply, without any value.
 INTERPRETER = ("run this command with the system's python3, outside a virtual environment and outside the "
                "repository and the working trees around it")
 INSTALLATION = ("the files of the toolkit's second-ai and settings directories must belong to you, and only you may "
@@ -100,7 +101,8 @@ INTERNAL_ERROR = 70
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 MAX_BRIEF = 64 * 1024
 MAX_PROPOSAL = 256 * 1024
-ENGINE_COMMANDS = ("plan", "run")
+MAX_ACCEPT = 64 * 1024
+ENGINE_COMMANDS = ("plan", "run", "apply")
 USAGE = """\
 Usage: second_ai.py check
        second_ai.py plan --conductor <ai> --repo <directory>
@@ -110,10 +112,12 @@ Usage: second_ai.py check
                         --proposal <file> [--previous <findings>]
        second_ai.py run --kind testing --conductor <ai> --repo <directory> --base <commit> --brief <file>
                         --criteria <file>
+       second_ai.py apply --conductor <ai> --repo <directory> --staged <directory> --accept <file>
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
   run         run the second validation and print one JSON result, "done" or "not_run" with its reason
+  apply       write the staged tests of a verification that the team's reviewer approved; print one JSON result
   -h, --help  show this help
 
 <ai> is the AI that conducts the session (claude, codex, cursor or antigravity). The --brief <file> holds the
@@ -122,12 +126,15 @@ the objective), in UTF-8, at most 64 KiB; the --proposal <file> holds the archit
 256 KiB; the --criteria <file> holds the acceptance criteria of testing, a JSON list of 1 to 50 objects with exactly
 an "id" and a "text", at most 256 KiB. <findings> is a JSON file, at most 2 MiB (3 MiB for architecture), with the
 findings of the second AI's earlier answer of the same kind, each with an "id" S1, S2...: the answer then confirms
-each one. Run it with the system's python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check
-without problems, any plan and any run result (also "not_run"), 1 problems of the file (check), 2 usage or output
-error, or a refused interpreter or installation (plan and run), 70 unexpected internal error (nothing else is
-printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
+each one. The --staged <directory> is the one a testing result printed, and the --accept <file> is a JSON object,
+at most 64 KiB, {"manifest": "sha256:...", "paths": [...]}, with the manifest it printed and 1 to 10 of its paths.
+Run it with the system's python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without
+problems, any plan, any run result (also "not_run") and any apply result (also "refused"), 1 problems of the file
+(check), 2 usage or output error, or a refused interpreter or installation (plan, run and apply), 70 unexpected
+internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
+APPLY_OPTIONS = ("--conductor", "--repo", "--staged", "--accept")
 # The options each kind of run requires; the options of the other kinds are refused (OWNERS).
 RUN_OPTIONS = {
     "review": ("--kind", "--conductor", "--repo", "--base", "--brief"),
@@ -219,6 +226,15 @@ def _criteria(path: "str | None") -> "list | None":
         return sa_answer.criteria(_read(path, "criteria file", sa_answer.MAX_CRITERIA_FILE))
     except sa_answer.BadCriteria:
         raise _Usage("the criteria are not valid") from None
+
+
+def _accepted(path: str) -> object:
+    import sa_tests
+
+    try:
+        return sa_tests.accepted(_read(path, "accept file", MAX_ACCEPT))
+    except sa_tests.BadAccept:
+        raise _Usage("the accept file is not valid") from None
 
 
 def _run_options(arguments: "list[str]") -> "dict[str, str]":
@@ -351,7 +367,7 @@ def main(arguments: "list[str]", home: "str | None" = None, *, adapter_directory
 
 
 def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directory: str, overrides: tuple) -> int:
-    """plan or run. The installation is checked before the engine is loaded, unless the process already did."""
+    """plan, run or apply. The installation is checked before the engine is loaded, unless the process already did."""
     if not _SourceFinder.verify:
         _check(adapter_directory)
 
@@ -369,6 +385,16 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
                 _print(sa_run.plan(values["--conductor"], values["--repo"], options))
             except sa_run.ForeignInterpreter:
                 raise _Refused(INTERPRETER) from None
+        elif command == "apply":
+            values = _options(rest, APPLY_OPTIONS)
+
+            # Before any Git command of apply.
+            if sa_gate.foreign_interpreter(values["--repo"]):
+                raise _Refused(INTERPRETER)
+
+            request = sa_run.ApplyRequest(values["--conductor"], values["--repo"], values["--staged"],
+                                          _accepted(values["--accept"]))
+            _print(sa_run.apply(request, options))
         else:
             values = _run_options(rest)
             kind = values["--kind"]
@@ -433,7 +459,7 @@ def guarded(arguments: "list[str]") -> int:
 
 
 def process(command: "Callable[[list[str]], int] | None" = None) -> int:
-    """The whole process: plan and run check the installation before the first module of the checkout is imported,
+    """The whole process: plan, run and apply check the installation before the first module of the checkout is imported,
     the settings command that writes the output included. <command> is for tests only."""
     arguments = sys.argv[1:]
 
