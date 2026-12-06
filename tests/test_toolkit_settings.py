@@ -535,8 +535,8 @@ class CheckTests(CommandTestCase):
         self.assertEqual(self.check(0), f"""\
 {SHOWN}: valid
 Only the second validations of Architecture, Review and Testing change a session yet: another AI, a model or
-an effort for a phase and new tests written by the second validation of Testing are not supported yet, and the
-notifications, the process metrics and the benchmark do not read it yet.
+an effort for a phase is not supported yet, and the notifications, the process metrics and the benchmark do
+not read it yet.
 
 AIs:
 - Claude: on (executable not found)
@@ -614,11 +614,13 @@ For the last three sections, an environment variable that is set and not empty w
 
         output = self.check(0)
 
-        for line in (*(f"- {phase}: Codex, effort low" for phase in ts_schema.PHASES), "- Testing may write new tests: yes"):
+        for line in (f"- {phase}: Codex, effort low" for phase in ts_schema.PHASES):
             self.assertIn(f"\n{line} (not supported yet)\n", output)
 
-        # #111 AC1: the second validation of Testing runs; only the tests it would write do not.
+        # #111 AC1: the second validation of Testing runs, and so do the tests it proposes (slice S2).
         self.assertIn("\n- Testing: Codex (runs when another AI conducts, in an allowed project)\n", output)
+        self.assertIn("\n- Testing may write new tests: yes\n", output)
+        self.assertNotIn("new tests: yes (", output)
 
     def test_the_new_tests_line_without_testing_is_still_refused(self) -> None:
         # #111 AC1
