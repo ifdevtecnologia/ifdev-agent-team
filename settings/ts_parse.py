@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from ts_schema import (
     AIS,
+    AUTO_EFFORT,
     KNOWN_AIS,
     MAX_TIMEOUT_MINUTES,
     MAY_WRITE_TESTS,
@@ -277,7 +278,9 @@ class _Parser:
 
             return reference
 
-        if reference.effort is not None and reference.effort not in ai.efforts:
+        if reference.effort == AUTO_EFFORT and capability != RUN_PHASE:
+            self._add(number, Message.AUTO_EFFORT)
+        elif reference.effort not in (None, AUTO_EFFORT) and reference.effort not in ai.efforts:
             self._add(number, Message.EFFORT)
 
         self._uses.append((number, reference.name, capability))

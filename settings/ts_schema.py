@@ -32,6 +32,8 @@ SECOND_REVIEW = "second_review"
 SECOND_TESTING = "second_testing"
 # In the order of the phases.
 SECOND_VALIDATIONS = {"Architecture": SECOND_ARCHITECTURE, "Review": SECOND_REVIEW, "Testing": SECOND_TESTING}
+# The effort of a phase line that follows the task's estimate (decision record 0009, amendment of issue #112).
+AUTO_EFFORT = "auto"
 
 
 class KnownAI(NamedTuple):
@@ -39,16 +41,23 @@ class KnownAI(NamedTuple):
     capabilities: frozenset[str] = frozenset()
     efforts: tuple[str, ...] = ()
     executable: str = ""
+    # The models its tool accepts for a role it starts while it conducts; empty when it cannot apply a phase's
+    # model and effort to its roles yet.
+    phase_models: tuple[str, ...] = ()
+    tool: str = ""
 
 
 # Keyed by display name, as written in the file. Claude's efforts come from its help output. Codex's were verified
 # on 2026-12-04 with codex-cli 0.167.2: its models list low to max, most also ultra, and the API also lists minimal;
-# a model that does not accept the effort ends the run with an error (exit_error).
+# a model that does not accept the effort ends the run with an error (exit_error). Claude Code's Agent tool accepted only
+# these model aliases on 2026-12-06 and refused a full model id before starting the subagent.
 KNOWN_AIS = {
     "Claude": KnownAI(
         capabilities=frozenset({RUN_PHASE}),
         efforts=("low", "medium", "high", "xhigh", "max"),
         executable="claude",
+        phase_models=("sonnet", "opus", "haiku", "fable"),
+        tool="Claude Code",
     ),
     "Codex": KnownAI(
         capabilities=frozenset({RUN_PHASE, SECOND_ARCHITECTURE, SECOND_REVIEW, SECOND_TESTING}),
@@ -123,6 +132,7 @@ class Message(Enum):
     REFERENCE = "after the AI, only a model and then an effort are accepted, once each, in the documented form"
     MODEL = "invalid model"
     EFFORT = "this AI does not accept this effort"
+    AUTO_EFFORT = "the effort auto is only for a phase"
     PHASE_FORMAT = 'write the phase as "- Phase: AI", without a checkbox'
     UNKNOWN_PHASE = "unknown phase"
     DUPLICATE_PHASE = "this phase is repeated"
