@@ -232,10 +232,11 @@ class VocabularyTests(unittest.TestCase):
             with self.subTest(line=text):
                 self.assertTrue(pm_records.parse_line(text).valid)
 
-        # As one cycle 2 block: the second header, the estimates and the blocked estimate are misplaced.
+        # As one cycle 2 block: the second header, the estimates, the blocked estimate, the vote and the story points
+        # are misplaced.
         kept, counts = reconstruct([examples])
-        self.assertEqual(counts["rejected"], 4)
-        self.assertEqual(len(kept[("cycle", 2)]), len(examples) - 5)
+        self.assertEqual(counts["rejected"], 6)
+        self.assertEqual(len(kept[("cycle", 2)]), len(examples) - 7)
 
     def test_marker_is_the_published_one(self) -> None:
         self.assertEqual(pm_reader.MARKER, MARKER)

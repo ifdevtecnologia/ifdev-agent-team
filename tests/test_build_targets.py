@@ -79,6 +79,8 @@ ESTIMATOR_POINTER = (
     " `process-metrics` skill in place of your procedure and Output sections; your Limits still apply: read only, and"
     " return only your own estimate."
 )
+# Issue #112: the architect votes the story points and estimates no part.
+ARCHITECT_POINTER = ESTIMATOR_POINTER.replace("`process-metrics` skill", "`process-metrics` skill (the architect: only its vote)")
 DEV_POINTER = (
     ESTIMATOR_POINTER + " When no product owner ran, also list the roles you ask to estimate, for the main agent to"
     " start them; implement only from a later `phase=execute` prompt."
@@ -90,6 +92,8 @@ PACKAGE_POINTER = (
 POINTERS = {
     "analyst": (PACKAGE_POINTER, "How to work"),
     "api-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
+    # Issue #112: the architect votes the story points.
+    "architect": (ARCHITECT_POINTER, "How to work"),
     "db-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
     "dev": (DEV_POINTER, "How to work"),
     "devops": (DEV_POINTER, "How to work"),

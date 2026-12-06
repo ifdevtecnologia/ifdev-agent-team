@@ -29,6 +29,10 @@ FINDING_ROLES = (QA, *REVIEWER_ROLES)
 # The Dev role, held by dev or devops: one estimable unit.
 DEV_UNIT = frozenset(("dev", "devops"))
 ESTIMATORS = ("dev", "devops", *FINDING_ROLES)
+# The roles that vote the story's points: the estimators and the architect, when it ran, who estimates no part of its own.
+VOTERS = (*ESTIMATORS, "architect")
+# The scale of story points; a story a role would size above it must be split (estimate_blocked too_large).
+STORY_POINTS = (1, 2, 3, 5, 8, 13)
 DELIVERY_VERDICTS = ("complete", "partial", "blocked")
 REVIEW_VERDICTS = ("findings", "no_findings")
 VERDICTS = {
@@ -66,6 +70,7 @@ VOCABULARIES = {
     "requested_by": ("po", "dev"),
     "assumption": ("assumes_existing_tests", "assumes_reuse", "assumes_checks_blocked", "assumes_unfamiliar_area"),
     "blocked_reason": ("missing_criteria", "ambiguous_criteria", "missing_decision", "missing_context", "too_large"),
+    "basis": ("median", "highest", "architect", "upper_middle"),
 }
 # Inclusive bounds of the integer fields.
 INTEGERS = {"cycle": (1, 1000), "checks_run": (0, 1000), "checks_blocked": (0, 1000), "estimate_tokens": (1, 100_000_000)}
@@ -121,6 +126,10 @@ def _is_bool(value: object) -> bool:
     return isinstance(value, bool)
 
 
+def _story_points(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value in STORY_POINTS
+
+
 CHECKS: dict[str, Check] = {
     **{name: _one_of(values) for name, values in VOCABULARIES.items()},
     **{name: _integer(*bounds) for name, bounds in INTEGERS.items()},
@@ -129,6 +138,7 @@ CHECKS: dict[str, Check] = {
     "at": is_timestamp,
     "dev_by_main": _is_bool,
     "test_bug": _is_bool,
+    "points": _story_points,
     # Narrowed by role or record type in the conditional rules below.
     "verdict": lambda value: isinstance(value, str),
     "kind": lambda value: isinstance(value, str),
@@ -155,6 +165,10 @@ def _invocation_rule(record: Record) -> bool:
 
 def _estimator_rule(record: Record) -> bool:
     return record["role"] in ESTIMATORS
+
+
+def _voter_rule(record: Record) -> bool:
+    return record["role"] in VOTERS
 
 
 def _finding_rule(record: Record) -> bool:
@@ -198,7 +212,9 @@ SPECS = {
     ),
     "transition": Spec(("status", "at"), (), _no_rule),
     "estimate": Spec(("role", "estimate_min", "estimate_usd_eq", "estimate_tokens"), ("assumption",), _estimator_rule),
-    "estimate_blocked": Spec(("role", "blocked_reason"), (), _estimator_rule),
+    "estimate_blocked": Spec(("role", "blocked_reason"), (), _voter_rule),
+    "points": Spec(("role", "points"), (), _voter_rule),
+    "story_points": Spec(("points", "basis"), (), _no_rule),
     "finding": Spec(("role", "cycle", "id", "kind", "severity", "test_bug"), TEST_BUG_FIELDS, _finding_rule),
     "resolution": Spec(("id", "resolution"), ("reason",), _resolution_rule),
 }

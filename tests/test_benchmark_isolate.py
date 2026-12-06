@@ -417,7 +417,7 @@ class InstrumentTests(BenchTestCase):
         return {f"agents/{name}.md": text for name in names}
 
     def test_agent_pointers_are_removed_leaving_each_agent_as_before(self) -> None:
-        agents = self.pointer_agents() | {"agents/architect.md": AGENT_BEFORE}
+        agents = self.pointer_agents() | {"agents/debugger.md": AGENT_BEFORE}
         repo, sha = self.toolkit(extra_files=agents)
 
         run_root, _, treatment = self.prepare(repo, sha)
@@ -427,11 +427,32 @@ class InstrumentTests(BenchTestCase):
         self.assertEqual([e["count"] for e in treatment["removed"]], [1] * (3 + len(isolate.POINTER_AGENTS)))
         self.assertEqual([(e["path"], e["rule"]) for e in treatment["removed"][3:]], POINTER_ENTRIES)
 
-        for name in (*isolate.POINTER_AGENTS, "architect"):
+        for name in (*isolate.POINTER_AGENTS, "debugger"):
             with self.subTest(agent=name):
                 self.assertEqual((claude / "agents" / f"{name}.md").read_bytes(), AGENT_BEFORE.encode())
 
         self.assertEqual(mentions(claude), [])
+
+    def test_a_toolkit_before_the_architect_pointer_is_accepted(self) -> None:
+        # #112: the architect's pointer came after the estimation step, so a toolkit in between has the others only.
+        earlier = tuple(name for name in isolate.POINTER_AGENTS if name not in isolate.LATER_POINTER_AGENTS)
+        agents = self.pointer_agents(names=earlier) | {f"agents/{name}.md": AGENT_BEFORE for name in isolate.LATER_POINTER_AGENTS}
+        repo, sha = self.toolkit(extra_files=agents)
+
+        run_root, _, treatment = self.prepare(repo, sha)
+
+        counts = {entry["path"]: entry["count"] for entry in treatment["removed"][3:]}
+        self.assertEqual(counts, {f".claude/agents/{name}.md": 0 if name in isolate.LATER_POINTER_AGENTS else 1
+                                  for name in isolate.POINTER_AGENTS})
+        self.assertEqual(mentions(run_root / "home" / ".claude"), [])
+
+    def test_a_later_pointer_without_the_others_fails_closed(self) -> None:
+        agents = {f"agents/{name}.md": AGENT_WITH_POINTER if name in isolate.LATER_POINTER_AGENTS else AGENT_BEFORE
+                  for name in isolate.POINTER_AGENTS}
+        repo, sha = self.toolkit(extra_files=agents)
+
+        with self.assertRaisesRegex(isolate.IsolationError, "unexpected process-metrics layout: skill installed"):
+            self.prepare(repo, sha)
 
     def test_inconsistent_agent_pointers_fail_closed(self) -> None:
         some = isolate.POINTER_AGENTS[:-1]

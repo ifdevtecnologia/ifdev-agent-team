@@ -25,6 +25,7 @@ from test_process_metrics import (
     SKILL,
     STATUSES,
     VOCABULARIES,
+    VOTERS,
     block_layout_errors,
     estimation_report_errors,
     fenced,
@@ -52,6 +53,8 @@ PACKAGE_POINTER = (
     "estimation package of the `process-metrics` skill, never minutes, cost or tokens."
 )
 DEV_ROLES = {"dev", "devops"}
+# Roles that vote the story points without estimating a part (issue #112).
+VOTE_ONLY = VOTERS - ESTIMATORS
 PACKAGE_ROLES = {"po", "analyst"}
 AGENTS = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")}
 CRITERION_LINE = re.compile(r"^(?P<criterion>AC[1-9][0-9]{0,2})(?P<marks>(?: \[[A-Z]\])*): ", re.MULTILINE)
@@ -95,8 +98,14 @@ class AgentPointerTest(unittest.TestCase):
     """AC15, AC16 and AC17: one pointer sentence per role, the mode text only in the skill."""
 
     def test_each_estimator_points_to_the_estimation_mode(self) -> None:
-        for role in sorted(ESTIMATORS):
+        self.assertEqual(VOTE_ONLY, {"architect"})
+
+        for role in sorted(VOTERS):
             expected = ESTIMATOR_POINTER + (DEV_POINTER if role in DEV_ROLES else "")
+
+            if role in VOTE_ONLY:
+                # F7: the same sentence start, so the benchmark harness still finds it.
+                expected = expected.replace("`process-metrics` skill", "`process-metrics` skill (the architect: only its vote)")
 
             for rel in (f"core/agents/{role}.md", f"dist/claude/agents/{role}.md"):
                 with self.subTest(file=rel):
@@ -115,12 +124,12 @@ class AgentPointerTest(unittest.TestCase):
         for role in sorted(AGENTS):
             text = read(f"core/agents/{role}.md")
             with self.subTest(role=role):
-                self.assertEqual(text.count("process-metrics"), 1 if role in ESTIMATORS | PACKAGE_ROLES else 0)
+                self.assertEqual(text.count("process-metrics"), 1 if role in VOTERS | PACKAGE_ROLES else 0)
                 self.assertNotIn("estimate_blocked", text)
                 self.assertNotIn("git status --porcelain", text)
 
-        self.assertEqual(ESTIMATORS & PACKAGE_ROLES, set())
-        self.assertEqual((ESTIMATORS | PACKAGE_ROLES) - AGENTS, set())
+        self.assertEqual(VOTERS & PACKAGE_ROLES, set())
+        self.assertEqual((VOTERS | PACKAGE_ROLES) - AGENTS, set())
 
     def test_mode_package_and_step_are_defined_once_in_the_guide(self) -> None:
         listed = sorted(path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / "core").rglob("*.md"))
@@ -212,15 +221,29 @@ class EstimationModeTest(unittest.TestCase):
         for phrase in ("assuming cycle 1 with no rework", "without cache reads", "Never estimate for another role",
                        "at most one `assumption` category, never free text", "returns `estimate_blocked` with its "
                        "`blocked_reason` (for example `missing_criteria` when there are no numbered acceptance "
-                       "criteria)", "exactly one line, `estimate` or `estimate_blocked`, with `role` set to the role "
-                       "itself, and no `invocation` or `finding`"):
+                       "criteria)", "with `role` set to the role itself, and no `invocation` or `finding`: an estimator "
+                       "gives exactly two lines, its `estimate` and its `points`, or only one `estimate_blocked`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.mode)
 
-    def test_example_report_is_one_valid_line_of_its_role(self) -> None:
+    def test_example_report_is_a_valid_estimate_and_vote_of_its_role(self) -> None:
         lines = fenced(read(ESTIMATION), "process-metrics v1")
-        self.assertEqual(len(lines), 1)
+        self.assertEqual([json.loads(line)["rec"] for line in lines], ["estimate", "points"])
         self.assertEqual(estimation_report_errors(lines, json.loads(lines[0])["role"]), [])
+
+    def test_points_measure_the_whole_story_and_stop_at_thirteen(self) -> None:
+        # #112 (owner decisions, F3, F6): the vote is of the whole story, blind, and a larger story is split.
+        for phrase in ("one vote (`points`) from 1, 2, 3, 5, 8 or 13 for the complexity of the whole story, not of the "
+                       "role's own part (the minutes stay per part)", "given blind, without seeing another role's vote",
+                       "one paragraph in the report text explaining the size",
+                       # F1: the explanation is never published.
+                       "The paragraph stays in the report text: the main agent passes it only to the voters' prompts of a "
+                       "vote taken again or a tie, and it never enters a record, a published block or the local file",
+                       "A story the role would size above 13 must be split: it returns `estimate_blocked` with `too_large`",
+                       "**The architect votes, never estimates.**", "gives only its `points`, or only an `estimate_blocked`, "
+                       "never an `estimate`", "gives only one `points` line: its first-round `estimate` stands"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.mode)
 
     def test_dev_without_a_product_owner_lists_the_roles_to_estimate(self) -> None:
         for phrase in ("`reviewer` always", "each specialized reviewer whose criterion the planned change meets, with "
@@ -251,8 +274,9 @@ class StepTest(unittest.TestCase):
             "package's specialized reviewers and `qa` when it applies",
             "**without one** (`requested_by` `dev`, including when only the `analyst` ran)",
             "send it back when `reviewer` is missing",
-            "**when you hold the Dev role**: write and keep your own `dev` estimate first, then start the others, chosen "
-            "by the product owner's package when one exists and otherwise by the list you would ask for without one",
+            "**when you hold the Dev role**: write and keep your own `dev` estimate and its `points` line together, before "
+            "starting any other estimator, so your vote is blind too; then start the others, chosen by the product owner's "
+            "package when one exists and otherwise by the list you would ask for without one",
             "does not come from a fresh context",
         ):
             with self.subTest(phrase=phrase):
@@ -269,7 +293,8 @@ class StepTest(unittest.TestCase):
             "the item stays in To Do, nobody implements and nothing is published",
             "every requested role estimates again on the revised package",
             "report PARTIAL, or BLOCKED when nothing can proceed",
-            "then one re-serialized `estimate` per role and nothing else",
+            "then one re-serialized `estimate` per estimating role, the final `points` of each voter, one per role, and one "
+            "`story_points` (none when a tie could not be broken), and nothing else",
             "**Move the item from To Do to Doing** only after that, record the `doing` transition in the cycle 1 "
             "block",
             "a planning block the user approves is posted before any later block",
@@ -277,6 +302,44 @@ class StepTest(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.step)
+
+    def test_the_story_points_rules_are_stated_once(self) -> None:
+        # #112 (owner decisions, F1, F2b, A7): the rules live only in this guide.
+        for phrase in (
+            "the highest and the lowest vote are more than two positions apart on the scale (for example 2 and 8; 2 and "
+            "5 are not)",
+            "each in a new fresh context with the first line",
+            "the first-round vote of each role and the explanations of the roles with the highest and the lowest vote, "
+            "never minutes, USD or tokens; each returns only one `points` line. There is never a third round",
+            "final votes that are still wide give the highest vote, with `basis` `highest`",
+            "Otherwise the median, with `basis` `median`",
+            "it returns one `story_points` line with one of the two middle values and `basis` `architect`. Reject any "
+            "other value and ask it once more",
+            "Without the `architect`, take the higher of the two, with `basis` `upper_middle`",
+            "The planning block records only the final votes and the resulting `story_points`",
+            "an estimator gives exactly its `estimate` and its `points`, or only an `estimate_blocked`; the `architect` "
+            "gives only its `points` or only an `estimate_blocked`, and, when asked to break a tie, only one "
+            "`story_points`",
+            "**the `architect`**, when it ran for the story, is started too",
+            # F2: the main agent holding the Dev role votes blind and keeps its first vote.
+            "write and keep your own `dev` estimate and its `points` line together, before starting any other estimator, "
+            "so your vote is blind too",
+            "On a vote taken again you keep your first-round vote, since you have no fresh context, and your report says "
+            "so; the gate counts it as your final vote",
+            # F4: a second invalid tie answer leaves no story points.
+            "when its second answer is not valid either, record the planning block without `story_points`, so the effort "
+            "auto of a phase line has no estimate and uses the tool's default, tell the user, never fall back to "
+            "`upper_middle`, and let the item move on",
+            # F9, F11: the record reference and step 6 allow a planning block without story points after a failed tie.
+            "one `story_points` (none when a tie could not be broken)",
+            # F10: the main agent holding the Dev role keeps its first-round vote on a vote taken again.
+            "(the main agent holding the Dev role keeps its first-round vote, as step 1 says)",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.step)
+
+        listed = sorted(path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / "core").rglob("*.md"))
+        self.assertEqual([rel for rel in listed if "\n### Story points\n" in read(rel)], [ESTIMATION])
 
     def test_planning_header_in_the_step_is_valid(self) -> None:
         header = re.search(r'`(\{"rec":"block","kind":"planning"[^`]*\})`', self.step).group(1)
@@ -354,7 +417,13 @@ class SkillAndAlwaysLoadedTest(unittest.TestCase):
     def test_reference_reader_rules_for_estimates(self) -> None:
         readers = section(read(REFERENCE), "## Readers")
         for phrase in (
-            "an `estimate` outside a planning block or an `estimate_blocked` in any block is invalid",
+            "an `estimate`, `points` or `story_points` outside a planning block or an `estimate_blocked` in any block is "
+            "invalid",
+            "a repeated `points` for a role: the first wins",
+            "A `story_points` that the votes do not allow, or a later one, is a rejected line, and the task then has no "
+            "story points",
+            "`architect` with either of them when the block has a `points` of the `architect`, or `upper_middle` with the "
+            "higher when it has none",
             "a second one is a duplicate whatever its `requested_by`",
             "when only one of them has an estimate, an invocation of either matches it; when both have estimates, "
             "each matches only its own role",

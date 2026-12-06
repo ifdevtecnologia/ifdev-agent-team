@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from pm_records import DEV_UNIT, ESTIMATORS, Record, is_header_line, parse_line
+from pm_records import DEV_UNIT, ESTIMATORS, STORY_POINTS, Record, is_header_line, parse_line
 
 MARKER = "<!-- process-metrics v1 -->"
 FENCE = "```"
@@ -25,6 +25,12 @@ PLANNED_NOT_RUN = "planned_not_run"
 APPLIED = "applied"
 DOING = ("Doing", "doing")
 TO_HOMOLOGATION = ("To Homologation", "to_homologation")
+# The records a planning block holds besides its header.
+PLANNING_RECORDS = ("estimate", "points", "story_points")
+# Scale positions of the highest and the lowest vote further apart than this make a wide vote, decided by the highest.
+WIDE_SPREAD = 2
+# The voter who breaks a tie; its vote in a planning block says it ran.
+ARCHITECT = "architect"
 
 
 @dataclass(frozen=True)
@@ -158,9 +164,9 @@ def _header(block: Block) -> Record | None:
 
 def _misplaced(header: Record, record: Record) -> bool:
     if header["kind"] == "planning":
-        return record["rec"] != "estimate"
+        return record["rec"] not in PLANNING_RECORDS
 
-    if record["rec"] in ("block", "estimate", "estimate_blocked"):
+    if record["rec"] in ("block", "estimate_blocked", *PLANNING_RECORDS):
         return True
 
     return record.get("cycle", header["cycle"]) != header["cycle"]
@@ -246,7 +252,74 @@ def read_blocks(blocks: Iterable[Block]) -> IssueRecords:
     issue.cycles = [kept[key] for key in sorted(kept)]
     _apply_finding_rules(issue)
 
+    if issue.planning is not None:
+        _apply_story_points_rule(issue.planning)
+
     return issue
+
+
+def _apply_story_points_rule(planning: KeptBlock) -> None:
+    """Keeps the first `story_points` of the planning block only when its votes allow it; a later one, or one the
+    votes do not allow, is rejected."""
+    found = votes(planning.records)
+    allowed = allowed_story_points(list(found.values()), ARCHITECT in found)
+    first = True
+    records = []
+
+    for record in planning.records:
+        if record["rec"] == "story_points":
+            keep = first and (record["points"], record["basis"]) in allowed
+            first = False
+
+            if not keep:
+                planning.rejected += 1
+                continue
+
+        records.append(record)
+
+    planning.records = records
+
+
+def votes(records: Iterable[Record]) -> dict[str, int]:
+    """{role: points} of the `points` records: a repeated role keeps its first vote."""
+    found: dict[str, int] = {}
+
+    for record in records:
+        if record["rec"] == "points":
+            found.setdefault(record["role"], record["points"])
+
+    return found
+
+
+def allowed_story_points(final_votes: Sequence[int], architect_voted: bool) -> set[tuple[int, str]]:
+    """The (points, basis) pairs that the final votes of the estimation step allow (the estimation guide): the highest
+    for a wide vote; otherwise the median, or, for an even count with different middle values, either middle chosen by
+    the architect when it voted, or the higher one when it did not. Nothing without a vote."""
+    if not final_votes:
+        return set()
+
+    ordered = sorted(final_votes)
+    lowest, highest = ordered[0], ordered[-1]
+
+    if STORY_POINTS.index(highest) - STORY_POINTS.index(lowest) > WIDE_SPREAD:
+        return {(highest, "highest")}
+
+    lower, upper = ordered[(len(ordered) - 1) // 2], ordered[len(ordered) // 2]
+
+    if lower == upper:
+        return {(lower, "median")}
+
+    if architect_voted:
+        return {(lower, ARCHITECT), (upper, ARCHITECT)}
+
+    return {(upper, "upper_middle")}
+
+
+def story_points(issue: IssueRecords) -> int | None:
+    """The task's story points from its planning block; None without a planning block or an accepted `story_points`."""
+    accepted = issue.planning.records if issue.planning else []
+
+    return next((record["points"] for record in accepted if record["rec"] == "story_points"), None)
 
 
 def estimates(issue: IssueRecords) -> dict[str, Record]:
