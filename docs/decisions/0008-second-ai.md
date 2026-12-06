@@ -121,8 +121,9 @@ What the second AI sees:
    directory `out` beside it, out of the commands' reach; a review and an architecture review change
    only those paths. With `scratch_write`, a repository below the scratch base, `/tmp` or the
    session's `$TMPDIR` is `unsafe_location`, and an instruction file the AI loads (`AGENTS.md`,
-   `AGENTS.override.md`, `.agents`, `.codex`) found in `work` or `work/home` after the run discards
-   the result (`instructions_written`): detected, not prevented, and nothing persists across runs.
+   `AGENTS.override.md`, `.agents`, `.codex`) found in `work` or `work/home` at the end of the run, or
+   a `work/home` or `work/tmp` that is no longer a real directory of the user, discards the result
+   (`instructions_written`): detected, not prevented, and nothing persists across runs.
    The status of this record stays Accepted.
 6. **Reads outside the project** are blocked when the owner's checks prove that the CLI can do it [U].
    Until then, and if it cannot, the consent text says that the other files of the user may be read.
@@ -196,8 +197,8 @@ What the second AI sees:
     runs in sequence: second AI, review of its tests, `qa`.
 
     **Amendment (2026-12-05, issue #111).** The verification runs once in every Testing cycle (owner Q7), only when the
-    `qa` agent runs, after the reviewers have no material findings left and before the `qa` agent, in
-    the foreground, up to the time limit; the working tree does not change until it returns. The `qa`
+    `qa` agent runs, after the reviewers have no material findings left and before the `qa` agent, which
+    waits for it to return, up to the time limit; the working tree does not change until it returns. The `qa`
     agent gets its suggested tests as suggestions and, later, the applied tests labelled as written by
     the second AI and reviewed, never its states or findings (owner Q2); the main agent compares the
     states with the `qa` agent's results per criterion afterwards and decides each divergence. In a
