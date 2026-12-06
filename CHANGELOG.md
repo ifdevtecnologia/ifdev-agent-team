@@ -90,8 +90,7 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   A `[ ]` project line now also covers the directories below it and the same directory reached through a
   symbolic link or `..`.
   The check starts no AI and no notification, process metrics run or benchmark reads the
-  file yet: another AI, a model or an effort for a phase and the second validation of Testing are reported as
-  "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
+  file yet: another AI, a model or an effort for a phase is reported as "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
 - Second validation of Review by Codex: when `## Second validation` ticks `Review: Codex` and you
   allowed the project, `second_ai.py run --kind review` starts `codex exec` once, read-only
@@ -163,17 +162,38 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   the scratch base is refused for it (`unsafe_location`), and an instruction file found in its working
   directory or `HOME` at the end of the run, or a `HOME` or `TMPDIR` that is no longer a real directory
   of yours, discards the result (`instructions_written`). A state never replaces a result or a check of
-  the `qa` agent, and `blocked` or a `not_run` is not a failure. `Testing may write new tests` stays
-  not supported yet. The consent text now says what a Testing cycle sends, that Codex may run the
+  the `qa` agent, and `blocked` or a `not_run` is not a failure. The consent text now says what a Testing cycle sends, that Codex may run the
   project's commands, whose output goes to OpenAI, and that the project's code then runs with Codex's
   read access, so Testing is not for code you do not trust; the same project line allows every kind,
   so an allowed project is not asked again. See `docs/second-ai.md`.
+- Proposed tests from the second validation of Testing: with ``- [x] Testing may write new tests``
+  also ticked, Codex may propose up to 10 new test files in its answer, never writing into the project
+  itself. Once the answer is valid and the repository unchanged, a mechanical rule checks them: new
+  files of a known test naming family (Python, JavaScript and TypeScript, Go, Dart, Java and Kotlin,
+  Ruby, Bats) next to a tracked test of the same family at the base commit, never helpers, fixtures,
+  `conftest` or configuration, at most 64 KiB of UTF-8 each, without a shebang, hidden characters or
+  credential patterns. Long hexadecimal or base64 runs and secrets assigned to names such
+  as `api_key` count as credentials, and an e-mail address outside the reserved example domains is
+  refused as `personal_data`. One violation refuses the whole set with a closed reason and the
+  position of the file, never its path or content (`stage_failed` when the staging cannot be written); a passing set is staged outside the repository, in a private
+  directory with a manifest, and the result lists each file's path, criteria, size and SHA-256 in
+  `staged`. The new command `second_ai.py apply --conductor <ai> --repo <dir> --staged <dir> --accept
+  <file>` writes only the files the team's `reviewer` approved: it checks the staging directory, the
+  manifest and each file again, reruns the rule against the current tree, creates each file as a new
+  file without creating a directory, all or nothing, and removes the staging directory. The
+  `second-ai` skill has the `reviewer` agent review each staged file against a security checklist
+  before anyone runs it, and gives the `qa` agent the applied files labelled as written by Codex and
+  reviewed. The reviewer's approval is enough; you see the tests in the pull request, after the `qa`
+  agent ran them with your privileges. See `docs/second-ai.md`.
 
 ### Changed
 - Second validation, with the verification of Testing: `check` reports a ticked `Testing: Codex` line
-  as `runs when another AI conducts, in an allowed project` instead of not supported yet. `plan` has a
-  `testing` entry in `second_validation`, whose `writing` is always `false` in this release, in every
-  entry, also when `nested`, `no_file` or `settings_invalid` stopped it. Every result of `run`, and
+  as `runs when another AI conducts, in an allowed project` instead of not supported yet, and a ticked
+  new-tests line as `Testing may write new tests: yes`, without "(not supported yet)". `plan` has a
+  `testing` entry in `second_validation` with `writing`, `true` when the new-tests line is ticked, in
+  every entry, `false` also when `nested`, `no_file` or `settings_invalid` stopped it. Every result
+  of `run` has a new `leftover_staged` key, the staging directories of proposed tests that no `apply`
+  removed, for every kind, and a verification's `result` has a new `staged` key. Every result of `run`, and
   every entry of `plan` once the adapter is found, has a new `sandbox` key (`read_only` or
   `scratch_write`), with `v` still 1: a consumer ignores the keys it does not know, and `v` changes
   only when a key or a value is removed, renamed or changes meaning. For every kind, the AI now starts
@@ -283,6 +303,12 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    yet, it now runs in each `qa` cycle of every allowed project, without a new question, and runs the
    project's tests there, whose output goes to the provider. Untick the line to keep it off. Nothing
    needs reinstalling.
+9. If you ticked `- [x] Testing may write new tests` before this release, when it was reported as not
+   supported yet, Codex now proposes test files in each `qa` cycle, and the ones the team's `reviewer`
+   approves are written into the project, run by the `qa` agent and committed and pushed with the
+   change, without a new question; they may repeat what Codex read. Untick
+   the line to keep them out. Nothing needs reinstalling: `apply` and its module come with the
+   linked `second-ai` directory.
 
 ## 0.2.0 - 2026-11-12
 

@@ -756,7 +756,7 @@ class DocumentationTests(CodexTestCase):
         for part in ("python3 -I -S -B", "plan --conductor", "run --kind review", "--previous", "consent_text",
                      "once per session", "in the background at the same time as the `reviewer`", "objective and the acceptance criteria",
                      "--base <default branch>", "Do not change the working tree until it returns", "never the team's",
-                     "Never treat the result", "Verify in the code every finding", "not supported yet", "ask the user before each run",
+                     "Never treat the result", "Verify in the code every finding", "`not_supported_yet`", "ask the user before each run",
                      "does not prevent COMPLETE", "`settings` directories or this skill"):
             self.assertIn(part, skill)
 

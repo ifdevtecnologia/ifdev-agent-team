@@ -1,6 +1,6 @@
 """Acceptance tests of the second validation of Testing without writing (issue #111, slice S1), written by QA from the
-acceptance criteria: the same gates and outcomes as a review (AC2, AC10), writing that stays off whatever the settings
-or the command line say (AC4, AC7), the boundaries of the criteria and of a state (AC5, AC13), a test file the AI
+acceptance criteria: the same gates and outcomes as a review (AC2, AC10), writing that stays off without the new-tests
+line whatever the command line says (AC4, AC7), the boundaries of the criteria and of a state (AC5, AC13), a test file the AI
 writes into the project (AC10) and the skill's reporting of states that did not verify (AC21). They use the synthetic
 adapter and the fake CLI of tests/second_ai_support.py with temporary homes and Git repositories and an injected
 platform: no network and no real AI CLI. Each test names the acceptance criteria it covers."""
@@ -13,8 +13,6 @@ from typing import Any
 
 from second_ai_support import MODEL, REPO_ROOT, answer, git
 from test_second_ai_testing import REVIEW_LINE, TESTING_LINE, SyntheticTestingCase, state, testing_answer
-
-WRITING_LINE = "- [x] Testing may write new tests"
 
 
 class GateParityTests(SyntheticTestingCase):
@@ -86,15 +84,16 @@ class GateParityTests(SyntheticTestingCase):
 
 
 class WritingStaysOffTests(SyntheticTestingCase):
-    """AC4, AC7, F7: in this release nothing makes a verification write a test."""
+    """AC4, AC7: without the new-tests line nothing makes a verification write a test (since slice S2, the ticked line
+    switches writing on: test_second_ai_writing.py)."""
 
-    def test_ac4_ac7_a_ticked_new_tests_line_still_runs_the_schema_without_writing(self) -> None:
+    def test_ac4_ac7_without_the_new_tests_line_the_schema_has_no_tests(self) -> None:
         # AC4, AC7: the prompt asks for no tests, a tests key is bad_output, nothing is staged.
-        self.lines(TESTING_LINE, WRITING_LINE)
         result = self.run_testing()
 
         self.assertEqual(result["status"], "done", result)
         self.assertNotIn("tests", result["result"])
+        self.assertEqual(result["result"]["staged"]["state"], "off")
         self.assertNotIn('"tests"', self.records()[-1]["prompt"])
         self.assert_scratch_removed()
 
@@ -109,7 +108,7 @@ class WritingStaysOffTests(SyntheticTestingCase):
         self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=all"), "")
 
     def test_ac4_no_option_of_the_command_line_enables_writing(self) -> None:
-        # AC4: no CLI option enables writing; there is no apply command yet.
+        # AC4: no CLI option enables writing; apply without a valid accept file is a usage error.
         cases = {
             "--write": [*self.run_arguments(), "--write"],
             "--tests": [*self.run_arguments(), "--tests", str(self.brief)],

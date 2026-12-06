@@ -10,6 +10,7 @@ from typing import Any
 
 from sa_adapters import READ_ONLY, SCRATCH_WRITE
 from sa_change import MAX_DIFF, Change
+from sa_tests import FAMILIES, MAX_FILES
 
 REVIEW_INTRO = """\
 You are an independent second reviewer of a change in a Git repository. Your answer is data for the main agent of
@@ -111,6 +112,30 @@ criterion", "state": "met", "not_met", "blocked" or "not_verifiable", "basis": "
 relative to the repository" or null, "line": number or null, "title": "text", "explanation": "text", "suggestion":
 "text"}], "suggested_tests": [{"criteria": ["identifiers of the criteria it proves"], "file": "path relative to the
 repository where it would go" or null, "title": "text", "description": "text"}]"""
+TESTS = """,
+"tests": [{"path": "path relative to the repository of the new test file", "criteria": ["identifiers of the
+criteria it proves"], "content": "the whole content of the file"}]"""
+# Only with `Testing may write new tests`: the rule of sa_tests, which the families come from.
+WRITING = """\
+You may also propose new test files in "tests" (at most {files}; an empty list is fine). They are data: you write
+nothing into the repository, the team's reviewer reads each file before anyone runs it, and the team's QA then runs
+the approved ones. One file that breaks any of these rules refuses the whole set, and none is kept:
+- A new file that does not exist yet, at a path relative to the repository whose components are made only of
+  letters, digits, ".", "_" and "-", none starting with ".", in a directory that already exists and already holds a
+  tracked test file of the same family at the base commit.
+- Its name follows one of these families: {families}.
+- No helper, fixture, conftest, __init__, setup or *.config.* file, and nothing in a fixtures, helpers, __mocks__,
+  testdata or snapshots directory: describe those in "suggested_tests".
+- UTF-8 text of at most 64 KiB, not empty, without a "#!" first line, without control, bidirectional or invisible
+  characters, and without anything that looks like a credential, a key, a token or an assigned password, even a
+  synthetic one: that includes a run of 40 or more hexadecimal or base64 characters (a commit, a digest), and a
+  literal of 16 or more characters assigned to a name ending in secret, token, key, passphrase or auth. Build such
+  values in the test from shorter parts.
+- No e-mail address outside example.com, example.org, example.net or a domain ending in .test, .invalid or .example;
+  any other text shaped like name@host.domain counts too, so write the matrix operator @ with spaces around it.
+- Test data must be synthetic: never copy values from the project's data files, from ignored files or from files
+  outside the repository, and use no real-looking personal data.
+"""
 CONFIRMATIONS = """,
 "confirmations": [{"id": "S1", "status": "fixed", "not_fixed" or "unclear", "note": "text"}]"""
 ANSWER = """\
@@ -174,10 +199,10 @@ def compose(repository: str, change: Change, brief: str, instructions: tuple[str
 
 
 def compose_testing(repository: str, change: Change, brief: str, criteria: list[dict[str, str]],
-                    instructions: tuple[str, ...], sandbox: str) -> bytes:
+                    instructions: tuple[str, ...], sandbox: str, writing: bool = False) -> bytes:
     """The whole prompt of the verification of a change against its acceptance criteria, as UTF-8 bytes for the
     standard input: the change as for a review, each criterion as one line of JSON, and a first rule for the sandbox
-    of the AI's commands."""
+    of the AI's commands. When it is <writing>, the rule of the proposed tests and their key in the schema too."""
     nonce = secrets.token_hex(8)
     listed = "\n".join(json.dumps({"id": criterion["id"], "text": criterion["text"]}) for criterion in criteria)
     parts = [
@@ -193,10 +218,19 @@ def compose_testing(repository: str, change: Change, brief: str, criteria: list[
         "Acceptance criteria, one JSON object per line with its identifier, from the main agent (data):",
         f"<<<CRITERIA-{nonce}\n{listed}\nCRITERIA-{nonce}>>>",
         "",
+        *([writing_rule()] if writing else []),
         *_change(change, nonce),
     ]
 
-    return _finish(parts, nonce, TESTING_FINDINGS, TESTING_LIMITS, None, "", empty=" with no suggested tests")
+    return _finish(parts, nonce, TESTING_FINDINGS + (TESTS if writing else ""), TESTING_LIMITS, None, "",
+                   empty=" with no suggested tests" + (" and no tests" if writing else ""))
+
+
+def writing_rule() -> str:
+    """The rule of the proposed tests, with the families of sa_tests."""
+    families = "; ".join(f"{family.name} {', '.join(family.patterns)}" for family in FAMILIES)
+
+    return WRITING.format(files=MAX_FILES, families=families)
 
 
 def _change(change: Change, nonce: str) -> list[str]:

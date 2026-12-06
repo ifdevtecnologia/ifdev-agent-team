@@ -126,9 +126,7 @@ def _second_lines(settings: Settings) -> list[str]:
 
         lines.append(f"- {name}: {_described(second.reference)} ({RUNS_SECOND if name in RUN_SECOND else NOT_SUPPORTED})")
 
-    may_write = f"yes ({NOT_SUPPORTED})" if settings.may_write_tests else "no"
-
-    return [*lines, f"- {MAY_WRITE_TESTS}: {may_write}"]
+    return [*lines, f"- {MAY_WRITE_TESTS}: {'yes' if settings.may_write_tests else 'no'}"]
 
 
 def _project_lines(settings: Settings) -> list[str]:
@@ -172,8 +170,8 @@ def _operational_lines(settings: Settings) -> list[str]:
 def _settings_lines(settings: Settings) -> list[str]:
     return [
         "Only the second validations of Architecture, Review and Testing change a session yet: another AI, a model or",
-        f"an effort for a phase and new tests written by the second validation of Testing are {NOT_SUPPORTED}, and the",
-        "notifications, the process metrics and the benchmark do not read it yet.",
+        f"an effort for a phase is {NOT_SUPPORTED}, and the notifications, the process metrics and the benchmark do",
+        "not read it yet.",
         "",
         "AIs:",
         *(_ai_line(name, settings.ais.get(name, False)) for name in KNOWN_AIS),

@@ -48,7 +48,7 @@ SECRETS = {
 # The sandboxes of the synthetic adapter, as the Codex adapter declares them.
 SANDBOXES = '{"read_only": None, "scratch_write": ("linux",)}'
 MODULE_NAMES = ("second_ai", "toolkit_settings", "ts_schema", "ts_read", "ts_parse", "sa_adapters", "sa_answer", "sa_change",
-                "sa_gate", "sa_git", "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run")
+                "sa_gate", "sa_git", "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run", "sa_tests")
 
 ADAPTER = '''\
 """A synthetic adapter, defined only in the tests: the contract of sa_adapters.py, for a fake CLI."""
