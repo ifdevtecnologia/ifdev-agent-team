@@ -188,10 +188,6 @@ class ThreeSourcesTests(unittest.TestCase):
         self.assert_every_source(planning_block(estimators, story(3, "architect")), None)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class StoryPointsReferenceTest(unittest.TestCase):
     """F9, F11: the record reference allows a planning block without story points after a failed tie."""
 
@@ -202,3 +198,6 @@ class StoryPointsReferenceTest(unittest.TestCase):
                       reference)
         self.assertNotIn("Exactly one in a planning block that has `points` lines", reference)
 
+
+if __name__ == "__main__":
+    unittest.main()

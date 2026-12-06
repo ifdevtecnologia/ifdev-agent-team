@@ -90,7 +90,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   A `[ ]` project line now also covers the directories below it and the same directory reached through a
   symbolic link or `..`.
   The check starts no AI and no notification, process metrics run or benchmark reads the
-  file yet: another AI, a model or an effort for a phase is reported as "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
+  file yet: another AI for a phase, and a phase's model or effort with Codex conducting, are reported as
+  "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
 - Second validation of Review by Codex: when `## Second validation` ticks `Review: Codex` and you
   allowed the project, `second_ai.py run --kind review` starts `codex exec` once, read-only
