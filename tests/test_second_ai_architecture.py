@@ -839,7 +839,7 @@ class DocumentationTests(unittest.TestCase):
 
         self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), sorted(
             f"{name}.py" for name in ("second_ai", "sa_adapter_codex", "sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git",
-                                      "sa_guard", "sa_process", "sa_project", "sa_prompt", "sa_run",
+                                      "sa_guard", "sa_phases", "sa_process", "sa_project", "sa_prompt", "sa_run",
                                       "sa_tests")))
         self.assertFalse(os.path.exists(RUNTIME / "sa_architecture.py"))
 

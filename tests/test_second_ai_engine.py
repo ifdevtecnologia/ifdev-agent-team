@@ -330,7 +330,8 @@ class PlanTests(EngineTestCase):
         self.assertEqual(phases["Analysis"], {"state": "principal", "ai": None})
         self.assertEqual(phases["Design"], {"state": "principal", "ai": "claude"})
         self.assertEqual(phases["Review"], {"state": "not_supported_yet", "ai": "codex", "model": None, "effort": None})
-        self.assertEqual(phases["Testing"]["state"], "not_supported_yet")
+        # #112: a Claude line with an effort is applied when Claude conducts (test_second_ai_phases.py).
+        self.assertEqual(phases["Testing"]["state"], "applied")
         # #111: the second validation of Testing is evaluated like the other lines.
         self.assertEqual(self.plan()["second_validation"]["testing"]["state"], "ready")
 

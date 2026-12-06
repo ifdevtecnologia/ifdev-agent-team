@@ -26,8 +26,8 @@ CHECKOUT = os.path.dirname(RUNTIME)
 SETTINGS = os.path.join(CHECKOUT, "settings")
 # The modules of the settings before their command, whose own finder would otherwise load them.
 SETTINGS_MODULES = ("ts_schema", "ts_read", "ts_parse", "toolkit_settings")
-ENGINE_MODULES = ("sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git", "sa_guard", "sa_process", "sa_project",
-                  "sa_prompt", "sa_run", "sa_tests")
+ENGINE_MODULES = ("sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git", "sa_guard", "sa_phases", "sa_process",
+                  "sa_project", "sa_prompt", "sa_run", "sa_tests")
 MODULES = SETTINGS_MODULES + ENGINE_MODULES
 # Exit statuses, the same as the settings command's, which plan, run and apply import only after checking the installation.
 VALID, USAGE_ERROR = 0, 2
@@ -105,7 +105,7 @@ MAX_ACCEPT = 64 * 1024
 ENGINE_COMMANDS = ("plan", "run", "apply")
 USAGE = """\
 Usage: second_ai.py check
-       second_ai.py plan --conductor <ai> --repo <directory>
+       second_ai.py plan --conductor <ai> --repo <directory> [--story-points <n>]
        second_ai.py run --kind review --conductor <ai> --repo <directory> --base <commit> --brief <file>
                         [--previous <findings>]
        second_ai.py run --kind architecture --conductor <ai> --repo <directory> --brief <file>
@@ -116,6 +116,7 @@ Usage: second_ai.py check
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
+              (--story-points: the task's accepted estimate, 1, 2, 3, 5, 8 or 13, for the effort auto)
   run         run the second validation and print one JSON result, "done" or "not_run" with its reason
   apply       write the staged tests of a verification that the team's reviewer approved; print one JSON result
   -h, --help  show this help
@@ -134,6 +135,7 @@ problems, any plan, any run result (also "not_run") and any apply result (also "
 internal error (nothing else is printed), 130, 143 or 129 interrupted by SIGINT, SIGTERM or SIGHUP.
 """
 PLAN_OPTIONS = ("--conductor", "--repo")
+STORY_POINTS = "--story-points"
 APPLY_OPTIONS = ("--conductor", "--repo", "--staged", "--accept")
 # The options each kind of run requires; the options of the other kinds are refused (OWNERS).
 RUN_OPTIONS = {
@@ -168,6 +170,21 @@ def _options(arguments: "list[str]", names: "tuple[str, ...]", optional: "tuple[
         raise _Usage("the repository is not a directory")
 
     return {**pairs, "--conductor": conductor, "--repo": os.path.realpath(pairs["--repo"])}
+
+
+def _story_points(text: "str | None") -> "int | None":
+    """The story points of `plan`, exactly as one value of the scale is written."""
+    if text is None:
+        return None
+
+    import sa_phases
+
+    points = {str(value): value for value in sa_phases.STORY_POINTS}.get(text)
+
+    if points is None:
+        raise _Usage("the story points must be 1, 2, 3, 5, 8 or 13")
+
+    return points
 
 
 def _read(path: str, name: str, limit: int) -> bytes:
@@ -379,10 +396,11 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
 
     try:
         if command == "plan":
-            values = _options(rest, PLAN_OPTIONS)
+            values = _options(rest, PLAN_OPTIONS, (STORY_POINTS,))
+            story_points = _story_points(values.get(STORY_POINTS))
 
             try:
-                _print(sa_run.plan(values["--conductor"], values["--repo"], options))
+                _print(sa_run.plan(values["--conductor"], values["--repo"], options, story_points))
             except sa_run.ForeignInterpreter:
                 raise _Refused(INTERPRETER) from None
         elif command == "apply":
