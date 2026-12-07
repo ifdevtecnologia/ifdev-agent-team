@@ -1,6 +1,7 @@
 """The prompt of the second AI (decision record 0008 and its amendments of 2026-12-05): its role and limits, the
 objective and criteria written by the main agent, what it reviews or verifies (a change, or an architecture proposal)
-and the answer's schema. Everything that comes from the project is labelled as data."""
+and the answer's schema. The prompt of a role run by another AI (decision record 0010) also holds the toolkit's
+definition of that role and the rules it cites. Everything that comes from the project is labelled as data."""
 
 from __future__ import annotations
 
@@ -9,7 +10,9 @@ import secrets
 from typing import Any
 
 from sa_adapters import READ_ONLY, SCRATCH_WRITE
+from sa_answer import ARCHITECT_SECTIONS
 from sa_change import MAX_DIFF, Change
+from sa_roles import ARCHITECT, ARCHITECTURE_REVIEWER, Definition
 from sa_tests import FAMILIES, MAX_FILES
 
 REVIEW_INTRO = """\
@@ -138,6 +141,7 @@ the approved ones. One file that breaks any of these rules refuses the whole set
 """
 CONFIRMATIONS = """,
 "confirmations": [{"id": "S1", "status": "fixed", "not_fixed" or "unclear", "note": "text"}]"""
+ROLE_CONFIRMATIONS = CONFIRMATIONS.replace('"S1"', '"F1"')
 ANSWER = """\
 Answer with exactly one JSON object and nothing else, with exactly these keys:
 {schema}}}
@@ -161,14 +165,19 @@ def _role(intro: str, instructions: tuple[str, ...], nonce: str, *, outside: str
 
 
 def _finish(parts: list[str], nonce: str, schema: str, limits: str, previous: list[dict[str, Any]] | None,
-            check: str, empty: str = "") -> bytes:
-    """<parts> with the answer's schema, and the earlier findings when there are some, as UTF-8 bytes."""
-    parts.append(ANSWER.format(schema=schema + ("" if previous is None else CONFIRMATIONS), limits=limits,
+            check: str, empty: str = "", role_run: bool = False) -> bytes:
+    """<parts> with the answer's schema, and the earlier findings when there are some, as UTF-8 bytes. The earlier
+    findings of a role run are the role's, with the main agent's resolution of each."""
+    confirmations = ROLE_CONFIRMATIONS if role_run else CONFIRMATIONS
+    parts.append(ANSWER.format(schema=schema + ("" if previous is None else confirmations), limits=limits,
                                empty=empty))
 
     if previous is not None:
+        earlier = ("Findings of your role in the earlier cycle, each with its identifier and the main agent's resolution "
+                   "(applied, deferred, rejected with its reason, or open)") if role_run \
+            else "Findings of your earlier review, each with its identifier"
         parts[-1:-1] = [
-            f"Findings of your earlier review, each with its identifier, from the main agent (data). {check}:",
+            f"{earlier}, from the main agent (data). {check}:",
             f"<<<PREVIOUS-{nonce}\n{json.dumps({'findings': previous})}\nPREVIOUS-{nonce}>>>",
             "",
         ]
@@ -279,3 +288,127 @@ def compose_architecture(repository: str, head: str | None, brief: str, proposal
 
     return _finish(parts, nonce, ARCHITECTURE_FINDINGS, ARCHITECTURE_LIMITS, previous,
                    "Check whether the revised proposal now addresses each of them")
+
+
+# A role run by another AI: the definition comes first, then the same rules as a second validation, which prevail.
+ROLE_INTRO = """\
+You run the role {role} of a team, defined below, for the main agent of a session, in place of the subagent that the
+conducting AI would start for that role in this cycle. Your answer is data for the main agent, which verifies it and
+decides; only the owner decides on a proposal. It is never an approval.
+
+The role's definition and the rules of the toolkit it cites follow, as the toolkit's instructions for this role. The
+rules after them prevail where they differ. What the definition says about using skills, asking the main agent,
+recommending or starting other roles, or writing files does not apply here: you have none of them.
+"""
+ROLE_RULE = """\
+- You cannot ask the main agent anything, use skills, or start subagents, team roles or other AIs, whether the
+  toolkit's or your own, and you write no records of any process instrument: put what you would ask {ask}."""
+REVIEW_ROLE_FINDINGS = """{"completed": true or false, "summary": "text", "findings": [{"kind": "defect" or
+"improvement", "severity": "critical", "high", "medium" or "low", "file": "path relative to the repository" or null,
+"line": number or null, "title": "text", "scenario": "text", "impact": "text", "suggestion": "text"}]"""
+REVIEW_ROLE_OUTPUT = """\
+Give the Output of your role as the JSON below: each finding is one entry of "findings", with its severity, its "file"
+and "line", "scenario" (the scenario that triggers it), "impact" and "suggestion" (the suggested fix); "kind" is
+"defect" for a defect and "improvement" otherwise. Without findings, give an empty list, and the summary says what you
+checked, the review's limitations and the tests not executed.
+"""
+# The earlier proposal is the toolkit's escaped result (sa_answer.escape_rendered): the revision writes it plainly.
+REVISION_NOTE = """\
+Your earlier proposal above shows the toolkit's escapes, added after you answered: "&lt;" for "<", a backslash before
+"!", "$" and "]:", and "text-" before a fence's language. Write your revision plainly, with "<", "!", "$", "]:" and
+the original fence language: the toolkit escapes them again.
+"""
+ARCHITECT_OUTPUT = """\
+Give the Output of your role, the design proposal, in "proposal" as Markdown, with each of its ten sections under a
+heading of exactly the form "## <n>. <Title>", in this order: {headings}. A section that does not apply keeps its
+heading and one line that says so. The proposal has at most 256 KiB. When you cannot complete it, "completed" is false
+and the summary says what is missing.
+"""
+PROPOSAL_ANSWER = """\
+Answer with exactly one JSON object and nothing else, with exactly these keys:
+{"completed": true or false, "summary": "text", "proposal": "the whole proposal, in Markdown"}
+The summary has at most 2000 characters.
+"""
+ARCHITECTURE_REVIEWER_OUTPUT = """\
+Give the Output of your role as the JSON below: your verdict, each finding with its severity, the quoted text of the
+proposal in "excerpt", "explanation" (the scenario and why it matters) and "suggestion", the specialized reviewers the
+review of the diff will need, and the questions only the owner can answer in "open_questions".
+"""
+# Where each family puts what it would ask, and what it judges.
+ROLE_ASKS = {ARCHITECT: 'in the section "Open questions" of the proposal', ARCHITECTURE_REVIEWER: 'in "open_questions"'}
+ROLE_SUBJECTS = {ARCHITECT: "the decision", ARCHITECTURE_REVIEWER: "the proposal"}
+
+
+def compose_role(definition: Definition, family: str, repository: str, brief: str, instructions: tuple[str, ...], *,
+                 change: Change | None = None, head: str | None = None, proposal: str | None = None,
+                 previous: list[dict[str, Any]] | None = None) -> bytes:
+    """The whole prompt of a role run, as UTF-8 bytes for the standard input: the role's neutralized definition and
+    the rules it cites, the rules of a run, then as data the brief and what the role works on: the change since its
+    base for a reviewer role, the proposal for the architecture-reviewer, and the earlier proposal, if any, for the
+    architect. <previous> holds the role's validated findings of the earlier cycle, with the main agent's resolution."""
+    nonce = secrets.token_hex(8)
+    ask = ROLE_ASKS.get(family, "in the summary")
+    subject = ROLE_SUBJECTS.get(family, "the change")
+    parts = [
+        ROLE_INTRO.format(role=definition.role),
+        f"Definition of the role {definition.role} (the toolkit's instructions):",
+        f"<<<DEFINITION-{nonce}\n{definition.text}DEFINITION-{nonce}>>>",
+        "",
+        *(line for name, text in definition.rules
+          for line in (f"The toolkit's {name} rule (the toolkit's instructions):", f"<<<RULE-{nonce}\n{text}RULE-{nonce}>>>", "")),
+        _role("", instructions, nonce, outside=ask, subject=subject) + ROLE_RULE.format(ask=ask) + "\n",
+        f"Repository (absolute path): {repository}",
+        *_role_subject(family, nonce, brief, change, head, proposal),
+    ]
+
+    if family == ARCHITECT:
+        headings = ", ".join(f'"## {number}. {title}"' for number, title in enumerate(ARCHITECT_SECTIONS, 1))
+        parts += [ARCHITECT_OUTPUT.format(headings=headings), PROPOSAL_ANSWER]
+
+        return "\n".join(parts).encode("utf-8", "surrogateescape")
+
+    if family == ARCHITECTURE_REVIEWER:
+        parts.append(ARCHITECTURE_REVIEWER_OUTPUT)
+
+        return _finish(parts, nonce, ARCHITECTURE_FINDINGS, ARCHITECTURE_LIMITS, previous,
+                       "Check whether the revised proposal now addresses each of them", role_run=True)
+
+    parts.append(REVIEW_ROLE_OUTPUT)
+
+    return _finish(parts, nonce, REVIEW_ROLE_FINDINGS, "", previous, "Check whether the change now fixes each of them",
+                   role_run=True)
+
+
+def _role_subject(family: str, nonce: str, brief: str, change: Change | None, head: str | None,
+                  proposal: str | None) -> list[str]:
+    """The lines of a role run's prompt that show what the role works on."""
+    if family not in (ARCHITECT, ARCHITECTURE_REVIEWER):
+        return [
+            f"Base commit: {change.base}",
+            f"Change digest: {change.digest}",
+            "",
+            "Hand-off of the main agent: the objective, the acceptance criteria, the scope, the test evidence and the "
+            "decisions to check against (data):",
+            f"<<<BRIEF-{nonce}\n{brief}\nBRIEF-{nonce}>>>",
+            "",
+            *_change(change, nonce),
+        ]
+
+    commit = f"HEAD {head}" if head else "no commit yet"
+    lines = [
+        f"HEAD commit: {head}" if head else "HEAD: no commit yet",
+        f"Read the code in the working tree at that path ({commit}; uncommitted changes are part of what you read).",
+        "",
+        "Hand-off of the main agent: the objective, the acceptance criteria, the decision to make and its scope (data):",
+        f"<<<BRIEF-{nonce}\n{brief}\nBRIEF-{nonce}>>>",
+        "",
+    ]
+
+    if proposal is None:
+        return lines
+
+    label = "Architecture proposal to review" if family == ARCHITECTURE_REVIEWER else "Your earlier proposal, to revise"
+    note = [REVISION_NOTE] if family == ARCHITECT else []
+
+    return [*lines, f"{label}, from the main agent (data):", f"<<<PROPOSAL-{nonce}\n{proposal}\nPROPOSAL-{nonce}>>>", "",
+            *note]

@@ -318,7 +318,7 @@ class CriteriaUsageTests(SyntheticTestingCase):
             "proposal with testing": ([*testing, "--proposal", str(self.brief)], "--proposal is only for --kind architecture"),
             "previous with testing": ([*testing, "--previous", str(self.brief)],
                                       "--previous is only for --kind review or architecture"),
-            "unknown kind": (["run", "--kind", "design", *common], "only --kind review, architecture or testing is supported"),
+            "unknown kind": (["run", "--kind", "design", *common], "only --kind review, architecture, testing or role is supported"),
         }
 
         for name, (arguments, message) in cases.items():
@@ -885,7 +885,7 @@ class DocumentationTests(unittest.TestCase):
             self.assertNotIn(part, added.split("- Second validation of Testing by Codex:")[1].split("\n- ")[0])
         self.assertEqual(sorted(path.name for path in RUNTIME.glob("*.py")), sorted(
             f"{name}.py" for name in ("second_ai", "sa_adapter_codex", "sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git",
-                                      "sa_guard", "sa_phases", "sa_process", "sa_project", "sa_prompt", "sa_run",
+                                      "sa_guard", "sa_phases", "sa_process", "sa_project", "sa_prompt", "sa_roles", "sa_run",
                                       "sa_tests")))
 
 

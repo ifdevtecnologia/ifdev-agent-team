@@ -126,12 +126,13 @@ class PhaseLineCheckTests(CommandTestCase):
 
     def test_a_phase_without_a_line_or_with_only_the_ai_is_unchanged(self) -> None:
         # AC5
-        output = self.phases_output("- Implementation: Claude", "- Review: Codex")
+        output = self.phases_output("- Implementation: Claude", "- Testing: Codex")
 
         self.assertIn("\n- Analysis: the principal AI\n", output)
         self.assertIn("\n- Implementation: Claude (runs only when this AI conducts; with another AI conducting, not supported "
                       "yet)\n", output)
-        self.assertIn("\n- Review: Codex (runs only when this AI conducts; with another AI conducting, not supported yet)\n",
+        # A Review or Architecture line that names Codex is #113's (PhaseInAnotherAICheckTests).
+        self.assertIn("\n- Testing: Codex (runs only when this AI conducts; with another AI conducting, not supported yet)\n",
                       output)
 
     def test_the_header_no_longer_says_a_claude_phase_is_unsupported(self) -> None:
@@ -139,9 +140,10 @@ class PhaseLineCheckTests(CommandTestCase):
         output = flat(self.phases_output())
 
         self.assertNotIn("a model or an effort for a phase is not supported yet", output)
-        self.assertIn("The second validations of Architecture, Review and Testing, and a phase's model and effort when Claude "
-                      "conducts, change a session; another AI for a phase, or a phase with Codex conducting, is not supported "
-                      "yet", output)
+        # #113 AC6: another AI for Review and Architecture runs with Claude conducting.
+        self.assertIn("The second validations of Architecture, Review and Testing, another AI for the Review and "
+                      "Architecture phases, and a phase's model and effort when Claude conducts, change a session; another AI "
+                      "for the other phases, or a phase with Codex conducting, is not supported yet", output)
 
 
 class PhaseEngineTests(unittest.TestCase):

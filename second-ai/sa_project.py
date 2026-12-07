@@ -21,7 +21,8 @@ USER_SCOPES = ("global", "system")
 SCP_LIKE = re.compile(r"[^@/]+@([^:/]+):(.+)")
 
 # What the user is told before adding a project line by hand (decision record 0008, decision 7), by read scope. The
-# same line allows the second validations of Architecture, Review and Testing (amendments of 2026-12-05).
+# same line allows the second validations of Architecture, Review and Testing (amendments of 2026-12-05) and the roles
+# of a Review or Architecture phase that another AI runs (decision record 0010), which the text always describes.
 CONSENT = (
     "May {ai} review this project? At each review the toolkit sends {ai} the objective and the acceptance criteria, "
     "the list of the changed files and their diff, every new file that Git does not ignore, whole, whatever its name "
@@ -38,15 +39,26 @@ CONSENT = (
     "an AI agent, approves them, and the team's QA then runs them with your full privileges, outside any sandbox: you "
     "see them in the pull request, after they ran. Those files are written by {ai}, may repeat what it read, and are "
     "committed and pushed with the change; the toolkit refuses in them only content that looks like a credential and "
-    "e-mail addresses outside the domains reserved for examples, not all personal data. {ai} can also read by itself every "
+    "e-mail addresses outside the domains reserved for examples, not all personal data. When a Review or Architecture "
+    "phase line of your settings names {ai}, {ai} runs the roles of that phase (the reviewers, the architect and the "
+    "architecture-reviewer) in place of the main AI's: at each such run the toolkit sends {ai} the role's definition "
+    "and the rules it cites, the main agent's hand-off (the objective, the acceptance criteria, the scope, the test "
+    "evidence, the architecture decision, the path of the confirmed design and, from the second cycle on, the role's "
+    "earlier findings, raised by {ai} or by the main AI, with the main agent's decision on each; on a revision of the "
+    "architect's proposal, the architecture-reviewer's accepted findings and the earlier proposal), and the same list, "
+    "diff and new files as at a review, or the proposal and the same path; its answer takes the place of that role's "
+    "in that cycle, and the main AI's role still runs before the work goes on. The architect's proposal is then "
+    "written by {ai}, may repeat what it read, and may be recorded in the project's decision records. {ai} can also "
+    "read by itself every "
     "file in this folder, including the files Git ignores (such as .env files, local databases, logs and dumps) and "
     "the Git history, and it may use its own internal subagents. What it reads goes to its provider, {provider}, under "
     "the terms of the account logged in to {ai}: the toolkit can neither see nor prevent what the provider keeps or "
     "how it uses it, and what was sent stays with {provider}. {ai} is told not to open secrets or personal data, but "
     "that is an instruction, not a technical barrier. A change it makes to the project is detected and discards its "
     "answer, but it is not reverted, and changes to ignored files are only counted. {scope} {local}The line allows the "
-    "AIs that the second validation lines (Architecture, Review, Testing) of your settings name, each whichever it is "
-    "at the time of a review or of a Testing cycle, not {ai} in particular. To stop, untick the line (- [ ]) or write "
+    "AIs that the second validation lines (Architecture, Review, Testing) of your settings name, and those that the "
+    "Review and Architecture phase lines name, each whichever it is at the time of a review or of a Testing cycle (or "
+    "of a role run), not {ai} in particular. To stop, untick the line (- [ ]) or write "
     "second-ai: off in the project's AGENTS.md or CLAUDE.md. If you agree, add this "
     "line yourself to ## Projects of ~/.config/ifdev-agent-team/config.md: {line}"
 )

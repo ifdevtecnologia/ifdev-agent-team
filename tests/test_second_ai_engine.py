@@ -323,13 +323,14 @@ class PlanTests(EngineTestCase):
 
     def test_the_phases_are_reported_like_check_does(self) -> None:
         self.write_settings(self.settings_text().replace(
-            "## Second validation", "## Phases\n- Design: Claude\n- Review: Codex\n- Testing: Claude, effort `high`\n\n## Second validation"
+            "## Second validation", "## Phases\n- Design: Claude\n- Analysis: Codex\n- Testing: Claude, effort `high`\n\n## Second validation"
             "\n- [x] Testing: Codex"))
         phases = self.plan()["phases"]
 
-        self.assertEqual(phases["Analysis"], {"state": "principal", "ai": None})
+        self.assertEqual(phases["Review"], {"state": "principal", "ai": None})
         self.assertEqual(phases["Design"], {"state": "principal", "ai": "claude"})
-        self.assertEqual(phases["Review"], {"state": "not_supported_yet", "ai": "codex", "model": None, "effort": None})
+        # #113: a Review or Architecture line naming Codex is `another_ai` (test_second_ai_phase_runs.py).
+        self.assertEqual(phases["Analysis"], {"state": "not_supported_yet", "ai": "codex", "model": None, "effort": None})
         # #112: a Claude line with an effort is applied when Claude conducts (test_second_ai_phases.py).
         self.assertEqual(phases["Testing"]["state"], "applied")
         # #111: the second validation of Testing is evaluated like the other lines.

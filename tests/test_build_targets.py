@@ -72,6 +72,10 @@ SECOND_AI_SENTENCE = (
     " it is installed: where the user's toolkit settings and the project allow it, another AI also reviews the change"
     " and each architecture proposal and checks the change against the acceptance criteria in each Testing cycle,"
     " which never replaces a role, approves or blocks the delivery."
+    # Issue #113: a phase run by another AI, a neutral clause true for every conducting AI.
+    " When the `plan` of the `second-ai` skill reports a Review or Architecture phase as run by another AI, that AI"
+    " runs the phase's roles in place of the main AI's and the main AI's role still runs before the gate opens; this"
+    " is not the second validation."
 )
 # Issues #78 to #80: a pointer paragraph to the process-metrics skill before the first section of these agents.
 ESTIMATOR_POINTER = (

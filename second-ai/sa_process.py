@@ -7,6 +7,7 @@ it, out of their reach."""
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
 import selectors
 import shutil
@@ -30,6 +31,10 @@ MAX_STDOUT = 2 * 1024 * 1024
 MAX_STDERR = 1024 * 1024
 PROBE_SECONDS = 10
 CHUNK = 64 * 1024
+# In the scratch directory, beside the working directory: its run holds an exclusive lock on it until the directory is
+# removed, so that runs going on at the same time (the roles of a phase, decision record 0010) never report each
+# other's directory as a leftover.
+LOCK_FILE = "lock"
 
 
 class Outcome(NamedTuple):
@@ -53,8 +58,29 @@ class UnsafeLocation(Exception):
 
 
 def leftovers(base: str) -> list[str]:
-    """Scratch directories of earlier runs that were stopped before removing theirs. They are reported, never deleted."""
-    return [path for path in _owned(base) if not os.path.basename(path).startswith(STAGED_PREFIX)]
+    """Scratch directories of earlier runs that were stopped before removing theirs, not those of runs still going on,
+    which hold their lock. They are reported, never deleted."""
+    return [path for path in _owned(base) if not os.path.basename(path).startswith(STAGED_PREFIX) and not _live(path)]
+
+
+def _live(path: str) -> bool:
+    """Whether a run holds the lock of the scratch directory <path>. A lock file that cannot be opened or locked for
+    another reason does not count as held: the directory is still reported."""
+    try:
+        handle = os.open(os.path.join(path, LOCK_FILE), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+
+    try:
+        fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(handle)
+
+    return False
 
 
 def staged_leftovers(base: str) -> list[str]:
@@ -116,6 +142,8 @@ class Scratch(NamedTuple):
     tmp: str
     # The directory of an answer file, outside the working directory.
     out: str
+    # The descriptor of the lock file this run holds until remove_scratch, or -1 without one.
+    lock: int = -1
 
 
 def make_scratch(base: str) -> Scratch:
@@ -123,9 +151,12 @@ def make_scratch(base: str) -> Scratch:
     it, and the empty directory of the answer file."""
     root = tempfile.mkdtemp(prefix=PREFIX, dir=base)
     work = os.path.join(root, "work")
-    scratch = Scratch(root, work, os.path.join(work, "home"), os.path.join(work, "tmp"), os.path.join(root, "out"))
+    lock = os.open(os.path.join(root, LOCK_FILE), os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    scratch = Scratch(root, work, os.path.join(work, "home"), os.path.join(work, "tmp"), os.path.join(root, "out"),
+                      lock)
 
-    for path in scratch[1:]:
+    for path in (scratch.work, scratch.home, scratch.tmp, scratch.out):
         os.mkdir(path, 0o700)
 
     return scratch
@@ -167,6 +198,10 @@ def remove_scratch(scratch: Scratch) -> None:
                 _allow_owner(name, parent)
 
     shutil.rmtree(scratch.root, ignore_errors=True)
+
+    if scratch.lock >= 0:
+        with contextlib.suppress(OSError):
+            os.close(scratch.lock)
 
 
 def _allow_owner(name: str, parent: int) -> None:

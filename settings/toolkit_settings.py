@@ -50,6 +50,7 @@ from ts_schema import (  # noqa: E402
     MAY_WRITE_TESTS,
     PATH,
     PHASES,
+    RUN_PHASE,
     SECOND_VALIDATIONS,
     SHOWN_PATH,
     VALUE_SETTINGS,
@@ -109,11 +110,34 @@ def _phase_line(phase: str, reference: "AIReference | None") -> str:
     if reference is None:
         return f"- {phase}: {PRINCIPAL}"
 
+    conductors = _delegating(phase, reference)
+
+    if conductors:
+        return f"- {phase}: {_described(reference)} ({_runs_in_place(reference, conductors)})"
+
     if reference.model or reference.effort:
         return f"- {phase}: {_described(reference)} ({_applied_when(reference)})"
 
     # Without a model or an effort, the conducting AI runs the phase as if the line were omitted.
     return f"- {phase}: {reference.name} (runs only when this AI conducts; with another AI conducting, {NOT_SUPPORTED})"
+
+
+def _delegating(phase: str, reference: AIReference) -> "list[str]":
+    """The conducting AIs for which the line makes its AI run the phase's roles in place of theirs (decision record
+    0010), as the engine's plan decides it."""
+    if RUN_PHASE not in KNOWN_AIS[reference.name].capabilities:
+        return []
+
+    return [name for name, ai in KNOWN_AIS.items() if name != reference.name and phase in ai.delegates_phases]
+
+
+def _runs_in_place(reference: AIReference, conductors: "list[str]") -> str:
+    """When the line's AI runs the phase's roles: in place of the conducting AI's, in an allowed project, and, for a
+    line without a model or an effort, as the principal AI when it conducts itself."""
+    itself = "" if reference.model or reference.effort else ", and when this AI conducts"
+
+    return (f"runs the roles in place of the main AI's when {' or '.join(conductors)} conducts, in an allowed "
+            f"project{itself}; otherwise {ASKS_FIRST}")
 
 
 def _applied_when(reference: AIReference) -> str:
@@ -189,8 +213,9 @@ def _operational_lines(settings: Settings) -> list[str]:
 
 def _settings_lines(settings: Settings) -> list[str]:
     return [
-        "The second validations of Architecture, Review and Testing, and a phase's model and effort when Claude",
-        f"conducts, change a session; another AI for a phase, or a phase with Codex conducting, is {NOT_SUPPORTED},",
+        "The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases,",
+        "and a phase's model and effort when Claude conducts, change a session; another AI for the other phases, or a",
+        f"phase with Codex conducting, is {NOT_SUPPORTED},",
         "and the notifications, the process metrics and the benchmark do not read it yet.",
         "",
         "AIs:",

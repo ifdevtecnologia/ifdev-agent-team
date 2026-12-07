@@ -10,6 +10,7 @@ import sys
 from typing import NamedTuple
 
 import sa_git
+import sa_phases
 import sa_project
 from sa_process import NESTED_VARIABLE
 from ts_parse import parse
@@ -91,7 +92,8 @@ def foreign_interpreter(repository: str) -> bool:
 
 def second_reason(settings: Settings, conductor: str, name: str) -> str | None:
     """off when the second validation <name> (ARCHITECTURE, REVIEW or TESTING) is not ticked, same_ai when its AI
-    conducts the session. Each line decides only for itself."""
+    conducts the session, phase_ai when the same AI already runs the roles of that phase in place of the conducting
+    AI's (decision record 0010), from the settings and the registry only. Each line decides only for itself."""
     second = settings.second.get(name)
 
     if second is None or not second.ticked:
@@ -99,6 +101,11 @@ def second_reason(settings: Settings, conductor: str, name: str) -> str | None:
 
     if second.reference.name == conductor:
         return "same_ai"
+
+    phase = settings.phases.get(name)
+
+    if sa_phases.delegated(name, phase, conductor) and phase.name == second.reference.name:
+        return "phase_ai"
 
     return None
 
