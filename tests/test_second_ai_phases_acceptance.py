@@ -154,12 +154,13 @@ class CheckInItsOwnProcessAcceptanceTests(RealCommandTestCase):
         self.assertNotIn("a model or an effort for a phase is not supported yet", flat)
 
     def test_ac5_a_phase_with_only_its_ai_keeps_the_previous_output(self) -> None:
-        self.write_settings(settings_text("- Implementation: Claude", "- Review: Codex"))
+        self.write_settings(settings_text("- Implementation: Claude", "- Design: Codex"))
         output = self.check(0)
 
         self.assertIn("\n- Implementation: Claude (runs only when this AI conducts; with another AI conducting, not supported "
                       "yet)\n", output)
-        self.assertIn("\n- Review: Codex (runs only when this AI conducts; with another AI conducting, not supported yet)\n",
+        # A Review or Architecture line naming Codex runs it in place of Claude's roles (#113).
+        self.assertIn("\n- Design: Codex (runs only when this AI conducts; with another AI conducting, not supported yet)\n",
                       output)
 
     def test_ac3_auto_on_a_second_validation_line_makes_the_file_unusable(self) -> None:

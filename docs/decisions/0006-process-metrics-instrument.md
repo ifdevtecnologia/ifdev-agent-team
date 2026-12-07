@@ -4,6 +4,8 @@
 - **Date:** 2026-11-27
 - **Issue:** #77 (epic #75). Builds on #76 (where actual values are read). Extended by #78 to #81 (estimates, the estimation step, finding classification) and #112 (story points) and read by #82 (extractor); actual values come from #83 (telemetry).
 - **Labels:** **[V]** verified locally; **[A]** assumption.
+- **Amended by:** 0010 (issue #113, accepted by the owner on 2026-12-07): a role run by another AI is recorded by the
+  main agent as that role's invocation, from the validated result, without naming the AI.
 
 ## Context
 

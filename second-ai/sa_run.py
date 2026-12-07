@@ -4,7 +4,10 @@ of its kind, the review of a change or of an architecture proposal, or the verif
 acceptance criteria: `done` with the validated answer, or `not_run` with one reason of a closed list. A `not_run`
 never counts as an approval, and no result has an approval in it: the verdict of an architecture review and the
 state of a criterion are the second AI's opinion, as data. With `Testing may write new tests`, a verification also
-stages the tests it proposes outside the repository, and `apply` writes the ones the team's reviewer approved."""
+stages the tests it proposes outside the repository, and `apply` writes the ones the team's reviewer approved. A phase
+line of Review or Architecture that names another AI makes that AI run the phase's roles in place of the conducting
+AI's (decision record 0010): `plan` says whether they would run, and `run --kind role` runs one of them, behind the same
+gates, and returns its answer as a result of the same form."""
 
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ import sa_phases
 import sa_process
 import sa_project
 import sa_prompt
+import sa_roles
 import sa_tests
 from sa_adapters import Answer, Completed, Job
 from ts_schema import KNOWN_AIS, PHASES, AIReference, Settings
@@ -36,14 +40,20 @@ KINDS = {sa_answer.ARCHITECTURE: sa_gate.ARCHITECTURE, sa_answer.REVIEW: sa_gate
          sa_answer.TESTING: sa_gate.TESTING}
 # The sandbox each kind asks for: a verification may run the project's checks, which write temporary files. Where the
 # adapter has not verified it, it runs read-only (sa_adapters.sandbox).
+# A role run by another AI, of any family, is read-only (decision record 0010).
+ROLE = "role"
 SANDBOX = {sa_answer.ARCHITECTURE: sa_adapters.READ_ONLY, sa_answer.REVIEW: sa_adapters.READ_ONLY,
-           sa_answer.TESTING: sa_adapters.SCRATCH_WRITE}
+           sa_answer.TESTING: sa_adapters.SCRATCH_WRITE, ROLE: sa_adapters.READ_ONLY}
+# The answer of each family of roles.
+ROLE_SCHEMAS = {sa_roles.REVIEWERS: sa_answer.REVIEW_ROLE, sa_roles.ARCHITECT: sa_answer.PROPOSAL,
+                sa_roles.ARCHITECTURE_REVIEWER: sa_answer.ARCHITECTURE}
 # Every reason of a `not_run`, in the order the gates and the run can give them (docs/second-ai.md lists them).
 REASONS = (
-    "nested", "no_file", "settings_invalid", "off", "same_ai", "not_installed", "repository_unreadable", "no_consent",
-    "project_off", "project_forbidden", "no_adapter", "unsafe_git_config", "unsafe_filters", "change_too_large",
-    "unsafe_location", "not_authenticated", "unsafe_tool_home", "tree_changed", "instructions_written", "bad_output",
-    "timeout", "model_unavailable", "exit_error", "model_mismatch",
+    "nested", "no_file", "settings_invalid", "off", "same_ai", "phase_ai", "phase_not_assigned", "not_installed",
+    "repository_unreadable", "no_consent", "project_off", "project_forbidden", "no_adapter", "role_definition_unusable",
+    "unsafe_git_config", "unsafe_filters", "change_too_large", "unsafe_location", "not_authenticated",
+    "unsafe_tool_home", "tree_changed", "instructions_written", "bad_output", "timeout", "model_unavailable",
+    "exit_error", "model_mismatch",
 )
 # Every reason `apply` refuses for, in the order of its gates and steps (docs/second-ai.md lists them); no_consent
 # also comes first, for a directory that is not a project.
@@ -68,6 +78,10 @@ class Request(NamedTuple):
     previous: list[dict[str, Any]] | None = None
     # The acceptance criteria of a verification (sa_answer.criteria), None for the other kinds.
     criteria: list[dict[str, str]] | None = None
+    # The role of a role run (one of sa_roles.ROLES), None for the other kinds.
+    role: str | None = None
+    # The task's story points, for the effort `auto` of a role run.
+    story_points: int | None = None
 
 
 class ApplyRequest(NamedTuple):
@@ -91,6 +105,9 @@ class Options(NamedTuple):
     writable_refused: tuple[str, ...] | None = None
     # None for sys.platform.
     platform: str | None = None
+    # Reads core/<directory>/<name>.md of the checkout for a role definition (sa_roles.load), raising OSError; None
+    # makes every role definition unusable.
+    read_definition: sa_roles.Reader | None = None
 
 
 class UsageProblem(Exception):
@@ -99,7 +116,7 @@ class UsageProblem(Exception):
 
 class ForeignInterpreter(Exception):
     """`plan` refuses the interpreter (sa_gate.foreign_interpreter) once a second validation of Architecture, Review or
-    Testing would run."""
+    Testing would run, or a Review or Architecture phase whose roles another AI runs (decision record 0010)."""
 
 
 def _result(kind: str, reason: str | None, **fields: Any) -> dict[str, Any]:
@@ -120,14 +137,19 @@ def _result(kind: str, reason: str | None, **fields: Any) -> dict[str, Any]:
 
 def run(request: Request, options: Options) -> dict[str, Any]:
     kind = request.kind
+    # A role run names its role and phase in every result.
+    named = _named(request)
 
     if sa_gate.nested():
-        return _result(kind, "nested")
+        return _result(kind, "nested", **named)
 
     loaded = sa_gate.load_settings(options.home)
 
     if loaded.reason:
-        return _result(kind, loaded.reason)
+        return _result(kind, loaded.reason, **named)
+
+    if kind == ROLE:
+        return _run_role(request, loaded, options, named)
 
     settings = loaded.settings
     reason = sa_gate.second_reason(settings, request.conductor, KINDS[kind])
@@ -141,6 +163,36 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     if reason:
         return _result(kind, reason, **described)
 
+    return _execute(request, loaded, reference, described, options)
+
+
+def _named(request: Request) -> dict[str, Any]:
+    if request.kind != ROLE:
+        return {}
+
+    return {"role": request.role, "phase": sa_roles.ROLES[request.role], "effort_basis": None}
+
+
+def _run_role(request: Request, loaded: sa_gate.Loaded, options: Options, named: dict[str, Any]) -> dict[str, Any]:
+    """The gate of the phase line, read again now: the role's phase must still be run by another AI, whose model and
+    effort come from that line only; the effort `auto` follows the story points given to `run`, if any."""
+    reference = loaded.settings.phases.get(named["phase"])
+
+    if not sa_phases.delegated(named["phase"], reference, request.conductor):
+        return _result(ROLE, "phase_not_assigned", **named)
+
+    effort, basis = sa_phases.effort(reference.effort, request.story_points)
+    described = {"ai": reference.name.lower(), "requested_model": reference.model, "requested_effort": effort,
+                 **named, "effort_basis": basis}
+
+    return _execute(request, loaded, reference, described, options)
+
+
+def _execute(request: Request, loaded: sa_gate.Loaded, reference: AIReference, described: dict[str, Any],
+             options: Options) -> dict[str, Any]:
+    """The gates of the project, the adapter, the role definition (a role run only) and the tools, then the run of the
+    AI, for a second validation or a role run."""
+    kind, settings = request.kind, loaded.settings
     project, around, reason = _identity(request.repository)
     reason = reason or sa_gate.project_reason(project, settings)
 
@@ -158,6 +210,12 @@ def run(request: Request, options: Options) -> dict[str, Any]:
         return _result(kind, "no_adapter", **described)
 
     described.update(read_scope=adapter.READ_SCOPE, sandbox=sandbox)
+
+    try:
+        definition = sa_roles.load(request.role, _definitions(options)) if kind == ROLE else None
+    except sa_roles.Unusable:
+        return _result(kind, "role_definition_unusable", **described)
+
     reason, executable = _tools(reference, project, around)
 
     if reason:
@@ -167,7 +225,7 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     writing = kind == sa_answer.TESTING and settings.may_write_tests
 
     try:
-        prompt = _prompt(request, project.toplevel, described, sandbox, writing)
+        prompt = _prompt(request, project.toplevel, described, sandbox, writing, definition)
     except sa_change.BaseError:
         raise UsageProblem("the base is not a commit with a merge base with HEAD") from None
     except sa_change.TooLarge:
@@ -191,13 +249,28 @@ def run(request: Request, options: Options) -> dict[str, Any]:
     scratch = sa_process.make_scratch(base)
 
     try:
-        job = Job(kind, project.toplevel, reference.model, reference.effort, scratch.work, loaded.home, sandbox,
-                  scratch.out)
+        # The effort of a role run is the one the phase line gives for the task (requested_effort), never `auto`.
+        job = Job(kind, project.toplevel, reference.model, described["requested_effort"], scratch.work, loaded.home,
+                  sandbox, scratch.out)
 
-        return _validate(adapter, executable, job, (prompt, *_expected(request), writing), scratch,
+        return _validate(adapter, executable, job, (prompt, *_expected(request), writing, _schema(request)), scratch,
                          (*repositories, *around), seconds, reference, described)
     finally:
         sa_process.remove_scratch(scratch)
+
+
+def _definitions(options: Options) -> sa_roles.Reader:
+    """The reader of the role definitions, or one that refuses every file when there is none."""
+    return options.read_definition or _unreadable
+
+
+def _unreadable(directory: str, name: str) -> bytes:
+    raise OSError("no reader of role definitions")
+
+
+def _schema(request: Request) -> str:
+    """The schema of the answer: the kind's, or for a role run its family's."""
+    return ROLE_SCHEMAS[sa_roles.family(request.role)] if request.kind == ROLE else request.kind
 
 
 def _expected(request: Request) -> tuple[frozenset[str] | None, tuple[str, ...]]:
@@ -208,11 +281,15 @@ def _expected(request: Request) -> tuple[frozenset[str] | None, tuple[str, ...]]
     return previous, tuple(criterion["id"] for criterion in request.criteria or ())
 
 
-def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox: str, writing: bool) -> bytes:
+def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox: str, writing: bool,
+            definition: sa_roles.Definition | None = None) -> bytes:
     """The prompt of <request>, with what identifies what the AI reviews added to <described>. A review and a
     verification read the change since its base; an architecture review reads only HEAD, which is None before the
-    first commit, and its `change` is the digest of HEAD and the proposal. Raises sa_change.BaseError,
-    sa_change.TooLarge, sa_git.GitError or OSError."""
+    first commit, and its `change` is the digest of HEAD and the proposal. A role run reads like the review of its
+    family, with its <definition>. Raises sa_change.BaseError, sa_change.TooLarge, sa_git.GitError or OSError."""
+    if definition is not None:
+        return _role_prompt(request, toplevel, described, definition)
+
     if request.kind == sa_answer.ARCHITECTURE:
         head = _head(toplevel)
         digest = hashlib.sha256(f"{head or ''}\0{request.proposal}".encode("utf-8", "surrogateescape"))
@@ -230,6 +307,27 @@ def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox:
                                          sa_project.INSTRUCTION_FILES, sandbox, writing)
 
     return sa_prompt.compose(toplevel, change, request.brief, sa_project.INSTRUCTION_FILES, request.previous)
+
+
+def _role_prompt(request: Request, toplevel: str, described: dict[str, Any], definition: sa_roles.Definition) -> bytes:
+    """The prompt of a role run. A reviewer role reads the change since its base; the architect and the
+    architecture-reviewer read HEAD, and their `change` is the digest of HEAD and the proposal given, if any."""
+    family = sa_roles.family(request.role)
+
+    if family == sa_roles.REVIEWERS:
+        change = sa_change.build(toplevel, request.base)
+        described.update(base=change.base, change=change.digest, changed_files=len(change.files),
+                         diff="list_only" if change.diff is None else "embedded")
+
+        return sa_prompt.compose_role(definition, family, toplevel, request.brief, sa_project.INSTRUCTION_FILES,
+                                      change=change, previous=request.previous)
+
+    head = _head(toplevel)
+    digest = hashlib.sha256(f"{head or ''}\0{request.proposal or ''}".encode("utf-8", "surrogateescape"))
+    described["change"] = f"sha256:{digest.hexdigest()}"
+
+    return sa_prompt.compose_role(definition, family, toplevel, request.brief, sa_project.INSTRUCTION_FILES, head=head,
+                                  proposal=request.proposal, previous=request.previous)
 
 
 def _head(toplevel: str) -> str | None:
@@ -294,13 +392,13 @@ def _tools(reference: AIReference, project: sa_project.Identity, around: tuple[s
 
 
 def _validate(adapter: Any, executable: str, job: Job,
-              question: tuple[bytes, frozenset[str] | None, tuple[str, ...], bool], scratch: sa_process.Scratch,
+              question: tuple[bytes, frozenset[str] | None, tuple[str, ...], bool, str], scratch: sa_process.Scratch,
               repositories: tuple[str, ...], seconds: float, reference: AIReference,
               described: dict[str, Any]) -> dict[str, Any]:
     """Starts the AI between two fingerprints of the repository and judges what came out. <question> is the prompt,
-    the identifiers of the earlier findings it lists, if any, those of its criteria, and whether it may propose
-    tests, which are staged only once everything else passed."""
-    prompt, previous, identifiers, writing = question
+    the identifiers of the earlier findings it lists, if any, those of its criteria, whether it may propose tests,
+    which are staged only once everything else passed, and the schema of the answer."""
+    prompt, previous, identifiers, writing, schema = question
 
     try:
         before = sa_guard.fingerprint(job.repository)
@@ -329,7 +427,7 @@ def _validate(adapter: Any, executable: str, job: Job,
         return _result(job.kind, reason, **described)
 
     try:
-        result = sa_answer.validate(answer.text, job.kind, previous, identifiers, writing) \
+        result = sa_answer.validate(answer.text, schema, previous, identifiers, writing) \
             if isinstance(answer.text, str) else None
     except sa_answer.BadAnswer:
         result = None
@@ -511,7 +609,8 @@ def plan(conductor: str, repository: str, options: Options, story_points: int | 
         raise ForeignInterpreter()
 
     project, around, git_reason = _identity(repository)
-    output["phases"] = {phase: sa_phases.entry(phase, settings.phases.get(phase), conductor, story_points) for phase in PHASES}
+    output["phases"] = {phase: _phase(settings, phase, conductor, story_points, (project, around, git_reason), options)
+                        for phase in PHASES}
     output["project"] = {**_project(project, settings), "consent_text": _consent_text(settings, conductor, project, options)}
     output["second_validation"] = {
         kind: _second(settings, kind, conductor, project, around, git_reason, options) for kind in KINDS
@@ -520,15 +619,61 @@ def plan(conductor: str, repository: str, options: Options, story_points: int | 
     return output
 
 
+def _phase(settings: Settings, phase: str, conductor: str, story_points: int | None,
+           identity: tuple[sa_project.Identity | None, tuple[str, ...], str | None], options: Options) -> dict[str, Any]:
+    """The state of a phase (sa_phases.entry); for a phase run by another AI, also whether its roles would run: the
+    gates of `run --kind role` up to the executable and the Git filters, in the same order, every role definition of
+    the phase included. Nothing is started."""
+    reference = settings.phases.get(phase)
+    entry = sa_phases.entry(phase, reference, conductor, story_points)
+
+    if entry["state"] != sa_phases.ANOTHER_AI:
+        return entry
+
+    reason, adapter, sandbox = _readiness(settings, reference, SANDBOX[ROLE], identity, options, entry["roles"])
+
+    return {**entry, "readiness": "not_run" if reason else "ready", "reason": reason,
+            "read_scope": adapter.READ_SCOPE if adapter else None, "sandbox": sandbox,
+            "parallel": sa_adapters.parallel(adapter)}
+
+
+def _readiness(settings: Settings, reference: AIReference, wanted: str,
+               identity: tuple[sa_project.Identity | None, tuple[str, ...], str | None], options: Options,
+               roles: list[str] | tuple[str, ...] = ()) -> tuple[str | None, Any, str | None]:
+    """(reason, adapter, sandbox) of the gates of `run` after the line's own: the identity and the project, the
+    adapter and its sandbox for <wanted>, the definitions of <roles>, the executable and the Git filters."""
+    project, around, git_reason = identity
+    reason = git_reason or sa_gate.project_reason(project, settings)
+    adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
+    sandbox = sa_adapters.sandbox(adapter, wanted, options.platform or sys.platform) if adapter else None
+    reason = reason or (None if sandbox else "no_adapter") or _unusable(roles, options) \
+        or _tools(reference, project, around)[0]
+
+    return reason, adapter, sandbox
+
+
+def _unusable(roles: list[str] | tuple[str, ...], options: Options) -> str | None:
+    """role_definition_unusable when the definition of one of <roles>, or a rule it cites, cannot be used."""
+    try:
+        for role in roles:
+            sa_roles.load(role, _definitions(options))
+    except sa_roles.Unusable:
+        return "role_definition_unusable"
+
+    return None
+
+
 def _running(settings: Settings, conductor: str) -> list[AIReference]:
-    """The AIs of the second validations that the settings would run with this conductor, each once, in the order of
-    the phases."""
+    """The AIs that the settings would run with this conductor, each once: those of the second validations, then
+    those that run the roles of a phase, in the order of the phases."""
+    seconds = [settings.second[line].reference for line in KINDS.values()
+               if sa_gate.second_reason(settings, conductor, line) is None]
+    phases = [settings.phases[phase] for phase in PHASES
+              if sa_phases.delegated(phase, settings.phases.get(phase), conductor)]
     references: list[AIReference] = []
 
-    for line in KINDS.values():
-        reference = settings.second[line].reference if sa_gate.second_reason(settings, conductor, line) is None else None
-
-        if reference is not None and all(reference.name != other.name for other in references):
+    for reference in (*seconds, *phases):
+        if all(reference.name != other.name for other in references):
             references.append(reference)
 
     return references
@@ -561,8 +706,9 @@ def _project(project: sa_project.Identity | None, settings: Settings) -> dict[st
 
 def _consent_text(settings: Settings, conductor: str, project: sa_project.Identity | None, options: Options) -> str | None:
     """The question for a project that is not listed, only when a line could allow it and a second validation of
-    Architecture, Review or Testing would otherwise run there: one paragraph for each AI of those lines that has an
-    adapter, by its read scope. The same project line allows every kind."""
+    Architecture, Review or Testing, or a Review or Architecture phase run by another AI, would otherwise run there:
+    one paragraph for each AI of those lines that has an adapter, by its read scope, which also describes what a role
+    run sends. The same project line allows every kind and the role runs."""
     if project is None or sa_project.opted_out(project.path) or sa_project.consent(project, settings) != sa_project.NOT_LISTED:
         return None
 
@@ -593,10 +739,8 @@ def _second(settings: Settings, kind: str, conductor: str, project: sa_project.I
         return {"state": "off", "reason": reason, **extra}
 
     reference = settings.second[line].reference
-    reason = reason or git_reason or sa_gate.project_reason(project, settings)
-    adapter = None if reason else sa_adapters.load(reference.name, options.adapter_directory, options.read_source)
-    sandbox = sa_adapters.sandbox(adapter, SANDBOX[kind], options.platform or sys.platform) if adapter else None
-    reason = reason or (None if sandbox else "no_adapter") or _tools(reference, project, around)[0]
+    reason, adapter, sandbox = (reason, None, None) if reason else \
+        _readiness(settings, reference, SANDBOX[kind], (project, around, git_reason), options)
 
     return {"state": "not_run" if reason else "ready", "reason": reason, "ai": reference.name.lower(),
             "model": reference.model, "effort": reference.effort, "read_scope": adapter.READ_SCOPE if adapter else None,

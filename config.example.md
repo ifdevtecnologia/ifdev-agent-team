@@ -16,6 +16,7 @@
 <!-- - Architecture: Claude, model `opus`, effort `high` -->
 <!-- - Review: Claude, model `sonnet`, effort `auto` -->
 <!-- - Implementation: Claude -->
+<!-- With Claude conducting, a Review or Architecture line that names Codex, such as Review: Codex, effort `auto`, makes Codex run that phase's roles in place of Claude's, in an allowed project. -->
 
 ## Second validation
 <!-- The AI named here must be ticked in ## AIs. -->

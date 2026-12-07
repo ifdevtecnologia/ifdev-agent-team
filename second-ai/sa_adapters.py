@@ -14,6 +14,9 @@ An adapter module defines:
   the isolation checks verified it, or None for every platform. The engine chooses the sandbox of each kind; a kind
   that asks for `scratch_write` where it was not verified runs with `read_only`, and an adapter without either is
   `no_adapter` for that kind.
+- `PARALLEL_RUNS` (optional, False when absent): True only when a check verified that several runs of the AI may go
+  on at the same time with the same tool home, for the roles of a phase run by another AI (decision record 0010).
+  `plan` reports it, and the main agent starts those runs one at a time without it.
 - `STDOUT_TAIL`: None to read the whole standard output (at most 2 MiB, past which the run is `bad_output`), or a
   number of bytes when the answer comes from a file: only that many last bytes of the standard output are kept,
   for `failure`, and its length is not bounded.
@@ -114,6 +117,7 @@ def _follows_contract(module: ModuleType) -> bool:
     return getattr(module, "READ_SCOPE", None) in READ_SCOPES \
         and all(isinstance(getattr(module, name, None), str) for name in ("VERIFIED", "PROVIDER", "LOCAL_DATA")) \
         and (tail is None or (type(tail) is int and tail > 0)) \
+        and type(getattr(module, "PARALLEL_RUNS", False)) is bool \
         and _valid_sandboxes(getattr(module, "SANDBOXES", None)) \
         and all(callable(getattr(module, function, None)) for function in FUNCTIONS)
 
@@ -122,6 +126,11 @@ def _valid_sandboxes(value: object) -> bool:
     return isinstance(value, dict) and set(value) <= set(SANDBOXES) and all(
         platforms is None or (isinstance(platforms, tuple) and platforms and all(
             isinstance(platform, str) and platform for platform in platforms)) for platforms in value.values())
+
+
+def parallel(adapter: ModuleType | None) -> bool:
+    """Whether the runs of <adapter>'s AI may go on at the same time: False without an adapter or the declaration."""
+    return adapter is not None and getattr(adapter, "PARALLEL_RUNS", False)
 
 
 def sandbox(adapter: ModuleType, wanted: str, platform: str) -> str | None:

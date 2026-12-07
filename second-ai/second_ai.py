@@ -1,6 +1,7 @@
-"""Command line of the second validation (decision records 0008 and 0009). Its `check` is the check of the toolkit
+"""Command line of the second validation (decision records 0008, 0009 and 0010). Its `check` is the check of the toolkit
 settings, loaded from the settings/ directory of the same checkout. `plan`, `run` and `apply` are the engine (sa_*.py next
-to it); only `run` starts the second AI, only `apply` writes in the project, and none of them uses the network itself."""
+to it); only `run` starts the second AI, or another AI for a role of a phase, only `apply` writes in the project, and
+none of them uses the network itself."""
 
 import sys
 
@@ -27,7 +28,7 @@ SETTINGS = os.path.join(CHECKOUT, "settings")
 # The modules of the settings before their command, whose own finder would otherwise load them.
 SETTINGS_MODULES = ("ts_schema", "ts_read", "ts_parse", "toolkit_settings")
 ENGINE_MODULES = ("sa_adapters", "sa_answer", "sa_change", "sa_gate", "sa_git", "sa_guard", "sa_phases", "sa_process",
-                  "sa_project", "sa_prompt", "sa_run", "sa_tests")
+                  "sa_project", "sa_prompt", "sa_roles", "sa_run", "sa_tests")
 MODULES = SETTINGS_MODULES + ENGINE_MODULES
 # Exit statuses, the same as the settings command's, which plan, run and apply import only after checking the installation.
 VALID, USAGE_ERROR = 0, 2
@@ -36,6 +37,10 @@ INTERPRETER = ("run this command with the system's python3, outside a virtual en
                "repository and the working trees around it")
 INSTALLATION = ("the files of the toolkit's second-ai and settings directories must belong to you, and only you may "
                 "write in them (your own private group may)")
+# The role definitions of a role run (decision record 0010): core/agents and core/rules of the same checkout, read only
+# by a role run and by the `plan` of a phase run by another AI.
+CORE = os.path.join(CHECKOUT, "core")
+DEFINITION_DIRECTORIES = ("agents", "rules")
 # The extended attribute of a POSIX access control list, which can let other users write despite the group bits.
 ACL = "system.posix_acl_access"
 
@@ -89,6 +94,36 @@ def read_source(path: str) -> bytes:
         return stream.read()
 
 
+def read_definition(directory: str, name: str) -> bytes:
+    """core/<directory>/<name>.md of the checkout, for a role definition. Once the installation was checked, core/ and
+    <directory> are not links and pass the same check as the engine's files, and so does the file, a regular file read
+    without following a link. Raises OSError, which makes the definition unusable."""
+    if directory not in DEFINITION_DIRECTORIES or not (name.isascii() and name.replace("-", "").isalpha() and name.islower()):
+        raise OSError("not a role definition")
+
+    parent = os.path.join(CORE, directory)
+
+    if _SourceFinder.verify:
+        for path in (CORE, parent):
+            status = os.lstat(path)
+
+            if not stat.S_ISDIR(status.st_mode) or not _trusted(status, path):
+                raise PermissionError("untrusted directory")
+
+    handle = os.open(os.path.join(parent, f"{name}.md"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+    with os.fdopen(handle, "rb") as stream:
+        status = os.fstat(handle)
+
+        if not stat.S_ISREG(status.st_mode) or (_SourceFinder.verify and not _trusted(status, handle)):
+            raise PermissionError("untrusted file")
+
+        import sa_roles
+
+        # One byte past the largest definition, so that a larger file is told apart.
+        return stream.read(sa_roles.MAX_DEFINITION + 1)
+
+
 sys.meta_path.insert(0, _SourceFinder)
 
 import json  # noqa: E402
@@ -100,7 +135,6 @@ INTERNAL_ERROR = 70
 # directory removed; the exit status is then 128 plus the signal's number, as a shell gives it.
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 MAX_BRIEF = 64 * 1024
-MAX_PROPOSAL = 256 * 1024
 MAX_ACCEPT = 64 * 1024
 ENGINE_COMMANDS = ("plan", "run", "apply")
 USAGE = """\
@@ -112,23 +146,35 @@ Usage: second_ai.py check
                         --proposal <file> [--previous <findings>]
        second_ai.py run --kind testing --conductor <ai> --repo <directory> --base <commit> --brief <file>
                         --criteria <file>
+       second_ai.py run --kind role --role <reviewer role> --conductor <ai> --repo <directory> --base <commit>
+                        --brief <file> [--previous <findings>] [--story-points <n>]
+       second_ai.py run --kind role --role architect --conductor <ai> --repo <directory> --brief <file>
+                        [--proposal <file>] [--story-points <n>]
+       second_ai.py run --kind role --role architecture-reviewer --conductor <ai> --repo <directory>
+                        --brief <file> --proposal <file> [--previous <findings>] [--story-points <n>]
        second_ai.py apply --conductor <ai> --repo <directory> --staged <directory> --accept <file>
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
   plan        print, as JSON, the phases, the second validation and the consent of the project; starts no AI
               (--story-points: the task's accepted estimate, 1, 2, 3, 5, 8 or 13, for the effort auto)
-  run         run the second validation and print one JSON result, "done" or "not_run" with its reason
+  run         run the second validation and print one JSON result, "done" or "not_run" with its reason; with
+              --kind role, run one role of a Review or Architecture phase that another AI runs, the same way
   apply       write the staged tests of a verification that the team's reviewer approved; print one JSON result
   -h, --help  show this help
 
 <ai> is the AI that conducts the session (claude, codex, cursor or antigravity). The --brief <file> holds the
 objective and the acceptance criteria (for architecture, also the decision to make and the scope; for testing, only
-the objective), in UTF-8, at most 64 KiB; the --proposal <file> holds the architecture proposal, in UTF-8, at most
-256 KiB; the --criteria <file> holds the acceptance criteria of testing, a JSON list of 1 to 50 objects with exactly
-an "id" and a "text", at most 256 KiB. <findings> is a JSON file, at most 2 MiB (3 MiB for architecture), with the
-findings of the second AI's earlier answer of the same kind, each with an "id" S1, S2...: the answer then confirms
-each one. The --staged <directory> is the one a testing result printed, and the --accept <file> is a JSON object,
-at most 64 KiB, {"manifest": "sha256:...", "paths": [...]}, with the manifest it printed and 1 to 10 of its paths.
+the objective; for a role, the role's hand-off), in UTF-8, at most 64 KiB; the --proposal <file> holds the
+architecture proposal (for a role, the architect's proposal, at most 1 MiB), in UTF-8, at most 256 KiB; the --criteria <file>
+holds the acceptance criteria of testing, a JSON list of 1 to 50 objects with exactly an "id" and a "text", at most
+256 KiB. <findings> is a JSON file, at most 2 MiB (3 MiB for architecture, 4 MiB for a role), with the findings of the
+second AI's earlier answer of the same kind, each with an "id" S1, S2..., or for a role the role's findings of the
+earlier cycle, each with its "id" F1, F2..., a "resolution" (applied, deferred, rejected or open) and, only with
+rejected, a "reason": the answer then confirms each one. A <reviewer role> is reviewer, ux-reviewer,
+security-reviewer, api-reviewer, privacy-reviewer, db-reviewer or performance-reviewer; --story-points gives the
+effort auto of the phase line, as for plan. The --staged <directory> is the one a testing result printed, and the
+--accept <file> is a JSON object, at most 64 KiB, {"manifest": "sha256:...", "paths": [...]}, with the manifest it
+printed and 1 to 10 of its paths.
 Run it with the system's python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without
 problems, any plan, any run result (also "not_run") and any apply result (also "refused"), 1 problems of the file
 (check), 2 usage or output error, or a refused interpreter or installation (plan, run and apply), 70 unexpected
@@ -146,6 +192,14 @@ RUN_OPTIONS = {
 # The kinds each option that not every kind requires belongs to.
 OWNERS = {"--base": ("review", "testing"), "--proposal": ("architecture",), "--criteria": ("testing",),
           "--previous": ("review", "architecture")}
+ROLE_KIND = "role"
+ROLE_COMMON = ("--kind", "--role", "--conductor", "--repo", "--brief")
+# The options of a role run, required and optional, by the family of its role (sa_roles.FAMILIES).
+ROLE_OPTIONS = {
+    "review": (("--base",), ("--previous", STORY_POINTS)),
+    "architect": ((), ("--proposal", STORY_POINTS)),
+    "architecture-reviewer": (("--proposal",), ("--previous", STORY_POINTS)),
+}
 _PRIVATE: "dict[int, bool]" = {}
 
 
@@ -209,11 +263,14 @@ def _text(path: str, name: str, limit: int) -> str:
         raise _Usage(f"the {name} is not UTF-8 text") from None
 
 
-def _proposal(path: "str | None") -> "str | None":
+def _proposal(path: "str | None", role_run: bool = False) -> "str | None":
+    """The proposal, at most 256 KiB, or for a role run 1 MiB: the architect's escaped result, given unchanged."""
     if path is None:
         return None
 
-    proposal = _text(path, "proposal", MAX_PROPOSAL)
+    import sa_answer
+
+    proposal = _text(path, "proposal", sa_answer.MAX_ESCAPED_PROPOSAL if role_run else sa_answer.MAX_PROPOSAL)
 
     if not proposal.strip():
         raise _Usage("the proposal is empty")
@@ -221,14 +278,16 @@ def _proposal(path: "str | None") -> "str | None":
     return proposal
 
 
-def _previous(path: "str | None", kind: str) -> "list | None":
+def _previous(path: "str | None", kind: str, role_run: bool = False) -> "list | None":
+    """The previous findings for an answer of <kind> (a schema of sa_answer), of a role run or a second validation."""
     if path is None:
         return None
 
     import sa_answer
 
     try:
-        return sa_answer.previous(_read(path, "previous findings file", sa_answer.SCHEMAS[kind].max_previous), kind)
+        return sa_answer.previous(_read(path, "previous findings file", sa_answer.max_previous(kind, role_run)), kind,
+                                  role_run)
     except sa_answer.BadPrevious:
         raise _Usage("the previous findings are not valid") from None
 
@@ -262,8 +321,11 @@ def _run_options(arguments: "list[str]") -> "dict[str, str]":
     if kind is None:
         raise _Usage("missing or unknown arguments")
 
+    if kind == ROLE_KIND:
+        return _role_options(arguments, pairs)
+
     if kind not in RUN_OPTIONS:
-        raise _Usage("only --kind review, architecture or testing is supported")
+        raise _Usage("only --kind review, architecture, testing or role is supported")
 
     for other, owners in OWNERS.items():
         if other in pairs and kind not in owners:
@@ -272,6 +334,25 @@ def _run_options(arguments: "list[str]") -> "dict[str, str]":
     optional = tuple(name for name, owners in OWNERS.items() if kind in owners and name not in RUN_OPTIONS[kind])
 
     return _options(arguments, RUN_OPTIONS[kind], optional)
+
+
+def _role_options(arguments: "list[str]", pairs: "dict[str, str]") -> "dict[str, str]":
+    """The options of a role run, checked for the family of its role, which must be one of a phase that another AI
+    may run."""
+    import sa_roles
+
+    family = sa_roles.family(pairs.get("--role", ""))
+
+    if family is None:
+        raise _Usage("--role must be a role of a Review or Architecture phase that another AI may run")
+
+    required, optional = ROLE_OPTIONS[family]
+
+    for name in ("--base", "--proposal", "--previous", "--criteria"):
+        if name in pairs and name not in (*required, *optional):
+            raise _Usage(f"{name} is not an option of this role")
+
+    return _options(arguments, (*ROLE_COMMON, *required), optional)
 
 
 def _check_installation(adapter_directory: str) -> None:
@@ -389,10 +470,12 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
         _check(adapter_directory)
 
     import sa_gate
+    import sa_roles
     import sa_run
 
     timeout_seconds, writable_refused, platform = overrides
-    options = sa_run.Options(home, adapter_directory, timeout_seconds, read_source, writable_refused, platform)
+    options = sa_run.Options(home, adapter_directory, timeout_seconds, read_source, writable_refused, platform,
+                             read_definition)
 
     try:
         if command == "plan":
@@ -416,15 +499,18 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
         else:
             values = _run_options(rest)
             kind = values["--kind"]
+            role = values.get("--role")
+            story_points = _story_points(values.get(STORY_POINTS))
 
             # Before any Git command or process of run.
             if sa_gate.foreign_interpreter(values["--repo"]):
                 raise _Refused(INTERPRETER)
 
+            schema = sa_run.ROLE_SCHEMAS[sa_roles.family(role)] if role else kind
             request = sa_run.Request(kind, values["--conductor"], values["--repo"], _text(values["--brief"], "brief", MAX_BRIEF),
-                                     base=values.get("--base"), proposal=_proposal(values.get("--proposal")),
-                                     previous=_previous(values.get("--previous"), kind),
-                                     criteria=_criteria(values.get("--criteria")))
+                                     base=values.get("--base"), proposal=_proposal(values.get("--proposal"), role is not None),
+                                     previous=_previous(values.get("--previous"), schema, role is not None),
+                                     criteria=_criteria(values.get("--criteria")), role=role, story_points=story_points)
             _print(sa_run.run(request, options))
     except (_Usage, sa_run.UsageProblem) as error:
         print(f"error: {error}\n{USAGE}", end="", file=sys.stderr)

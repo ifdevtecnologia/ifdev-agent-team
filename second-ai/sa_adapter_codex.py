@@ -24,6 +24,10 @@ LOCAL_DATA = ("Codex keeps its own files in its dedicated home on this computer 
 # The read-only sandbox everywhere; the writing one only where checks H9 and H10 verified that it writes nowhere but
 # its working directory (2026-12-05, codex-cli 0.167.2, Linux). A new verified platform is added here.
 SANDBOXES = {READ_ONLY: None, SCRATCH_WRITE: ("linux",)}
+# Two and three runs at the same time with the same dedicated home all ended well, and so did a run after them (owner's
+# check of 2026-12-07, codex-cli 0.167.2, Linux, read-only sandbox): the roles of a phase may run in parallel. Revisit
+# with each new version of the CLI.
+PARALLEL_RUNS = True
 # Without them, workspace-write also lets the commands write in /tmp and in $TMPDIR (check H9).
 WORKSPACE_WRITE = ("-s", "workspace-write", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c",
                    "sandbox_workspace_write.exclude_tmpdir_env_var=true")

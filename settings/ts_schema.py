@@ -45,6 +45,9 @@ class KnownAI(NamedTuple):
     # model and effort to its roles yet.
     phase_models: tuple[str, ...] = ()
     tool: str = ""
+    # The phases whose roles another AI may run in place of this AI's own while it conducts (decision record 0010):
+    # the phase line names that AI, and the engine's `run --kind role` starts it.
+    delegates_phases: tuple[str, ...] = ()
 
 
 # Keyed by display name, as written in the file. Claude's efforts come from its help output. Codex's were verified
@@ -58,6 +61,7 @@ KNOWN_AIS = {
         executable="claude",
         phase_models=("sonnet", "opus", "haiku", "fable"),
         tool="Claude Code",
+        delegates_phases=("Architecture", "Review"),
     ),
     "Codex": KnownAI(
         capabilities=frozenset({RUN_PHASE, SECOND_ARCHITECTURE, SECOND_REVIEW, SECOND_TESTING}),
