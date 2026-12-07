@@ -86,8 +86,9 @@ class GrammarTests(unittest.TestCase):
 
         self.assertEqual(settings.ais, {"Claude": True, "Codex": True, "Cursor": False, "Antigravity": False})
         self.assertEqual(settings.phases, {
-            "Architecture": ("Claude", "claude-opus-5.5", "medium"),
+            "Architecture": ("Claude", "opus", "medium"),
             "Implementation": ("Claude", None, None),
+            "Review": ("Claude", None, "auto"),
         })
         self.assertEqual(settings.second, {
             "Architecture": (True, ("Codex", None, "high")),
@@ -534,9 +535,9 @@ class CheckTests(CommandTestCase):
 
         self.assertEqual(self.check(0), f"""\
 {SHOWN}: valid
-Only the second validations of Architecture, Review and Testing change a session yet: another AI, a model or
-an effort for a phase is not supported yet, and the notifications, the process metrics and the benchmark do
-not read it yet.
+The second validations of Architecture, Review and Testing, and a phase's model and effort when Claude
+conducts, change a session; another AI for a phase, or a phase with Codex conducting, is not supported yet,
+and the notifications, the process metrics and the benchmark do not read it yet.
 
 AIs:
 - Claude: on (executable not found)
@@ -546,10 +547,10 @@ AIs:
 
 Phases (the principal AI is the one that conducts the session):
 - Analysis: the principal AI
-- Architecture: Claude, model claude-opus-5.5, effort medium (not supported yet)
+- Architecture: Claude, model opus, effort medium (applied when Claude conducts; with another AI conducting, the main agent asks first)
 - Design: the principal AI
 - Implementation: Claude (runs only when this AI conducts; with another AI conducting, not supported yet)
-- Review: the principal AI
+- Review: Claude, effort auto (applied when Claude conducts; the effort follows the task's estimate; with another AI conducting, the main agent asks first)
 - Testing: the principal AI
 
 Second validation:

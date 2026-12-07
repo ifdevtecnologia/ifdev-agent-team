@@ -21,6 +21,7 @@ import sa_change
 import sa_gate
 import sa_git
 import sa_guard
+import sa_phases
 import sa_process
 import sa_project
 import sa_prompt
@@ -487,9 +488,12 @@ def _confirmation(requested: str | None, reported: str | None) -> str:
     return "confirmed" if reported == requested else "mismatch"
 
 
-def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
-    """What `run` would do, the phases and the consent of the project, without starting any AI."""
-    output: dict[str, Any] = {"v": VERSION, "settings": "valid", "phases": None, "second_validation": None, "project": None}
+def plan(conductor: str, repository: str, options: Options, story_points: int | None = None) -> dict[str, Any]:
+    """What `run` would do, the phases and the consent of the project, without starting any AI. <story_points> are the
+    task's, from the estimation step: the effort of an `auto` phase follows them, and so does `estimate`, whatever the
+    state of the settings."""
+    output: dict[str, Any] = {"v": VERSION, "settings": "valid", "phases": None, "second_validation": None, "project": None,
+                              "estimate": sa_phases.estimate(story_points)}
 
     if sa_gate.nested():
         return {**output, "settings": "nested", "second_validation": _not_run("nested")}
@@ -507,7 +511,7 @@ def plan(conductor: str, repository: str, options: Options) -> dict[str, Any]:
         raise ForeignInterpreter()
 
     project, around, git_reason = _identity(repository)
-    output["phases"] = {phase: _phase(settings.phases.get(phase), conductor) for phase in PHASES}
+    output["phases"] = {phase: sa_phases.entry(phase, settings.phases.get(phase), conductor, story_points) for phase in PHASES}
     output["project"] = {**_project(project, settings), "consent_text": _consent_text(settings, conductor, project, options)}
     output["second_validation"] = {
         kind: _second(settings, kind, conductor, project, around, git_reason, options) for kind in KINDS
@@ -541,13 +545,6 @@ def _writing(kind: str, settings: Settings | None) -> dict[str, bool]:
         return {}
 
     return {"writing": bool(settings and settings.may_write_tests)}
-
-
-def _phase(reference: AIReference | None, conductor: str) -> dict[str, Any]:
-    if reference is None or (reference.name == conductor and not reference.model and not reference.effort):
-        return {"state": "principal", "ai": None if reference is None else reference.name.lower()}
-
-    return {"state": "not_supported_yet", "ai": reference.name.lower(), "model": reference.model, "effort": reference.effort}
 
 
 def _project(project: sa_project.Identity | None, settings: Settings) -> dict[str, Any]:

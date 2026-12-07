@@ -103,6 +103,7 @@ REQUIRED_FILES = (
     "second-ai/sa_gate.py",
     "second-ai/sa_git.py",
     "second-ai/sa_guard.py",
+    "second-ai/sa_phases.py",
     "second-ai/sa_process.py",
     "second-ai/sa_project.py",
     "second-ai/sa_prompt.py",
@@ -304,6 +305,9 @@ READ_ONLY_ROLES = (
 WRITE_TOOLS = ("Write", "Edit")
 # Tool permissions are target-specific: a neutral agent declares `read_only` and each target maps it.
 TOOL_SPECIFIC_AGENT_KEYS = ("tools", "disallowedTools", "readonly")
+# A phase's model and effort come from the user's toolkit settings, passed by the main agent at each start of a role
+# (decision record 0009, amendment of issue #112): no agent file fixes them. The Codex agents hold only CODEX_AGENT_KEYS.
+PHASE_AGENT_KEYS = ("model", "effort")
 SKILL_PATH = re.compile(r"^core/skills/([^/]+)/(.+)$")
 CORE_AGENT_PATH = re.compile(rf"^{CORE_AGENTS_DIR}/([^/]+)\.md$")
 CLAUDE_AGENT_PATH = re.compile(rf"^{CLAUDE_AGENTS_DIR}/([^/]+)\.md$")
@@ -573,8 +577,13 @@ def check_definitions(texts: dict[str, str], candidates: list[str], report: Repo
                 report.add(rel, "agent definition is missing, unreadable or unsafe")
                 continue
             fields = check_definition(rel, match.group(1), texts, seen, kind, report)
-            if fields is not None and kind == "core agent":
+            if fields is None:
+                continue
+            if kind == "core agent":
                 check_neutral_agent(rel, fields, report)
+            for key in PHASE_AGENT_KEYS:
+                if key in fields:
+                    report.add(rel, f"agent key '{key}' does not belong in an agent file (the toolkit settings choose it)")
 
 
 def tool_names(value: object) -> set[str]:

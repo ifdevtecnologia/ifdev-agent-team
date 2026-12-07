@@ -42,6 +42,7 @@ sys.pycache_prefix = os.devnull
 from ts_parse import is_clean, is_normalized_path, parse  # noqa: E402
 from ts_read import check_home_variable, own_home, read_file  # noqa: E402
 from ts_schema import (  # noqa: E402
+    AUTO_EFFORT,
     BY_KEY,
     DEFAULTS,
     GET_NAMES,
@@ -79,6 +80,7 @@ NOT_SUPPORTED = "not supported yet"
 RUN_SECOND = ("Architecture", "Review", "Testing")
 RUNS_SECOND = "runs when another AI conducts, in an allowed project"
 PRINCIPAL = "the principal AI"
+ASKS_FIRST = "the main agent asks first"
 NOT_USED = f"{SHOWN_PATH}: not usable, so nothing in it is used"
 READABLE_NOTICE = f"notice: others can read {SHOWN_PATH}; run chmod 600 on it to keep its paths private"
 SWITCH_VARIABLE = {"0": False, "1": True}
@@ -108,10 +110,28 @@ def _phase_line(phase: str, reference: "AIReference | None") -> str:
         return f"- {phase}: {PRINCIPAL}"
 
     if reference.model or reference.effort:
-        return f"- {phase}: {_described(reference)} ({NOT_SUPPORTED})"
+        return f"- {phase}: {_described(reference)} ({_applied_when(reference)})"
 
     # Without a model or an effort, the conducting AI runs the phase as if the line were omitted.
     return f"- {phase}: {reference.name} (runs only when this AI conducts; with another AI conducting, {NOT_SUPPORTED})"
+
+
+def _applied_when(reference: AIReference) -> str:
+    """When a phase's model and effort apply: only while their AI conducts, through a tool that takes the model."""
+    ai = KNOWN_AIS[reference.name]
+    models = ai.phase_models
+
+    if not models:
+        return NOT_SUPPORTED
+
+    if reference.model and reference.model not in models:
+        accepted = ", ".join(models[:-1]) + f" or {models[-1]}"
+
+        return f"model not supported by {ai.tool}, which accepts {accepted}; {ASKS_FIRST}"
+
+    estimate = "; the effort follows the task's estimate" if reference.effort == AUTO_EFFORT else ""
+
+    return f"applied when {reference.name} conducts{estimate}; with another AI conducting, {ASKS_FIRST}"
 
 
 def _second_lines(settings: Settings) -> list[str]:
@@ -169,9 +189,9 @@ def _operational_lines(settings: Settings) -> list[str]:
 
 def _settings_lines(settings: Settings) -> list[str]:
     return [
-        "Only the second validations of Architecture, Review and Testing change a session yet: another AI, a model or",
-        f"an effort for a phase is {NOT_SUPPORTED}, and the notifications, the process metrics and the benchmark do",
-        "not read it yet.",
+        "The second validations of Architecture, Review and Testing, and a phase's model and effort when Claude",
+        f"conducts, change a session; another AI for a phase, or a phase with Codex conducting, is {NOT_SUPPORTED},",
+        "and the notifications, the process metrics and the benchmark do not read it yet.",
         "",
         "AIs:",
         *(_ai_line(name, settings.ais.get(name, False)) for name in KNOWN_AIS),

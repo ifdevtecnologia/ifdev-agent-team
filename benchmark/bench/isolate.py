@@ -48,6 +48,7 @@ INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
 POINTER_AGENTS = (
     "analyst",
     "api-reviewer",
+    "architect",
     "db-reviewer",
     "dev",
     "devops",
@@ -59,6 +60,9 @@ POINTER_AGENTS = (
     "security-reviewer",
     "ux-reviewer",
 )
+# Agents of POINTER_AGENTS whose pointer came later (#112, the architect's vote): a toolkit between the estimation step
+# and that issue has none.
+LATER_POINTER_AGENTS = ("architect",)
 POINTER_RULE = "estimation_pointer"
 POINTER = re.compile(
     r"^When the prompt starts with `issue <repo>#<n> phase=[a-z]+`, (?:[^\n`]|`(?!process-metrics`))*`process-metrics` skill"
@@ -385,12 +389,17 @@ def _loaded_files(run_root: Path, config: Path) -> dict[str, Path]:
 
 def _unexpected_counts(removed: list[dict[str, object]], skill_removed: bool) -> bool:
     """With the skill installed each instruction fragment is found exactly once and the agent pointers either all
-    once (a toolkit with the estimation step) or all never (an older one); without the skill nothing is found."""
+    once (a toolkit with the estimation step) or all never (an older one); a later pointer may also be missing from a
+    toolkit with the others. Without the skill nothing is found."""
     expected = 1 if skill_removed else 0
     fragments = [entry["count"] for entry in removed if entry["rule"] != POINTER_RULE]
-    pointers = {entry["count"] for entry in removed if entry["rule"] == POINTER_RULE}
+    later_paths = {f".claude/agents/{name}.md" for name in LATER_POINTER_AGENTS}
+    pointers = {entry["count"] for entry in removed if entry["rule"] == POINTER_RULE and entry["path"] not in later_paths}
+    later = {entry["count"] for entry in removed if entry["rule"] == POINTER_RULE and entry["path"] in later_paths}
+    allowed_later = {0, expected} if pointers == {expected} else {0}
 
-    return any(count != expected for count in fragments) or len(pointers) > 1 or not pointers <= {0, expected}
+    return (any(count != expected for count in fragments) or len(pointers) > 1 or not pointers <= {0, expected}
+            or not later <= allowed_later)
 
 
 def remove_instrument(run_root: Path) -> dict[str, object]:

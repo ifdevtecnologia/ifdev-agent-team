@@ -2,7 +2,7 @@
 
 The [`process-metrics`](../core/skills/process-metrics/SKILL.md) skill records auditable process data for every task tracked by an issue: each executing role's estimate before implementation, each role invocation with its verdict and check counts, each finding of a reviewer or `qa` with its classification and resolution, and the board moves the main agent makes. The records hold only IDs, closed categories and numbers. The format is defined once in [the v1 record reference](../core/skills/process-metrics/references/records-v1.md); the decision is [ADR 0006](decisions/0006-process-metrics-instrument.md).
 
-This version emits `block` headers, including one planning block per issue, and `estimate`, `invocation`, `transition`, `finding` and `resolution` records.
+This version emits `block` headers, including one planning block per issue, and `estimate`, `points`, `story_points`, `invocation`, `transition`, `finding` and `resolution` records.
 
 ## Choosing the mode
 
@@ -29,7 +29,7 @@ A line only in `CLAUDE.md` is not seen by Codex. A line added during an issue ap
 
 ## What is recorded
 
-Record types and their fields, vocabularies and bounds are in [the v1 record reference](../core/skills/process-metrics/references/records-v1.md#record-types): `block` (the header of each published block, with its cycle), `invocation`, `transition`, `finding`, `resolution`, `estimate` and `estimate_blocked` (which stays in the role's report and is never published).
+Record types and their fields, vocabularies and bounds are in [the v1 record reference](../core/skills/process-metrics/references/records-v1.md#record-types): `block` (the header of each published block, with its cycle), `invocation`, `transition`, `finding`, `resolution`, `estimate`, `points` (a voter's story points), `story_points` (the task's) and `estimate_blocked` (which stays in the role's report and is never published).
 
 What becomes visible with the mode `on`:
 
@@ -37,6 +37,7 @@ What becomes visible with the mode `on`:
 - they carry the UTC time of each board move the agent makes (`transition`);
 - when the main agent did the Dev work itself, a declared `duration_min` for that work;
 - each role's estimate in minutes, USD equivalent and tokens, who requested the estimation (`requested_by`) and its assumption; blocked estimates are never published;
+- each voter's story points for the whole story and the task's story points with how they were decided (`basis`);
 - a `scope-change` label, when you approve it (in any mode, `local` included).
 - every finding's role, `kind`, `severity` and classification (the test bug details) and its `resolution` with the rejection reason, including open and deferred findings, also those of the security and privacy reviewers.
 
@@ -59,7 +60,7 @@ The main agent renumbers the roles' labels into issue-wide `F<n>` ids and adds a
 With the mode `on` or `local`, each executing role estimates its own part of the story before anyone implements it, so the actual values can later be compared with the estimates, role by role. The procedure is in [the estimation guide](../core/skills/process-metrics/references/estimation.md):
 
 - **The package.** With the instrument active, the `po` (or the `analyst`) gives each story selected for implementation an estimation package: the story, acceptance criteria marked `[P]` (main path), `[A]` (alternative) or `[E]` (exception), the specialized reviewers expected with the reason, whether `qa` applies, dependencies and what is out of scope. It never carries estimates. `qa` copies the marks into its test bugs.
-- **The step.** After refinement and before the Dev, the main agent starts each estimator in its own fresh context in a read-only estimation mode: the holder of the Dev role (`dev`, or `devops`), `reviewer`, the expected specialized reviewers and `qa`. Without a product owner, the Dev first estimates and lists the roles to ask; when the main agent holds the Dev role, it records the Dev estimate itself. Each role returns one `estimate` (active AI minutes, USD equivalent and tokens, with cycle 1 as the premise and an optional `assumption` category) or an `estimate_blocked` with a reason.
+- **The step.** After refinement and before the Dev, the main agent starts each estimator in its own fresh context in a read-only estimation mode: the holder of the Dev role (`dev`, or `devops`), `reviewer`, the expected specialized reviewers and `qa`. Without a product owner, the Dev first estimates and lists the roles to ask; when the main agent holds the Dev role, it records the Dev estimate itself. Each role returns one `estimate` (active AI minutes, USD equivalent and tokens, with cycle 1 as the premise and an optional `assumption` category) with its vote of the whole story in story points (1, 2, 3, 5, 8 or 13) (with a short explanation of the size, which stays in the session and is never recorded or posted), or an `estimate_blocked` with a reason; a story above 13 is blocked as too large. The `architect`, when it ran, votes too. A wide vote is taken once more, and the task's story points are the median of the final votes, the highest when they stay wide, and in a tie the `architect`'s choice or the higher middle value; the effort `auto` of a phase line follows them (see [the toolkit settings](second-ai.md#phase-lines)).
 - **The gate.** The item stays in To Do until every requested role has an accepted estimate; a blocked or missing estimate sends the story back to refinement, and every role estimates again. Then the main agent records one planning block per issue (`requested_by` `po` or `dev`) and only then moves the item to Doing. An issue the agent creates for the task starts in To Do. There is no new board status.
 - **After Doing.** No new estimates: rework shows as an overrun. A specialized reviewer that joins later runs without an estimate (`unplanned`); an estimated one that never runs is `planned_not_run`. A criterion added, removed or rewritten with another meaning after Doing is a scope change: the agent proposes the `scope-change` label (visible on the issue in any mode; with `local` it says so), applies it only with your agreement, creates the label only if you also agree to that, and the issue leaves the estimate efficiencies when a trusted posting account applied the label: the last `scope-change` label event by a trusted account decides, events by other accounts are ignored, and of an addition and a removal in the same second the addition counts.
 

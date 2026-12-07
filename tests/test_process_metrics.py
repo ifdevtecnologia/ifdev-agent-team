@@ -62,6 +62,9 @@ REVIEWERS = {
 FINDING_ROLES = REVIEWERS | {"qa"}
 # Roles that estimate their own part in the estimation step (issues #78 to #80).
 ESTIMATORS = REVIEWERS | {"dev", "devops", "qa"}
+# Roles that vote the story points (issue #112): the estimators and the architect, which estimates no part.
+VOTERS = ESTIMATORS | {"architect"}
+STORY_POINTS = (1, 2, 3, 5, 8, 13)
 # The Dev role, held by dev or devops: one estimable unit.
 DEV_UNIT = {"dev", "devops"}
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
@@ -81,6 +84,7 @@ VOCABULARIES = {
     "requested_by": {"po", "dev"},
     "assumption": {"assumes_existing_tests", "assumes_reuse", "assumes_checks_blocked", "assumes_unfamiliar_area"},
     "blocked_reason": {"missing_criteria", "ambiguous_criteria", "missing_decision", "missing_context", "too_large"},
+    "basis": {"median", "highest", "architect", "upper_middle"},
 }
 TEST_BUG_FIELDS = {"criterion", "criterion_type", "class", "evidence", "root_cause_key", "classified_by"}
 # Required and optional keys per record type, besides `rec`; checked against the reference's table.
@@ -95,6 +99,8 @@ SCHEMA = {
     "estimate_blocked": ({"role", "blocked_reason"}, set()),
     "finding": ({"role", "cycle", "id", "kind", "severity", "test_bug"}, TEST_BUG_FIELDS),
     "resolution": ({"id", "resolution"}, {"reason"}),
+    "points": ({"role", "points"}, set()),
+    "story_points": ({"points", "basis"}, set()),
 }
 # (integer only, minimum, inclusive maximum); the minimum is exclusive when it is 0 for a decimal field.
 NUMBERS = {
@@ -197,8 +203,10 @@ def record_errors(record: dict) -> list[str]:
         errors += block_errors(record)
     elif rec == "invocation":
         errors += invocation_errors(record)
-    elif rec in {"estimate", "estimate_blocked"}:
+    elif rec == "estimate":
         errors += [] if record.get("role") in ESTIMATORS else [f"role {record.get('role')!r} does not estimate"]
+    elif rec in {"estimate_blocked", "points"}:
+        errors += [] if record.get("role") in VOTERS else [f"role {record.get('role')!r} does not vote"]
     elif rec == "finding":
         errors += finding_errors(record)
     elif rec == "resolution":
@@ -227,6 +235,7 @@ def value_errors(record: dict) -> list[str]:
         ("id", lambda value: bool(FINDING_ID.fullmatch(str(value)))),
         ("criterion", lambda value: bool(CRITERION.fullmatch(str(value)))),
         ("root_cause_key", lambda value: bool(ROOT_CAUSE_KEY.fullmatch(str(value)))),
+        ("points", lambda value: type(value) is int and value in STORY_POINTS),
         *((key, lambda value, allowed=allowed: value in allowed) for key, allowed in VOCABULARIES.items()),
     )
     errors += [f"invalid {key} {record[key]!r}" for key, valid in checks if key in record and not valid(record[key])]
@@ -314,13 +323,16 @@ def resolution_errors(record: dict) -> list[str]:
     return []
 
 
+PLANNING_RECORDS = {"estimate", "points", "story_points"}
+
+
 def misplaced(header: dict, record: dict) -> bool:
-    """A planning block holds only estimates, an estimate appears only in a planning block, and a blocked estimate
-    never appears in a published block."""
+    """A planning block holds only estimates, votes and the story points, these appear only in a planning block, and
+    a blocked estimate never appears in a published block."""
     if record.get("rec") == "estimate_blocked":
         return True
 
-    return (header.get("kind") == "planning") != (record.get("rec") == "estimate")
+    return (header.get("kind") == "planning") != (record.get("rec") in PLANNING_RECORDS)
 
 
 def block_layout_errors(lines: list[str]) -> list[str]:
@@ -352,22 +364,34 @@ def block_layout_errors(lines: list[str]) -> list[str]:
     return errors
 
 
-def estimation_report_errors(lines: list[str], started_role: str) -> list[str]:
-    """The main agent's checks of an estimation report: exactly one line, an `estimate` or an `estimate_blocked`,
-    by the role it started; never a header, an invocation or a finding."""
+# The records an estimation report may hold, in any order, by what the role was asked: an estimator's first round, a
+# vote taken again, the architect's vote and the architect's choice in a tie (issue #112).
+REPORTS = {
+    "estimate": ({"estimate", "points"}, {"estimate_blocked"}),
+    "revote": ({"points"},),
+    "architect": ({"points"}, {"estimate_blocked"}),
+    "tie": ({"story_points"},),
+}
+
+
+def estimation_report_errors(lines: list[str], started_role: str, asked: str = "estimate") -> list[str]:
+    """The main agent's checks of an estimation report: an estimator gives its `estimate` and its `points` or only an
+    `estimate_blocked`; a vote taken again only its `points`; the architect only its `points` or only an
+    `estimate_blocked`, and in a tie only one `story_points`; each line once, by the role it started; never a header,
+    an invocation or a finding."""
     parsed = [parse_line(line) for line in lines]
+    records = [record or {} for record, _ in parsed]
+    errors = [error for _, found in parsed for error in found]
+    kinds = [record.get("rec") for record in records]
 
-    if len(parsed) != 1:
-        return [f"an estimation report holds exactly one line, not {len(parsed)}"]
+    if len(set(kinds)) != len(kinds) or set(kinds) not in REPORTS[asked]:
+        return errors + [f"an estimation report never holds {sorted(map(str, kinds))} when asked for {asked}"]
 
-    record, errors = parsed[0]
-    record = record or {}
-
-    if record.get("rec") not in {"estimate", "estimate_blocked"}:
-        return errors + [f"an estimation report never holds a {record.get('rec')}"]
-
-    if record.get("role") != started_role:
-        errors = errors + [f"role {record.get('role')!r} differs from the started role {started_role!r}"]
+    errors += [
+        f"role {record.get('role')!r} differs from the started role {started_role!r}"
+        for record in records
+        if record.get("rec") != "story_points" and record.get("role") != started_role
+    ]
 
     return errors
 
@@ -408,7 +432,8 @@ def planned_estimates(kept: dict) -> dict[str, dict]:
     found: dict[str, dict] = {}
 
     for record in kept.get(("planning", None), []):
-        found.setdefault(record["role"], record)
+        if record["rec"] == "estimate":
+            found.setdefault(record["role"], record)
 
     return found
 
@@ -1363,7 +1388,49 @@ class EstimateRulesTest(unittest.TestCase):
         for role in sorted(ROLES - ESTIMATORS):
             with self.subTest(role=role):
                 self.assertNotEqual(record_errors({**self.ESTIMATE, "role": role}), [])
+
+        # #112: the architect votes, so it may also be blocked; no other role outside the estimators may.
+        for role in sorted(ROLES - VOTERS):
+            with self.subTest(role=role):
                 self.assertNotEqual(record_errors({**self.BLOCKED, "role": role}), [])
+
+        self.assertEqual(record_errors({**self.BLOCKED, "role": "architect", "blocked_reason": "too_large"}), [])
+
+    def test_every_voter_votes_on_the_scale_only(self) -> None:
+        # #112 (owner decision): story points 1, 2, 3, 5, 8, 13; a larger story is blocked as too_large.
+        for role in sorted(VOTERS):
+            for points in STORY_POINTS:
+                with self.subTest(role=role, points=points):
+                    self.assertEqual(record_errors({"rec": "points", "role": role, "points": points}), [])
+
+        for role in sorted(ROLES - VOTERS):
+            with self.subTest(role=role):
+                self.assertNotEqual(record_errors({"rec": "points", "role": role, "points": 3}), [])
+
+        for points in (0, 4, 21, -1, 5.0, 13.5, True, "5", None):
+            with self.subTest(points=points):
+                self.assertNotEqual(record_errors({"rec": "points", "role": "qa", "points": points}), [])
+
+        cases = ({"rec": "points", "role": "qa"}, {"rec": "points", "points": 5},
+                 {"rec": "points", "role": "qa", "points": 5, "cycle": 1},
+                 {"rec": "points", "role": "qa", "points": 5, "estimate_min": 3})
+
+        for record in cases:
+            with self.subTest(record=record):
+                self.assertNotEqual(record_errors(record), [])
+
+    def test_story_points_have_a_basis_of_the_vocabulary(self) -> None:
+        for basis in sorted(VOCABULARIES["basis"]):
+            with self.subTest(basis=basis):
+                self.assertEqual(record_errors({"rec": "story_points", "points": 8, "basis": basis}), [])
+
+        cases = ({"rec": "story_points", "points": 8}, {"rec": "story_points", "basis": "median"},
+                 {"rec": "story_points", "points": 8, "basis": "mean"}, {"rec": "story_points", "points": 21, "basis": "highest"},
+                 {"rec": "story_points", "points": 8, "basis": "median", "role": "architect"})
+
+        for record in cases:
+            with self.subTest(record=record):
+                self.assertNotEqual(record_errors(record), [])
 
     def test_rejects_invalid_estimates(self) -> None:
         cases = {
@@ -1427,16 +1494,47 @@ class EstimateRulesTest(unittest.TestCase):
 
         self.assertNotEqual(block_layout_errors(['{"rec":"block","kind":"cycle","cycle":1}', estimate]), [])
 
+    def test_votes_and_story_points_belong_to_the_planning_block_only(self) -> None:
+        vote = '{"rec":"points","role":"dev","points":3}'
+        story = '{"rec":"story_points","points":3,"basis":"median"}'
+        self.assertEqual(block_layout_errors(planning_block("dev", [json.dumps(self.ESTIMATE), vote, story])), [])
+
+        for line in (vote, story):
+            with self.subTest(line=line):
+                self.assertNotEqual(block_layout_errors(['{"rec":"block","kind":"cycle","cycle":1}', line]), [])
+
 
 class EstimationReportTest(unittest.TestCase):
     """AC11 and AC13: an estimation report ends with exactly one line of the started role."""
 
     ESTIMATE = '{"rec":"estimate","role":"reviewer","estimate_min":10,"estimate_usd_eq":0.3,"estimate_tokens":20000}'
     BLOCKED = '{"rec":"estimate_blocked","role":"reviewer","blocked_reason":"ambiguous_criteria"}'
+    POINTS = '{"rec":"points","role":"reviewer","points":5}'
 
     def test_one_estimate_or_one_blocked_line_of_the_started_role_passes(self) -> None:
-        self.assertEqual(estimation_report_errors([self.ESTIMATE], "reviewer"), [])
+        self.assertEqual(estimation_report_errors([self.ESTIMATE, self.POINTS], "reviewer"), [])
+        self.assertEqual(estimation_report_errors([self.POINTS, self.ESTIMATE], "reviewer"), [])
         self.assertEqual(estimation_report_errors([self.BLOCKED], "reviewer"), [])
+
+    def test_the_architect_votes_only_and_breaks_a_tie_with_story_points(self) -> None:
+        # #112 (F6): the architect gives only its points or only a blocked estimate; in a tie only story points.
+        vote = self.POINTS.replace('"reviewer"', '"architect"')
+        blocked = '{"rec":"estimate_blocked","role":"architect","blocked_reason":"too_large"}'
+        story = '{"rec":"story_points","points":5,"basis":"architect"}'
+        self.assertEqual(estimation_report_errors([vote], "architect", "architect"), [])
+        self.assertEqual(estimation_report_errors([blocked], "architect", "architect"), [])
+        self.assertEqual(estimation_report_errors([story], "architect", "tie"), [])
+        estimate = self.ESTIMATE.replace('"reviewer"', '"architect"')
+
+        for lines, asked in (([estimate, vote], "architect"), ([vote, blocked], "architect"), ([story], "architect"),
+                             ([vote], "tie"), ([story, story], "tie")):
+            with self.subTest(lines=lines, asked=asked):
+                self.assertNotEqual(estimation_report_errors(lines, "architect", asked), [])
+
+    def test_a_vote_taken_again_holds_only_the_points(self) -> None:
+        self.assertEqual(estimation_report_errors([self.POINTS], "reviewer", "revote"), [])
+        self.assertNotEqual(estimation_report_errors([self.ESTIMATE, self.POINTS], "reviewer", "revote"), [])
+        self.assertNotEqual(estimation_report_errors([self.ESTIMATE], "reviewer", "revote"), [])
 
     def test_the_main_agent_rejects_other_reports(self) -> None:
         invocation = (
@@ -1445,14 +1543,21 @@ class EstimationReportTest(unittest.TestCase):
         )
         cases = {
             "no line": [],
-            "two estimates": [self.ESTIMATE, self.ESTIMATE],
+            "an estimate without points": [self.ESTIMATE],
+            "points without an estimate": [self.POINTS],
+            "two estimates": [self.ESTIMATE, self.ESTIMATE, self.POINTS],
+            "two votes": [self.ESTIMATE, self.POINTS, self.POINTS],
             "estimate and blocked": [self.ESTIMATE, self.BLOCKED],
+            "points and blocked": [self.POINTS, self.BLOCKED],
+            "a vote above the scale": [self.ESTIMATE, self.POINTS.replace("5", "21")],
+            "another role's vote": [self.ESTIMATE, self.POINTS.replace('"reviewer"', '"qa"')],
+            "story points from an estimator": [self.ESTIMATE, '{"rec":"story_points","points":5,"basis":"median"}'],
             "invocation": [invocation],
             "finding": [json.dumps({**FindingRulesTest.REVIEW})],
             "header": ['{"rec":"block","kind":"planning","requested_by":"dev"}'],
-            "another role's estimate": [self.ESTIMATE.replace('"reviewer"', '"qa"')],
-            "analyst estimate": [self.ESTIMATE.replace('"reviewer"', '"analyst"')],
-            "out of bounds": [self.ESTIMATE.replace('"estimate_min":10', '"estimate_min":0')],
+            "another role's estimate": [self.ESTIMATE.replace('"reviewer"', '"qa"'), self.POINTS],
+            "analyst estimate": [self.ESTIMATE.replace('"reviewer"', '"analyst"'), self.POINTS],
+            "out of bounds": [self.ESTIMATE.replace('"estimate_min":10', '"estimate_min":0'), self.POINTS],
         }
 
         for name, lines in cases.items():

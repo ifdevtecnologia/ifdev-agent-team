@@ -323,6 +323,30 @@ class FrontmatterTests(ValidatorTestCase):
         )
         self.assert_reported(output, "dist", "cannot generate the target files")
 
+    def test_agent_files_never_fix_a_model_or_an_effort(self) -> None:
+        # Issue #112 (AC13): a phase's model and effort come only from the toolkit settings.
+        self.replace("core/agents/dev.md", "read_only: false", "read_only: false\nmodel: sonnet")
+        self.replace("core/agents/qa.md", "read_only: false", "read_only: false\neffort: high")
+        self.replace("dist/claude/agents/reviewer.md", "\n---\n", "\nmodel: opus\neffort: low\n---\n")
+        output = self.assert_fails_with()
+
+        for rel, key in (("core/agents/dev.md", "model"), ("core/agents/qa.md", "effort"),
+                         ("dist/claude/agents/reviewer.md", "model"), ("dist/claude/agents/reviewer.md", "effort")):
+            with self.subTest(rel=rel, key=key):
+                self.assert_reported(output, rel, f"agent key '{key}' does not belong in an agent file (the toolkit settings choose it)")
+
+    def test_the_agent_files_of_this_checkout_fix_no_model_or_effort(self) -> None:
+        validator = self.load_validator()
+        texts, _ = validator.inventory(self.root, validator.Report())
+        agents = sorted(rel for rel in texts if validator.CORE_AGENT_PATH.match(rel) or validator.CLAUDE_AGENT_PATH.match(rel))
+
+        self.assertEqual(len(agents), 2 * len(list((self.root / "core/agents").glob("*.md"))))
+
+        for rel in agents:
+            with self.subTest(rel=rel):
+                fields = validator.quiet_frontmatter(rel, texts)
+                self.assertEqual([key for key in validator.PHASE_AGENT_KEYS if key in fields], [])
+
     def test_name_mismatch_missing_description_and_duplicate_key_fail(self) -> None:
         self.replace("core/skills/work-session/SKILL.md", "name: work-session", "name: other-session")
         self.replace("core/skills/verify-changes/SKILL.md", "description:", "summary:")
@@ -378,7 +402,8 @@ class FrontmatterTests(ValidatorTestCase):
         self.write(
             "core/agents/extra-agent.md",
             "---\nname: extra-agent\ndescription: >\n  Folded synthetic text\n  across lines.\n"
-            "read_only: false\nmodel: inherit\n---\n",
+            # Issue #112: no `model` or `effort` here, which the validator refuses; another typed key stands in.
+            "read_only: false\ncolor: blue\n---\n",
         )
         self.build()
         self.assert_passes()
@@ -1038,6 +1063,13 @@ class CodexTargetTests(ValidatorTestCase):
         self.append(self.AGENT, "broken = \n")
         output = self.assert_fails_with()
         self.assert_reported(output, self.AGENT, "Codex agent is not valid TOML")
+
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib needs Python 3.11+")
+    def test_codex_agent_never_fixes_an_effort(self) -> None:
+        # Issue #112 (AC13): like the model, the effort comes only from the toolkit settings.
+        self.append(self.AGENT, 'model_reasoning_effort = "high"\n')
+        output = self.assert_fails_with()
+        self.assert_reported(output, self.AGENT, "Codex agent keys must be exactly description, developer_instructions, name")
 
     @unittest.skipIf(sys.version_info < (3, 11), "tomllib needs Python 3.11+")
     def test_codex_agent_name_description_and_read_only_notice_are_checked(self) -> None:

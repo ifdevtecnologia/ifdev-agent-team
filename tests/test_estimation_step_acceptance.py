@@ -58,6 +58,15 @@ def estimate(role: str, minutes: float = 20, **extra: object) -> str:
     return line(rec="estimate", role=role, estimate_min=minutes, estimate_usd_eq=0.8, estimate_tokens=40000, **extra)
 
 
+def points(role: str, value: int = 3) -> str:
+    return line(rec="points", role=role, points=value)
+
+
+def report(role: str, minutes: float = 20, value: int = 3, **extra: object) -> list[str]:
+    """An estimator's report since issue #112: its estimate and its vote of the whole story."""
+    return [estimate(role, minutes, **extra), points(role, value)]
+
+
 def blocked(role: str, reason: str) -> str:
     return line(rec="estimate_blocked", role=role, blocked_reason=reason)
 
@@ -87,9 +96,10 @@ def role_list_errors(listed: list[str]) -> list[str]:
 
 
 def gate(requested_by: str, requested: list[str], reports: dict[str, list[str]]) -> list[str] | None:
-    """The step's checks and gate: the planning block once every requested role returned exactly one accepted
-    `estimate` of its own, re-serialized unchanged; None (the item stays in To Do, nothing is published) otherwise."""
-    accepted = []
+    """The step's checks and gate: the planning block once every requested role returned its accepted `estimate` and
+    `points`, re-serialized unchanged, followed by the votes and the story points (the median of votes that these tests
+    never make wide or tied); None (the item stays in To Do, nothing is published) otherwise."""
+    accepted, votes = [], []
 
     for role in requested:
         lines = reports.get(role)
@@ -97,14 +107,19 @@ def gate(requested_by: str, requested: list[str], reports: dict[str, list[str]])
         if lines is None or estimation_report_errors(lines, role):
             return None
 
-        record = json.loads(lines[0])
+        records = {record["rec"]: record for record in map(json.loads, lines)}
 
-        if record["rec"] != "estimate":
+        if "estimate" not in records:
             return None
 
-        accepted.append(line(**record))
+        accepted.append(line(**records["estimate"]))
+        votes.append(line(**records["points"]))
 
-    return planning_block(requested_by, accepted)
+    ordered = sorted(json.loads(vote)["points"] for vote in votes)
+    assert ordered[(len(ordered) - 1) // 2] == ordered[len(ordered) // 2], "these tests use votes with one median"
+
+    return planning_block(requested_by, [*accepted, *votes, line(rec="story_points", points=ordered[len(ordered) // 2],
+                                                                  basis="median")])
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -142,10 +157,10 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
         # With a product owner: the package expects security-reviewer, and qa applies.
         self.requested = ["dev", "reviewer", "security-reviewer", "qa"]
         self.reports = {
-            "dev": [estimate("dev", 45, assumption="assumes_reuse")],
-            "reviewer": [estimate("reviewer", 12)],
-            "security-reviewer": [estimate("security-reviewer", 10, assumption="assumes_unfamiliar_area")],
-            "qa": [estimate("qa", 25.5, assumption="assumes_existing_tests")],
+            "dev": report("dev", 45, assumption="assumes_reuse"),
+            "reviewer": report("reviewer", 12),
+            "security-reviewer": report("security-reviewer", 10, 5, assumption="assumes_unfamiliar_area"),
+            "qa": report("qa", 25.5, assumption="assumes_existing_tests"),
         }
 
     def test_ac11_ac13_each_report_is_one_line_of_its_started_role(self) -> None:
@@ -165,7 +180,7 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
         self.assertEqual([error for raw in block for error in parse_line(raw)[1]], [])
         self.assertEqual(block_layout_errors(block), [])
         # Never fill in, round or adjust a number: each published estimate equals its report.
-        self.assertEqual([json.loads(raw) for raw in block[1:]],
+        self.assertEqual([json.loads(raw) for raw in block[1:1 + len(self.requested)]],
                          [json.loads(self.reports[role][0]) for role in self.requested])
 
     def test_ac24_any_blocked_missing_or_rejected_estimate_keeps_the_item_in_to_do(self) -> None:
@@ -185,11 +200,11 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
         first_round = {**self.reports, "qa": [blocked("qa", "ambiguous_criteria")]}
         self.assertIsNone(gate("po", self.requested, first_round))
 
-        revised = {role: [estimate(role, 30)] for role in self.requested}
+        revised = {role: report(role, 30) for role in self.requested}
         block = gate("po", self.requested, revised)
 
         self.assertEqual(block_layout_errors(block), [])
-        self.assertEqual({json.loads(raw)["role"] for raw in block[1:]}, set(self.requested))
+        self.assertEqual({json.loads(raw)["role"] for raw in block[1:1 + len(self.requested)]}, set(self.requested))
         self.assertNotIn("estimate_blocked", "".join(block))
 
     def test_ac16_ac23_without_a_product_owner_the_dev_list_is_checked_without_rewriting(self) -> None:
@@ -200,7 +215,7 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
         self.assertNotEqual(role_list_errors(["reviewer", "architect"]), [])
         self.assertNotEqual(role_list_errors(["reviewer", "dev"]), [])
 
-        block = gate("dev", ["dev", "reviewer"], {"dev": [estimate("dev")], "reviewer": [estimate("reviewer")]})
+        block = gate("dev", ["dev", "reviewer"], {"dev": report("dev"), "reviewer": report("reviewer")})
         self.assertEqual(block_layout_errors(block), [])
         self.assertEqual(json.loads(block[0])["requested_by"], "dev")
 
@@ -243,7 +258,7 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
     def test_ac5_ac30_a_second_planning_block_never_rewrites_the_estimates(self) -> None:
         planning = gate("po", self.requested, self.reports)
         # A re-estimate after a scope change, published by mistake.
-        late = gate("dev", ["dev"], {"dev": [estimate("dev", 200)]})
+        late = gate("dev", ["dev"], {"dev": report("dev", 200)})
 
         kept, counts = reconstruct([planning, late])
 
@@ -251,7 +266,7 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
         self.assertEqual(planned_estimates(kept)["dev"]["estimate_min"], 45)
 
     def test_ac7_the_main_agent_as_dev_counts_as_the_dev_run(self) -> None:
-        planning = gate("dev", ["dev", "reviewer"], {"dev": [estimate("dev")], "reviewer": [estimate("reviewer")]})
+        planning = gate("dev", ["dev", "reviewer"], {"dev": report("dev"), "reviewer": report("reviewer")})
         cycle = [CYCLE_1, invocation("dev", 1, "complete", dev_by_main=True), invocation("reviewer", 1, "no_findings")]
 
         kept, _ = reconstruct([planning, cycle])
