@@ -60,8 +60,8 @@ AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: 
 PROPOSAL = "".join(f"## {number}. {title}\n\nSynthetic text of section {number}.\n\n"
                    for number, title in enumerate(sa_answer.ARCHITECT_SECTIONS, 1))
 # Escaped so that the source holds no invisible or bidirectional character.
-BIDI = "‮"
-ZERO_WIDTH = "​"
+BIDI = "\u202e"
+ZERO_WIDTH = "\u200b"
 
 
 def role_finding(**fields: Any) -> dict[str, Any]:
