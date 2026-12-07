@@ -9,6 +9,9 @@
   3, 4, 5, 9, 10 and 12), and the tests it proposes when `Testing may write new tests` is ticked.
 - **Related:** 0009, amendment of 2026-12-06 (issue #112): `plan` also says how the conducting AI applies each
   phase's model and effort to its roles; the second validation itself is unchanged.
+- **Amended by:** 0010 (issue #113, accepted by the owner on 2026-12-07): role runs read role definitions at run
+  time, a second validation by the AI that runs the phase's roles is `phase_ai`, and records of role runs.
+- **Related:** [0010](0010-phase-in-another-ai.md), Review and Architecture phases run by another AI.
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).
 - **Approval:** the owner approved this decision on 2026-12-01, after changing the proposal: the second AI works on the real repository, read-only, instead of a filtered copy. Starting its process in a scratch directory (decision 5) is the architect's reading of that answer.

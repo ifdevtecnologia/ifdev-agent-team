@@ -206,6 +206,19 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `on`, both are visible on the issue. Readers accept the `architect` basis only when the `architect`
   voted, and `upper_middle` only when it did not. See the skill's `references/estimation.md` and decision
   record 0006.
+- Review and Architecture phases run by Codex with Claude Code conducting: a `- Review: Codex` or
+  `- Architecture: Codex` phase line (with or without a model and an effort) now makes Codex do the
+  work of that phase's roles (the reviewer and the specialized reviewers, the architect and the
+  architecture-reviewer) in place of Claude Code's subagents, in an allowed project, through the new
+  `second_ai.py run --kind role --role <role>`. Each run sends the toolkit's own definition of the role
+  and the rules it cites, read-only, behind the same gates as a second validation. The main agent
+  verifies every finding, and a role whose run found nothing (or only refused findings) also runs on
+  Claude before the gate opens; when a run does not happen, it asks you before running the role on
+  Claude. `plan` reports such a phase as `another_ai` with its readiness and whether its runs may go
+  in parallel; a second validation by the same AI does not run (`phase_ai`); `check` says when such a
+  line runs; the consent text now also describes what a role run sends, and a project you already
+  allowed is not asked again. Other phases with another AI, and Codex conducting, stay not supported.
+  See `docs/second-ai.md`, the `second-ai` skill's `references/phase-runs.md` and decision record 0010.
 
 ### Changed
 - Toolkit settings check: a Claude phase line with a model alias or an effort is reported as

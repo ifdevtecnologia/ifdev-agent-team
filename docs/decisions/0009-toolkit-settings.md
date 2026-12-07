@@ -12,6 +12,8 @@
   `Testing` line of `## Second validation` runs.
 - **Amended by:** the amendment of 2026-12-06 (issue #112, accepted by the owner on 2026-12-06): a phase's
   model and effort apply when Claude conducts, and the effort `auto` follows the task's story points.
+- **Amended by:** 0010 (issue #113, accepted by the owner on 2026-12-07): a Review or Architecture phase line that
+  names another AI runs that phase's roles in place of the conducting AI's.
 
 ## Context
 
