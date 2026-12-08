@@ -965,8 +965,15 @@ def check_retired_items(
 
     "Gone" means absent from the inventory: Git-ignored leftovers such as `__pycache__/` stay
     on disk after the tracked files are removed and are not toolkit content. Below a
-    compatibility link the inventory lists the link's target instead, so the path itself counts."""
+    compatibility link the inventory lists the link's target instead, so the path itself counts.
+
+    A destination may repeat with different old sources (install.sh groups them by destination),
+    but an identical entry would be planned twice."""
+    seen: set[tuple[str, ...]] = set()
     for source, destination in parse_item_array(texts, "RETIRED_ITEMS", report):
+        if (source, destination) in seen:
+            report.add(MANAGED_ITEMS_FILE, f"retired entry '{source}|{destination}' is listed more than once")
+        seen.add((source, destination))
         through_link = reached_through_compat_link(source) and os.path.lexists(root / source)
         if through_link or has_inventoried_content(source, candidates):
             report.add(MANAGED_ITEMS_FILE, f"retired source '{source}' still exists in the checkout")

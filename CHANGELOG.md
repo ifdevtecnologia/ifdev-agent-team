@@ -332,6 +332,12 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   issue; blocked reasons are never published. The `dev`, `devops`, `reviewer`, `qa`, specialized
   reviewer, `po` and `analyst` definitions point to the skill's `references/estimation.md`. With
   `process-metrics: off`, the flow and the board stay as before.
+- `install.sh` and `uninstall.sh` handle a retired path listed under more than one old source (for
+  example an agent's former `claude/agents/` source and its `dist/` source) as one path: a link to
+  either source is removed and reported once, without a misleading "kept retired path" line for
+  the other source, a retired Codex agent copy is removed or kept once, and a file of yours at that
+  path is reported once as kept. Nothing else becomes removable: only an exact link to this
+  checkout or an unmodified copy the installer recorded.
 
 ### Upgrade
 1. `git pull`, then rerun `./scripts/install.sh` (it is idempotent) to link the new

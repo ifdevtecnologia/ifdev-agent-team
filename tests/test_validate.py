@@ -610,6 +610,19 @@ class ManagedItemsTests(ValidatorTestCase):
         )
         self.assert_passes()
 
+    def test_a_repeated_retired_entry_fails_and_a_repeated_destination_passes(self) -> None:
+        # Decision record 0011, decision 11: install.sh groups a destination listed under several old sources.
+        dist_source = '"dist/claude/agents/senior-reviewer.md|.claude/agents/senior-reviewer.md"'
+        self.replace(self.COMMON, self.RETIRED_ITEM, self.RETIRED_ITEM + "\n  " + dist_source)
+        self.assert_passes()
+
+        self.replace(self.COMMON, dist_source, dist_source + "\n  " + self.RETIRED_ITEM)
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.COMMON, "retired entry 'claude/agents/senior-reviewer.md|.claude/agents/senior-reviewer.md' is listed more than once")
+        self.assertEqual(output.count("is listed more than once"), 1, output)
+
     def test_empty_retired_items_array_passes(self) -> None:
         content = (self.root / self.COMMON).read_text(encoding="utf-8")
         start = content.index("RETIRED_ITEMS=(")
