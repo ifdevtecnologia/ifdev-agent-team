@@ -162,7 +162,7 @@ class PlacementTests(unittest.TestCase):
 
         self.assertEqual(list(steps)[1:3], ["Architect", "UX designer"])
         self.assertIn(PLACEMENT, architect)
-        self.assertLess(architect.index(PLACEMENT), architect.index("The main agent takes the blocking questions of both"))
+        self.assertLess(architect.index(PLACEMENT), architect.index("The blocking questions of both are handled as for the Analyst"))
         self.assertLess(architect.index("skip it for changes that follow the existing architecture"),
                         architect.index(PLACEMENT))
 
@@ -174,8 +174,9 @@ class PlacementTests(unittest.TestCase):
     def test_ac3_runs_in_a_fresh_context_and_is_a_global_agent(self) -> None:
         instructions = read(INSTRUCTIONS)
 
-        self.assertIn("Analyst, Architect, Architecture reviewer, UX designer,", instructions)
-        self.assertRegex(instructions, rf"- Global skills: [^\n]*`architect` \([^)]*\), `{ROLE}` \(read-only review")
+        # Issue #141: every role runs in a fresh context, and the agent list keeps the names only.
+        self.assertIn("Every role runs in its own fresh context.", instructions)
+        self.assertRegex(instructions, rf"- Global skills: [^\n]*Global agents: [^\n]*`architect`, `{ROLE}`, ")
 
     def test_ac3_ac4_generated_instructions_carry_the_placement(self) -> None:
         for path in GENERATED_INSTRUCTIONS:

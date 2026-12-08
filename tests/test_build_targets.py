@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -169,6 +170,237 @@ ONE_OFF_WORDING = {
         ),
     ),
 }
+# Issue #141: the main agent only orchestrates and the dev delivers; the always-loaded text is shorter.
+ISSUE_141_INSTRUCTIONS = (
+    (
+        'The main agent orchestrates, owns the plan and the delivery, and relays the findings.',
+        'The main agent only orchestrates (see **Main agent**).',
+    ),
+    (
+        (
+            'Product owner, Metrics analyst, Analyst, Architect, Architecture reviewer, UX designer, Visual '
+            'designer, Debugger, Reviewer and QA always run in their own fresh context.'
+        ),
+        'Every role runs in its own fresh context.',
+    ),
+    (
+        (
+            'the `po` agent turns it into epics and user stories with story-level acceptance criteria, '
+            'priorities with their reasons and a release cut,'
+        ),
+        (
+            'the `po` agent turns it into epics and user stories with acceptance criteria, reasoned priorities '
+            'and a release cut,'
+        ),
+    ),
+    (
+        (
+            'The main agent takes the blocking questions of both to the user before implementing, handled as for '
+            'the Analyst.'
+        ),
+        'The blocking questions of both are handled as for the Analyst.',
+    ),
+    (
+        (
+            'and the main agent or the Dev records it where the project keeps decision records, with its status '
+            'changed from proposed to accepted'
+        ),
+        'and the Dev records it where the project keeps decision records, with its status set to accepted',
+    ),
+    (
+        (
+            'into flows, a screen inventory with every state, interaction and accessibility notes, copy and, '
+            'when asked, a low/mid-fidelity prototype,'
+        ),
+        (
+            'into flows, screens with every state, interaction and accessibility notes, copy and, when asked, a '
+            'prototype,'
+        ),
+    ),
+    (
+        'changes without a user interface, and say so',
+        'changes without an interface, and say so',
+    ),
+    (
+        (
+            'The main agent takes its blocking questions to the user before implementing; if the user is not '
+            'available, record them, continue only with the screens or slices they do not block and report '
+            'PARTIAL, or BLOCKED when nothing can proceed.'
+        ),
+        'Its blocking questions are handled as for the Analyst, by screens or slices.',
+    ),
+    (
+        (
+            'the `designer` agent proposes distinct options with their rationale, an SVG master and raster '
+            'previews checked at small sizes and on light and dark grounds, and flags font and asset licensing, '
+            'writing only design files in the location the main agent names; its blocking questions are handled '
+            'as for the `ux` agent. When both apply, run the `designer` first so the `ux` agent works from the '
+            'confirmed identity. The confirmed identity guides'
+        ),
+        (
+            'the `designer` agent proposes options with their rationale, writing only design files in the '
+            'location the main agent names, before the `ux` agent when both apply; its blocking questions are '
+            'handled as for the `ux` agent, and the confirmed identity guides'
+        ),
+    ),
+    (
+        (
+            'following the confirmed architecture decision, design and visual identity when the Architect, the '
+            'UX designer and the visual designer ran,'
+        ),
+        'following the confirmed decision, design and visual identity when they exist,',
+    ),
+    (
+        'The main agent may implement itself; it then holds the Dev role. ',
+        '',
+    ),
+    (
+        (
+            '(or, when the change spans application and infrastructure, works with the `dev` agent on separate '
+            'slices, in sequence or on disjoint files)'
+        ),
+        (
+            '(or, when the change spans application and infrastructure, splits it with the `dev` agent into '
+            'separate slices)'
+        ),
+    ),
+    (
+        'before the main agent delivers them with the change.',
+        (
+            'before the delivery.\n7. **Delivery**: then a `dev` delivery invocation, as the `git-workflow` rule '
+            "says. The item's status follows each delivery result as that rule maps it. When the Dev reports "
+            "`checks not registered`, the main agent waits as its tool's notes say: with checks, it starts one "
+            '`dev` invocation to continue the delivery, never a second; with none, the result is `no checks`.'
+        ),
+    ),
+    (
+        (
+            'Fix material findings from the reviewers and QA (via Dev or directly), rerun the affected checks '
+            'and, when the fix is not trivial, ask the role that raised the finding to confirm.'
+        ),
+        (
+            'The Dev fixes material findings from the reviewers and QA and reruns the affected checks; when the '
+            'fix is not trivial, the role that raised the finding confirms it.'
+        ),
+    ),
+    (
+        'If an agent is unavailable (for example the installer was not rerun after an update), report it',
+        'If an agent is unavailable, report it',
+    ),
+    (
+        'do not replace them.\n\n**Process metrics.**',
+        (
+            'do not replace them.\n\n**Main agent.** It runs the `second-ai` plan, starts each role with its '
+            'hand-off, takes blocking questions to the user, keeps the issue and the board, publishes the '
+            'process records described below, consolidates the findings and writes the final report. Every '
+            "change to a task file (code, tests, configuration, documentation, decision records, the project's "
+            "instructions) is made by a role. Before moving on or delivering, it verifies each role's relevant "
+            'claims (checks passed, files changed, findings fixed, pull request and check state) with read-only '
+            "evidence: the diff, logs on disk, the pull request's checks or a check-only command that leaves "
+            '`git status` and file contents unchanged. A claim that does not hold goes back to the role that '
+            'made it; the main agent never fixes it. The final report separates what was verified from what was '
+            'only reported.\n\n**Process metrics.**'
+        ),
+    ),
+    (
+        '`second-ai` (second review by another AI) and the stack skills',
+        "`second-ai` (second review by another AI), `delivery` (the Dev's delivery) and the stack skills",
+    ),
+    (
+        (
+            'Global agents: `po` (user stories, backlog and prioritization, product files only), '
+            '`metrics-analyst` (metrics, instrumentation and experiments, analytics documents only), `analyst` '
+            '(read-only requirements analysis), `architect` (read-only technical decisions), '
+            "`architecture-reviewer` (read-only review of the architect's proposal), `ux` (UX design and "
+            'prototypes, design files only), `designer` (logos, visual identity and brand assets, design files '
+            'only), `debugger` (read-only root-cause investigation), `dev` (implementation), `devops` (CI/CD, '
+            'infrastructure and observability, local verification only), `tech-writer` (documentation files '
+            'only), `reviewer` (independent read-only review), `ux-reviewer`, `security-reviewer`, '
+            '`api-reviewer`, `privacy-reviewer`, `db-reviewer` and `performance-reviewer` (specialized read-only '
+            'reviews) and `qa` (independent verification and acceptance tests, test files only).'
+        ),
+        (
+            'Global agents: `po`, `metrics-analyst`, `analyst`, `architect`, `architecture-reviewer`, `ux`, '
+            '`designer`, `debugger`, `dev`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, '
+            '`security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer` and '
+            "`qa`; each agent's description says what it does and may write."
+        ),
+    ),
+)
+ISSUE_141_AGENTS = {
+    'agents/dev.md': (
+        (
+            '## How to work\n\n1.',
+            (
+                '## How to work\n\nIn a delivery invocation, which the prompt names, follow the `delivery` skill in '
+                'place of the steps below.\n\n1.'
+            ),
+        ),
+        (
+            (
+                '- Delivery belongs to the main agent: commits, pushes, pull requests, deploys, remote migrations '
+                'and any change to external services are out of this role.'
+            ),
+            (
+                '- Commit, push and open pull requests only in a delivery invocation, as the `git-workflow` rule '
+                'authorizes and the `delivery` skill describes. Never deploy, apply or migrate anything remote, and '
+                'make no other change to external services.'
+            ),
+        ),
+        (
+            '## Output\n\nWhat changed',
+            (
+                '## Output\n\nIn a delivery invocation, the report the `delivery` skill defines, still ending with the '
+                'record block your prompt asks for, when it asks for one. Otherwise, what changed'
+            ),
+        ),
+    ),
+    'agents/qa.md': (
+        (
+            '## Acceptance tests\n',
+            (
+                'When the hand-off includes test files that the second AI proposed and the Reviewer approved, run '
+                'the steps it gives (the hash check, the accept file in its private directory and the `apply` '
+                'command) before step 5, report what they wrote and run those files without rewriting them.\n\n## '
+                'Acceptance tests\n'
+            ),
+        ),
+        (
+            '- Delivery belongs to the main agent: no commits, pushes or pull requests.',
+            '- Delivery belongs to the Dev role: no commits, pushes or pull requests.',
+        ),
+    ),
+    'agents/devops.md': (
+        (
+            (
+                "These belong to the main agent with the user's explicit authorization for that operation and "
+                'destination.'
+            ),
+            (
+                "They are out of this role and need the user's explicit authorization for that operation and "
+                'destination.'
+            ),
+        ),
+        (
+            '- Delivery belongs to the main agent: no commits, pushes or pull requests.',
+            (
+                '- No commits, pushes or pull requests: a fresh `dev` delivery invocation delivers your change, even '
+                'in the Dev role, and follows its checks.'
+            ),
+        ),
+    ),
+}
+# Frontmatter edits since decision record 0004, applied to the old frontmatter.
+FRONTMATTER_WORDING = {
+    "agents/dev.md": (
+        # Issue #141: the dev delivers in a delivery invocation and waits for checks with the Monitor tool.
+        ('local checks, without delivering it. Use as', (
+            'local checks and, in a separate delivery invocation after review and QA, commits, pushes, opens the '
+            'pull request and follows its checks. Use as'
+        )),
+        ("tools: Read, Glob, Grep, Bash, Write, Edit\n", "tools: Read, Glob, Grep, Bash, Write, Edit, Monitor\n"),
+    ),
+}
 # Agents created after decision record 0004, with no old file to compare: each is generated like the others.
 AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md"}
 for _agent, (_pointer, _heading) in POINTERS.items():
@@ -176,6 +408,27 @@ for _agent, (_pointer, _heading) in POINTERS.items():
         *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
         (f"\n\n## {_heading}\n", f"\n\n{_pointer}\n\n## {_heading}\n"),
     )
+ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS)
+# Issue #141: the roles that write files leave their delivery to a `dev` delivery invocation.
+for _agent in ("designer", "metrics-analyst", "po", "tech-writer", "ux"):
+    ISSUE_141_AGENTS[f"agents/{_agent}.md"] = (
+        ("- Delivery belongs to the main agent: no ", "- A `dev` delivery invocation delivers your files; you make no "),
+    )
+# Issue #141, QA cycle 3: the Dev alone writes the decision record.
+ISSUE_141_AGENTS["agents/architect.md"] = (
+    ("The main agent or the Dev writes the decision record", "The Dev writes the decision record"),
+)
+for _rel, _edits in ISSUE_141_AGENTS.items():
+    ONE_OFF_WORDING[_rel] = (*ONE_OFF_WORDING.get(_rel, ()), *_edits)
+
+
+def edited_frontmatter(rel: str, head: str) -> str:
+    """The old frontmatter of <rel> with the FRONTMATTER_WORDING edits, each found exactly once."""
+    for old, new in FRONTMATTER_WORDING.get(rel, ()):
+        if head.count(old) != 1:
+            raise AssertionError(f"frontmatter edit source not found once in {rel}: {old!r}")
+        head = head.replace(old, new)
+    return head
 
 
 class GoldenTest(unittest.TestCase):
@@ -208,7 +461,7 @@ class GoldenTest(unittest.TestCase):
             with self.subTest(agent=name):
                 old = git_show(PRE_0004_COMMIT, f"claude/agents/{name}").decode("utf-8")
                 new = (REPO_ROOT / f"dist/claude/agents/{name}").read_text(encoding="utf-8")
-                self.assertEqual(frontmatter(new), frontmatter(old))
+                self.assertEqual(frontmatter(new), edited_frontmatter(f"agents/{name}", frontmatter(old)))
 
     def test_the_adapter_comes_first_and_every_agent_ends_with_the_footer(self) -> None:
         self.assertTrue(self.adapter.strip() and self.footer.strip(), "the Claude adapter and footer are empty")
@@ -229,7 +482,11 @@ class GoldenTest(unittest.TestCase):
             self.assertTrue(text.startswith(prefix), "the adapter does not come first")
             return text[len(prefix) :]
         suffix = "\n\n" + self.footer
-        self.assertTrue(text.endswith(suffix), f"{rel} does not end with the footer")
+        addendum = REPO_ROOT / "targets/claude" / rel
+        if addendum.is_file():
+            # Decision record 0011: a role addendum sits between the body and the footer.
+            suffix = "\n\n" + addendum.read_text(encoding="utf-8").rstrip("\n") + suffix
+        self.assertTrue(text.endswith(suffix), f"{rel} does not end with its addendum and the footer")
         return text[: -len(suffix)] + "\n"
 
     def test_bodies_differ_from_the_old_files_only_by_the_listed_wording_edits(self) -> None:
@@ -245,7 +502,7 @@ class GoldenTest(unittest.TestCase):
                     body, count = re.subn(pattern, replacement, body)
                     if count:
                         unused.discard(pattern)
-                self.assertEqual(self.generated_body(rel), head + body)
+                self.assertEqual(self.generated_body(rel), edited_frontmatter(rel, head) + body)
         self.assertEqual(unused, set(), "wording edits that no file needs")
         self.assertEqual(set(ONE_OFF_WORDING) - set(names), set(), "one-off edits for files that are not generated")
 
@@ -598,6 +855,119 @@ class CommittedCodexOutputTests(unittest.TestCase):
     def test_the_codex_adapter_and_footer_stay_small(self) -> None:
         self.assertLess(len((REPO_ROOT / "targets/codex/adapter.md").read_bytes()), 1024)
         self.assertLessEqual(len((REPO_ROOT / "targets/codex/agent-footer.md").read_text(encoding="utf-8").splitlines()), 3)
+
+
+class RoleAddendumTests(GeneratorTestCase):
+    """Decision record 0011: `targets/<tool>/agents/<role>.md` reaches only that role, before the footer, and
+    CLAUDE_EXTRA_TOOLS adds tools to one writer role in the Claude target only."""
+
+    def without_addenda(self) -> None:
+        for target in ("claude", "codex"):
+            shutil.rmtree(self.root / "targets" / target / "agents", ignore_errors=True)
+
+    def test_an_addendum_reaches_only_its_role_in_both_targets_before_the_footer(self) -> None:
+        self.without_addenda()
+        self.write("targets/claude/agents/qa.md", "Claude addendum for qa.\n")
+        self.write("targets/codex/agents/qa.md", "Codex addendum for qa.\n")
+
+        self.assertEqual(self.run_cli().returncode, 0)
+
+        claude_footer = (self.root / "targets/claude/agent-footer.md").read_text(encoding="utf-8")
+        claude_qa = (self.root / "dist/claude/agents/qa.md").read_text(encoding="utf-8")
+        self.assertTrue(claude_qa.endswith("\n\nClaude addendum for qa.\n\n" + claude_footer))
+        codex_footer = (self.root / "targets/codex/agent-footer.md").read_text(encoding="utf-8")
+        codex_qa = parse_toml(self, (self.root / "dist/codex/agents/qa.toml").read_text(encoding="utf-8"))
+        self.assertTrue(codex_qa["developer_instructions"].endswith("\n\nCodex addendum for qa.\n\n" + codex_footer))
+        for path in sorted((self.root / "dist").rglob("*")):
+            if path.is_file() and path.stem != "qa":
+                with self.subTest(file=path.name):
+                    self.assertNotIn("addendum for qa", path.read_text(encoding="utf-8"))
+
+    def test_without_addenda_the_agents_are_generated_as_before(self) -> None:
+        self.without_addenda()
+        self.assertEqual(self.run_cli().returncode, 0)
+        dev = (self.root / "dist/claude/agents/dev.md").read_text(encoding="utf-8")
+        footer = (self.root / "targets/claude/agent-footer.md").read_text(encoding="utf-8")
+        source = (self.root / "core/agents/dev.md").read_text(encoding="utf-8")
+
+        self.assertEqual(dev, build_targets.join_sections(build_targets.claude_agent("core/agents/dev.md", source, ""), footer))
+        agents = [p for target in ("claude", "codex") for p in (self.root / "dist" / target / "agents").iterdir()]
+        self.assertNotIn("gh pr checks", "".join(p.read_text(encoding="utf-8") for p in agents))
+
+    def test_an_empty_addendum_adds_nothing(self) -> None:
+        before = self.tree()
+        self.without_addenda()
+        self.write("targets/claude/agents/dev.md", "")
+        self.write("targets/codex/agents/dev.md", "\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+        after = self.tree()
+        self.without_addenda()
+        self.assertEqual(self.run_cli().returncode, 0)
+
+        self.assertEqual(after, self.tree())
+        self.assertNotEqual(before, after)
+
+    def test_check_reports_a_stale_addendum_and_rebuilding_is_deterministic(self) -> None:
+        self.write("targets/codex/agents/dev.md", "Changed addendum.\n")
+
+        result = self.run_cli("--check")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ERROR dist/codex/agents/dev.toml: generated file is stale", result.stdout)
+        self.assertNotIn("dist/claude/agents/dev.md", result.stdout)
+        self.assertEqual(self.run_cli().returncode, 0)
+        first = self.tree()
+        shutil.rmtree(self.root / "dist")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self.assertEqual(self.tree(), first)
+
+    def test_an_addendum_for_a_role_without_a_source_fails_and_writes_nothing(self) -> None:
+        before = self.tree()
+        self.write("targets/claude/agents/unknown-role.md", "Orphan.\n")
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("targets/claude/agents/unknown-role.md: addendum for a role without a source", result.stderr)
+        self.assertEqual(self.tree(), before)
+
+    def test_an_addendum_for_a_role_whose_source_is_read_only_fails_and_writes_nothing(self) -> None:
+        # Review finding E: the source's `read_only: true` refuses an addendum in either target.
+        source = self.root / "core/agents/tech-writer.md"
+        source.write_text(source.read_text(encoding="utf-8").replace("read_only: false", "read_only: true", 1), encoding="utf-8")
+        for target in ("claude", "codex"):
+            with self.subTest(target=target):
+                self.write(f"targets/{target}/agents/tech-writer.md", "Synthetic addendum.\n")
+                before = self.tree()
+
+                result = self.run_cli()
+
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f"targets/{target}/agents/tech-writer.md: addendum for the read-only role of "
+                              "core/agents/tech-writer.md", result.stderr)
+                self.assertEqual(self.tree(), before)
+                (self.root / f"targets/{target}/agents/tech-writer.md").unlink()
+
+    def test_the_monitor_tool_goes_only_to_the_claude_dev(self) -> None:
+        self.assertEqual(build_targets.CLAUDE_EXTRA_TOOLS, {"dev": ("Monitor",)})
+        for path in sorted((REPO_ROOT / "dist/claude/agents").glob("*.md")):
+            with self.subTest(agent=path.name):
+                tools = next(line for line in path.read_text(encoding="utf-8").split("\n") if line.startswith("tools:"))
+                self.assertEqual("Monitor" in tools, path.stem == "dev")
+        self.assertEqual(
+            "tools: Read, Glob, Grep, Bash, Write, Edit, Monitor",
+            next(line for line in (REPO_ROOT / "dist/claude/agents/dev.md").read_text(encoding="utf-8").split("\n")
+                 if line.startswith("tools:")),
+        )
+        for path in sorted((REPO_ROOT / "dist/codex/agents").glob("*.toml")):
+            with self.subTest(agent=path.name):
+                self.assertNotIn("Monitor tool", path.read_text(encoding="utf-8"))
+
+    def test_extra_tools_for_a_read_only_role_are_refused(self) -> None:
+        source = (REPO_ROOT / "core/agents/reviewer.md").read_text(encoding="utf-8")
+        with mock.patch.dict(build_targets.CLAUDE_EXTRA_TOOLS, {"reviewer": ("Monitor",)}):
+            with self.assertRaisesRegex(build_targets.BuildError, "a read-only role cannot get extra tools"):
+                build_targets.claude_agent("core/agents/reviewer.md", source, "")
 
 
 if __name__ == "__main__":

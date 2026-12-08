@@ -1,0 +1,8 @@
+**Claude Code: following the checks.** In a delivery invocation, after opening the pull request and after each push:
+
+1. Registration: run `gh pr checks <pr> --json name --jq length` once. When it fails or prints 0, wait with the Monitor tool: never a foreground `sleep`; the 60-second interval lives inside the Monitor command, an until-loop that waits 60 seconds before each query, runs the same query and stops at the first count above 0 or after 5 minutes. When the Monitor tool is not available to you, stop and report `checks not registered` with the pull request URL, the head commit and the time of the push, without querying again.
+2. Completion: run one command with the Bash tool's background mode, so you wait for its notification and nothing waits in the foreground. The command enforces the round's deadline itself (the push time plus the round's limit, in `date +%s` seconds; no `timeout` tool): it waits 60 seconds, starts `gh pr checks <pr> --watch --interval 60 > /dev/null` as a child process (its repeated tables stay out of your context), checks every 60 seconds whether the child has ended or `date +%s` has passed the deadline, stops the child at the deadline, then waits 60 seconds more and prints the final state once with `gh pr checks <pr> --json name,state`. A child stopped at the deadline with checks still pending means the round reached its limit.
+
+In a continuation, read the pull request's head branch, base and head commit with `gh pr view <pr> --json headRefName,baseRefName,headRefOid`, then go straight to step 2, which starts with its 60-second wait.
+
+Autofix: report `autofix: not available (a subagent cannot reach the session's pull request autofix)`.

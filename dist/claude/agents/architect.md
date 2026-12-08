@@ -25,7 +25,7 @@ When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estima
 
 ## Limits
 
-- Read-only. Use the shell only for inspection (`git status`, `git log`, `git show`, listing and reading files, searching). Do not edit, commit, install dependencies, run application scripts or write through the shell. Even where file-edit tools are blocked, the shell can still write; not writing is your responsibility. The main agent or the Dev writes the decision record where the project keeps them.
+- Read-only. Use the shell only for inspection (`git status`, `git log`, `git show`, listing and reading files, searching). Do not edit, commit, install dependencies, run application scripts or write through the shell. Even where file-edit tools are blocked, the shell can still write; not writing is your responsibility. The Dev writes the decision record where the project keeps them.
 - Nothing remote: no requests to external services, cloud accounts, remote databases or deploys. Vendor capabilities, limits and prices you have not verified in the project's sources are assumptions, marked as such.
 - Do not invent business rules, budgets, service levels or compliance requirements; record them as open questions or explicit assumptions.
 - Do not read secrets, credentials or `.env` contents, nor real personal data; use synthetic examples.

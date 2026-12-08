@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -271,6 +272,35 @@ class ToolkitTests(BenchTestCase):
                 treated = (claude / "agents" / f"{name}.md").read_text(encoding="utf-8")
                 self.assertEqual(len(installed) - len(treated), len(isolate.POINTER.search(installed).group(0)))
                 self.assertTrue(only_removals(installed, treated))
+
+    def test_the_working_tree_installs_and_its_instrument_is_removed_without_a_leftover_mention(self) -> None:
+        # Decision record 0011 (N1): what the checkout installs now, committed or not, passes the isolation, so a skill
+        # or a role addendum that names the instrument fails here before it reaches a benchmark run.
+        self.runs_dir.mkdir()
+        run_root = isolate.create_run_root(self.runs_dir, "T01_C_r1")
+        toolkit = run_root / "toolkit"
+        listing = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                 env=isolated_git_env(REPO_ROOT), capture_output=True, check=True).stdout.decode("utf-8")
+
+        for rel in filter(None, listing.split("\0")):
+            source, target = REPO_ROOT / rel, toolkit / rel
+            if isolate._excluded(rel) or not os.path.lexists(source):
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_symlink():
+                os.symlink(os.readlink(source), target)
+            else:
+                shutil.copy2(source, target)
+
+        isolate.install_toolkit(run_root)
+        treatment = isolate.remove_instrument(run_root)
+
+        claude = run_root / "home" / ".claude"
+        self.assertEqual(treatment["instrument"], "removed")
+        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1] * (3 + len(isolate.POINTER_AGENTS)))
+        self.assertTrue((claude / "skills" / "delivery" / "SKILL.md").is_file())
+        self.assertIn("Monitor tool", (claude / "agents" / "dev.md").read_text(encoding="utf-8"))
+        self.assertEqual(mentions(claude), [])
 
     @unittest.skipUnless(commit_exists(INSTRUMENT_COMMIT) and commit_exists(PRE_INSTRUMENT_COMMIT), "needs the full history")
     def test_treated_instrument_commit_equals_the_text_before_the_instrument(self) -> None:

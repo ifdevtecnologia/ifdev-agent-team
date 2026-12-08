@@ -778,7 +778,9 @@ class DocumentationTests(unittest.TestCase):
                      "native code (`ctypes`, `dlopen`)", "long opaque literals", "`pytest_plugins`, Go `init` or `TestMain`",
                      "identifiers with non-ASCII characters", "rejects it when unsure",
                      # F27
-                     "check that the SHA-256 of each file it approved equals that file's `sha256` in the result's `files`",
+                     "check that the SHA-256 of each file the `reviewer` approved equals that file's `sha256` in the result's `files`",
+                     # #141: the qa agent runs the steps, the main agent only relays them
+                     "hand the `qa` agent the staging `directory`", "which you only relay",
                      "`{\"manifest\": \"<the result's manifest>\", \"paths\": [<the approved paths>]}`",
                      "apply --conductor <ai> --repo <working tree> --staged <directory> --accept <file>",
                      "A rejected file is dropped, never edited or rewritten", "Without an approved file, do not run `apply`",
@@ -786,10 +788,10 @@ class DocumentationTests(unittest.TestCase):
                      "`apply` removes the staging directory itself"):
             self.assertIn(part, section)
 
-        # The review comes before apply, and apply before the qa agent gets the files.
+        # The review comes before apply, and apply before the qa agent runs the files.
         self.assertLess(section.index("`reviewer` agent reviews them"), section.index("check that the SHA-256"))
         self.assertLess(section.index("check that the SHA-256"), section.index("run `python3 -I -S -B <engine> apply"))
-        self.assertLess(section.index("run `python3 -I -S -B <engine> apply"), section.index("Give the `qa` agent the files"))
+        self.assertLess(section.index("run `python3 -I -S -B <engine> apply"), section.index("The `qa` agent runs the files its `apply` wrote"))
         self.assertIn("Its `writing` is `true` when the user ticked \"Testing may write new tests\"", skill)
         self.assertNotIn("reported as not supported yet", skill)
         self.assertIn("A `leftover_staged` entry holds proposed tests that no `apply` removed: tell the user, who removes it "

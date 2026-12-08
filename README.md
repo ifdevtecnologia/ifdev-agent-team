@@ -17,7 +17,7 @@ One reviewed, versioned set of **global** defaults: a delivery process (Analyze 
 
 ## 🧭 How the team works
 
-The main agent orchestrates: it takes blocking questions to you, fixes findings and delivers. Dashed arrows lead to roles that run only when their criterion applies.
+The main agent only orchestrates: it takes blocking questions to you, starts every role and verifies their claims; it changes no file itself. Dashed arrows lead to roles that run only when their criterion applies.
 
 ```mermaid
 flowchart TD
@@ -32,7 +32,7 @@ flowchart TD
     reviewer[reviewer]
     specialized["ux-reviewer, security-reviewer, api-reviewer, privacy-reviewer, db-reviewer, performance-reviewer"]
     qa[qa]
-    pr["Pull request"]
+    pr["dev delivery: pull request and its checks"]
     merge(["Human review and merge"])
 
     request -.->|"stories, backlog, metrics"| po
@@ -72,7 +72,7 @@ Documentation-only or trivial changes stop at the Reviewer. The full criteria ar
 | 🧭 | [`ux`](core/agents/ux.md) | Flows, screen states, copy, prototypes | ✍️ design files only |
 | 🎨 | [`designer`](core/agents/designer.md) | Logos, visual identity, brand assets | ✍️ design files only |
 | 🐞 | [`debugger`](core/agents/debugger.md) | Reproduces a bug and finds the root cause | 👁️ |
-| 💻 | [`dev`](core/agents/dev.md) | Implements the change with its tests | ✍️ |
+| 💻 | [`dev`](core/agents/dev.md) | Implements the change with its tests; delivers it and follows its checks | ✍️ |
 | ⚙️ | [`devops`](core/agents/devops.md) | CI/CD, infrastructure, observability; verifies locally only | ✍️ |
 | 📝 | [`tech-writer`](core/agents/tech-writer.md) | Guides, references, runbooks, release notes | ✍️ documentation only |
 | ✅ | [`reviewer`](core/agents/reviewer.md) | Independent review of every diff | 👁️ |
@@ -84,7 +84,7 @@ Documentation-only or trivial changes stop at the Reviewer. The full criteria ar
 | ⚡ | [`performance-reviewer`](core/agents/performance-reviewer.md) | Hot paths, payloads, caching, cost | 👁️ |
 | 🧪 | [`qa`](core/agents/qa.md) | Verifies against the criteria, writes acceptance tests | ✍️ test files only |
 
-No role commits, pushes or deploys; delivery belongs to the main agent and follows the [Git workflow](core/rules/git-workflow.md).
+Only the `dev` commits, pushes and opens the pull request, in a separate delivery invocation after review and QA, and follows the pull request's checks with trivial fixes only, as the [Git workflow](core/rules/git-workflow.md) and the [`delivery`](core/skills/delivery/SKILL.md) skill describe. No role deploys.
 
 ## 🧰 Skills
 
@@ -96,6 +96,7 @@ No role commits, pushes or deploys; delivery belongs to the main agent and follo
 | [`e2e-testing`](core/skills/e2e-testing/SKILL.md) | Acceptance and end-to-end tests from acceptance criteria |
 | [`process-metrics`](core/skills/process-metrics/SKILL.md) | Process records for the task's issue, in the mode each project chooses ([on, local or off](docs/process-metrics.md)) |
 | [`second-ai`](core/skills/second-ai/SKILL.md) | Second review of the change by another AI, where your [toolkit settings](docs/second-ai.md) and the project allow it |
+| [`delivery`](core/skills/delivery/SKILL.md) | The Dev's delivery invocation: commits, pull request and its checks (read by the `dev`, never invoked on its own) |
 | [`web-dev`](core/skills/web-dev/SKILL.md), [`flutter-dev`](core/skills/flutter-dev/SKILL.md), [`supabase-dev`](core/skills/supabase-dev/SKILL.md), [`java-spring-dev`](core/skills/java-spring-dev/SKILL.md) | Stack guidance, read only when a change touches that stack |
 
 ## 🔌 Supported tools

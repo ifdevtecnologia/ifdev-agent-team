@@ -21,6 +21,8 @@ Applies to every repository unless the project documents a stricter workflow. Ex
 - Never push to the default branch of an established repository; the only exception is the bootstrap below.
 - Do not approve your own pull request, merge it, enable auto-merge or bypass branch protection or required reviews and checks.
 - Never skip hooks or signing with `--no-verify` or similar options, and do not amend existing commits unless explicitly requested.
+- In a team, a `dev` delivery invocation, started after review and QA, makes the commits, the push and the pull request, then follows the pull request's checks as the `delivery` skill describes, and never changes remote CI configuration or reruns or cancels jobs; the main agent keeps the issue and the board.
+- During a delivery the item stays in Testing. With QA verified, `green` or `no checks` moves it to To Homologation. Reaching any limit sends it back to Doing: the fix-attempt limit or a failure from the change that is not trivial moves it back to Doing, and so do checks registered but still pending or queued after 60 minutes. `blocked`, `proposal`, a failure that does not come from the change and a `partial` because checks did not register again or cannot be waited for keep it in Testing, and the main agent takes them to the user.
 
 ## Project board
 
@@ -33,7 +35,7 @@ A product may use one GitHub Project (owned by the repository's organization or 
 | Doing | Being implemented on a task branch |
 | Review | Independent review of the diff: Reviewer and the specialized reviewers that apply |
 | To Tests | No material review findings left; waiting for QA |
-| Testing | QA verifies against the acceptance criteria |
+| Testing | QA verifies against the acceptance criteria, then the pull request's checks run |
 | To Homologation | Verified; pull request open for human review and merge, waiting for a preview or staging, or, for a task without a pull request, its result waiting for the user's confirmation |
 | Homologation | Available (preview or staging) for the user or client to validate |
 | To Deploy | Merged and approved in homologation; waiting for an authorized deployment |
@@ -42,7 +44,7 @@ A product may use one GitHub Project (owned by the repository's organization or 
 
 - Each item is an issue in the repository where the work lands, or, for a task without a pull request (for example a manual operation or an external setup), in the repository the project's instructions name for it, by default the repository whose instructions name the board. Infrastructure as code and documentation kept in a repository go through pull requests like any code change. A draft item is allowed only while the repository does not exist and becomes an issue before leaving To Do. Link it to its user story or acceptance criteria.
 - Reference the issue from the pull request with `Refs #<number>` when homologation or a deployment follows the merge; use a closing keyword (`Closes #<number>`) only when the merge itself finishes the work. Closing keywords and the project's default "closed" or "merged" automations move items to Done.
-- When the task or an adopted workflow authorizes delivery, the main agent also creates the task's issue when it is missing (starting in Doing) and moves its item from To Do up to To Homologation as the work progresses, including back to Doing when review or QA finds problems, without asking again for each move. Moving an item from Backlog to To Do is a prioritization decision for the user.
+- When the task or an adopted workflow authorizes delivery, the main agent also creates the task's issue when it is missing (starting in Doing) and moves its item from To Do up to To Homologation as the work progresses, including back to Doing when review, QA or the pull request's checks find problems, without asking again for each move. Moving an item from Backlog to To Do is a prioritization decision for the user.
 - A task without a pull request follows the same flow: Doing while it is carried out, Review and the test statuses only when there is something to review or verify (for example the resulting configuration or the checked result of an operation), and To Homologation until the user confirms the result; once they do, the agent closes the issue as completed and, when no automation does it, moves the item to Done. Its issue records what was done, where and how it was verified, never secrets. The authorization to carry out the task (required for any change to an external service) also covers creating its issue and moving it; without it, propose the issue together with the task.
 - When the `process-metrics` mode is `on`, the delivery authorization also covers posting its planning and cycle records as new comments in the skill's exact layout, marked `<!-- process-metrics v1 -->`, on the task's issue only, never editing or deleting earlier ones; without that authorization, propose them with the delivery. With the mode `on` or `local`, an issue the agent creates starts in To Do, and no item moves to Doing before the skill's planning block is recorded.
 - When the user asks for work to be planned, that request authorizes creating issues in Backlog for the planned items the user confirms. Work found during a task and left out of it (follow-ups, manual steps left for the user) is proposed as Backlog issues together with the delivery.

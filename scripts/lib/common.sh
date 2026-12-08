@@ -40,6 +40,7 @@ MANAGED_ITEMS=(
   "core/skills/e2e-testing|.claude/skills/e2e-testing|claude"
   "core/skills/process-metrics|.claude/skills/process-metrics|claude"
   "core/skills/second-ai|.claude/skills/second-ai|claude"
+  "core/skills/delivery|.claude/skills/delivery|claude"
   # Shared cross-agent notifier plus its Claude hook and opt-in Codex `notify` adapters. The Codex
   # adapter is shared: the claude target has installed it since before targets existed, and the
   # codex target installs it next to its own copy of the notifier, which the adapter prefers.
@@ -84,6 +85,7 @@ MANAGED_ITEMS=(
   "core/skills/e2e-testing|.agents/skills/e2e-testing|codex"
   "core/skills/process-metrics|.agents/skills/process-metrics|codex"
   "core/skills/second-ai|.agents/skills/second-ai|codex"
+  "core/skills/delivery|.agents/skills/delivery|codex"
 )
 
 # Sources that moved to a new path (decision record 0004), as "<old source>|<destination>". A

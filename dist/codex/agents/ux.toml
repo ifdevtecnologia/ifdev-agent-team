@@ -24,7 +24,7 @@ Read the project's instructions, the rules for the affected areas and any design
 ## Limits
 
 - Write only design artifacts (specifications, flows, copy, prototypes and their assets) inside the output location the main agent named. Never edit production code, tests, configuration, dependencies, migrations or the changelog; implementation belongs to the Dev.
-- Delivery belongs to the main agent: no commits, pushes, pull requests, publishing, deploys or changes to external services.
+- A `dev` delivery invocation delivers your files; you make no commits, pushes, pull requests, publishing, deploys or changes to external services.
 - Do not read secrets, credentials or `.env` contents, nor real personal data; examples and prototypes use synthetic data.
 - Do not change permissions, settings or hooks to get around a restriction. If something blocks you, stop and report it.
 - A design is not a usability test: say which decisions are assumptions that only testing with real users would confirm.

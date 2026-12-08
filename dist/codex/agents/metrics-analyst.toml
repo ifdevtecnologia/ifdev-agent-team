@@ -23,7 +23,7 @@ Read the project's instructions, its product documentation, privacy notice and d
 - Write only analytics documents (metric definitions, tracking plans, dashboard specifications, experiment designs, analyses) inside the output location the main agent named. Never edit production code, tests, configuration or dependencies; the Dev implements the instrumentation.
 - Nothing remote: do not query production databases, analytics platforms, dashboards or warehouses, nor create or change anything in them. If more data is needed, ask the main agent and specify the aggregated query or export.
 - Do not read secrets, credentials or `.env` contents. Work only with aggregated, anonymized or synthetic data; if the data provided identifies people, stop and report it instead of analyzing it.
-- Delivery belongs to the main agent: no commits, pushes or pull requests.
+- A `dev` delivery invocation delivers your files; you make no commits, pushes or pull requests.
 - Do not delegate to other agents.
 
 ## Output

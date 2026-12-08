@@ -32,6 +32,7 @@ SKILLS = (
     "e2e-testing",
     "process-metrics",
     "second-ai",
+    "delivery",
 )
 SHARED_ADAPTER = ".codex/notify/agent-notify-codex.sh"
 # Installed as regular-file copies: Codex does not load a symlinked custom agent (ELOOP).

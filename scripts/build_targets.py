@@ -8,15 +8,20 @@ generated file is missing or stale, or when `dist/` holds a file the generator d
 Claude target:
 - `dist/claude/CLAUDE.md` = `targets/claude/adapter.md` + `core/instructions.md`.
 - `dist/claude/agents/<role>.md` = `core/agents/<role>.md` with its `read_only` frontmatter line
-  replaced, in place, by the Claude tool lists, + `targets/claude/agent-footer.md`.
-An empty adapter or footer adds nothing, so the output is then byte-identical to its source.
+  replaced, in place, by the Claude tool lists (plus the role's CLAUDE_EXTRA_TOOLS, for a writer
+  role), + the role's addendum `targets/claude/agents/<role>.md` when present
+  + `targets/claude/agent-footer.md`.
+An empty adapter, addendum or footer adds nothing, so the output is then byte-identical to its source.
 
 Codex target:
 - `dist/codex/AGENTS.md` = `targets/codex/adapter.md` + `core/instructions.md` + every rule in
   `core/rules/` (sorted by name): Codex has no rules directory, so the rules travel inside the file.
 - `dist/codex/agents/<role>.toml` = a generated-file comment and the TOML keys `name`,
   `description` and `developer_instructions` (the agent body, a read-only notice for read-only
-  roles, which Codex does not enforce, and `targets/codex/agent-footer.md`).
+  roles, which Codex does not enforce, the role's addendum `targets/codex/agents/<role>.md` when
+  present, and `targets/codex/agent-footer.md`).
+
+A role addendum names a role that has a source in `core/agents/`; one for any other name is an error.
 
 Standard library only (Python 3.9+): the installer and CI need no extra dependency.
 """
@@ -34,11 +39,16 @@ AGENTS_DIR = "core/agents"
 RULES_DIR = "core/rules"
 CLAUDE_TARGET = "targets/claude"
 CODEX_TARGET = "targets/codex"
+# Per-role addenda: `<target>/agents/<role>.md`, appended to that role only, before the footer.
+ADDENDA_DIR = "agents"
 
 # Every role reads, searches and runs commands; writers also edit files. Read-only roles block
 # the edit tools explicitly, which Claude Code enforces.
 CLAUDE_READ_ONLY_TOOLS = ("tools: Read, Glob, Grep, Bash", "disallowedTools: Write, Edit")
 CLAUDE_WRITER_TOOLS = ("tools: Read, Glob, Grep, Bash, Write, Edit",)
+# Tools one writer role gets on top of CLAUDE_WRITER_TOOLS: the Dev waits for a pull request's checks
+# to register with the Monitor tool (decision record 0011).
+CLAUDE_EXTRA_TOOLS = {"dev": ("Monitor",)}
 READ_ONLY_VALUES = {"true": True, "false": False}
 # Codex custom agents have no tool permissions, so a read-only role is read-only by instruction.
 CODEX_READ_ONLY_NOTICE = (
@@ -78,8 +88,14 @@ def read_only_value(rel: str, value: str) -> bool:
     return READ_ONLY_VALUES[value.strip()]
 
 
-def claude_agent(rel: str, text: str, footer: str) -> str:
+def claude_writer_tools(role: str) -> tuple[str, ...]:
+    extra = CLAUDE_EXTRA_TOOLS.get(role, ())
+    return (", ".join((CLAUDE_WRITER_TOOLS[0], *extra)),)
+
+
+def claude_agent(rel: str, text: str, footer: str, addendum: str = "") -> str:
     """Replaces the neutral `read_only` frontmatter line with the Claude tool lists."""
+    role = Path(rel).stem
     lines = text.split("\n")
     end = frontmatter_end(rel, lines)
     frontmatter: list[str] = []
@@ -92,11 +108,16 @@ def claude_agent(rel: str, text: str, footer: str) -> str:
         if found:
             raise BuildError(f"{rel}: duplicate 'read_only' key")
         found = True
-        frontmatter.extend(CLAUDE_READ_ONLY_TOOLS if read_only_value(rel, value) else CLAUDE_WRITER_TOOLS)
+        if read_only_value(rel, value):
+            if role in CLAUDE_EXTRA_TOOLS:
+                raise BuildError(f"{rel}: a read-only role cannot get extra tools")
+            frontmatter.extend(CLAUDE_READ_ONLY_TOOLS)
+        else:
+            frontmatter.extend(claude_writer_tools(role))
     if not found:
         raise BuildError(f"{rel}: missing 'read_only' key")
     agent = "\n".join([lines[0], *frontmatter, *lines[end:]])
-    return join_sections(agent, footer)
+    return join_sections(agent, addendum, footer)
 
 
 def toml_string(value: str, multiline: bool = False) -> str:
@@ -159,7 +180,7 @@ def frontmatter_fields(rel: str, lines: list[str]) -> dict[str, str]:
     return fields
 
 
-def codex_agent(rel: str, text: str, footer: str) -> str:
+def codex_agent(rel: str, text: str, footer: str, addendum: str = "") -> str:
     """Turns a neutral agent into a Codex custom agent TOML file."""
     lines = text.split("\n")
     end = frontmatter_end(rel, lines)
@@ -168,7 +189,7 @@ def codex_agent(rel: str, text: str, footer: str) -> str:
         if key not in fields:
             raise BuildError(f"{rel}: missing '{key}' key")
     notice = CODEX_READ_ONLY_NOTICE if read_only_value(rel, fields["read_only"]) else ""
-    instructions = join_sections("\n".join(lines[end + 1 :]).lstrip("\n"), notice, footer)
+    instructions = join_sections("\n".join(lines[end + 1 :]).lstrip("\n"), notice, addendum, footer)
     keys = [f"{key} = {toml_string(fields[key])}" for key in CODEX_AGENT_KEYS]
     keys.append(f"developer_instructions = {toml_string(instructions, multiline=True)}")
     return CODEX_AGENT_HEADER.format(source=rel) + "\n".join(keys) + "\n"
@@ -189,6 +210,25 @@ def source_names(root: Path, rel_dir: str) -> list[str]:
     return sorted(path.name for path in directory.glob("*.md"))
 
 
+def role_addenda(root: Path, target: str, agents: dict[str, str]) -> dict[str, str]:
+    """{agent file name: addendum text} of a target; a target without the directory has none. An addendum
+    must name a role with a source, and never a read-only one."""
+    rel_dir = f"{target}/{ADDENDA_DIR}"
+    if not (root / rel_dir).exists() and not (root / rel_dir).is_symlink():
+        return {}
+    addenda = {name: read_text(root, f"{rel_dir}/{name}") for name in source_names(root, rel_dir)}
+    unknown = sorted(set(addenda) - set(agents))
+    if unknown:
+        raise BuildError(f"{rel_dir}/{unknown[0]}: addendum for a role without a source in {AGENTS_DIR}")
+    for name in sorted(addenda):
+        source = f"{AGENTS_DIR}/{name}"
+        lines = agents[name].split("\n")
+        fields = frontmatter_fields(source, lines[1 : frontmatter_end(source, lines)])
+        if read_only_value(source, fields.get("read_only", "")):
+            raise BuildError(f"{rel_dir}/{name}: addendum for the read-only role of {source}")
+    return addenda
+
+
 def expected_files(root: Path) -> dict[str, str]:
     """Returns every generated file as {path relative to the repository: content}."""
     instructions = read_text(root, INSTRUCTIONS)
@@ -196,16 +236,20 @@ def expected_files(root: Path) -> dict[str, str]:
     rules = [read_text(root, f"{RULES_DIR}/{name}") for name in source_names(root, RULES_DIR)]
 
     claude_footer = read_text(root, f"{CLAUDE_TARGET}/agent-footer.md")
+    claude_addenda = role_addenda(root, CLAUDE_TARGET, agents)
     files = {f"{DIST}/claude/CLAUDE.md": join_sections(read_text(root, f"{CLAUDE_TARGET}/adapter.md"), instructions)}
     for name, text in agents.items():
-        files[f"{DIST}/claude/agents/{name}"] = claude_agent(f"{AGENTS_DIR}/{name}", text, claude_footer)
+        addendum = claude_addenda.get(name, "")
+        files[f"{DIST}/claude/agents/{name}"] = claude_agent(f"{AGENTS_DIR}/{name}", text, claude_footer, addendum)
 
     codex_footer = read_text(root, f"{CODEX_TARGET}/agent-footer.md")
     codex_adapter = read_text(root, f"{CODEX_TARGET}/adapter.md")
+    codex_addenda = role_addenda(root, CODEX_TARGET, agents)
     files[f"{DIST}/codex/AGENTS.md"] = join_sections(codex_adapter, instructions, *rules)
     for name, text in agents.items():
         role = name[: -len(".md")]
-        files[f"{DIST}/codex/agents/{role}.toml"] = codex_agent(f"{AGENTS_DIR}/{name}", text, codex_footer)
+        addendum = codex_addenda.get(name, "")
+        files[f"{DIST}/codex/agents/{role}.toml"] = codex_agent(f"{AGENTS_DIR}/{name}", text, codex_footer, addendum)
     return files
 
 

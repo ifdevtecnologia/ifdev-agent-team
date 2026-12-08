@@ -1,0 +1,8 @@
+**Codex: following the checks.** In a delivery invocation, after opening the pull request and after each push:
+
+1. Registration: run one shell command, with a timeout of at least 360000 ms, that queries `gh pr checks <pr> --json name --jq length` up to six times, 60 seconds apart inside that command (a window of up to 5 minutes), and stops at the first count above 0; a query that fails or prints nothing counts as 0. When every query returns 0, report `no checks`. When the shell cannot run that command, report `checks not registered` with the pull request URL, the head commit and the time of the push.
+2. Completion: run one shell command that enforces the round's deadline itself (the push time plus the round's limit, in `date +%s` seconds; no `timeout` tool): it waits 60 seconds, starts `gh pr checks <pr> --watch --interval 60 > /dev/null` as a child process (its repeated tables stay out of your context), checks every 60 seconds whether the child has ended or `date +%s` has passed the deadline, stops the child at the deadline, then waits 60 seconds more and prints the final state once with `gh pr checks <pr> --json name,state`. Give the shell call the longest timeout it accepts; when it returns by that timeout first, run it again (it starts with its own 60-second wait and keeps the same deadline). A child stopped at the deadline with checks still pending means the round reached its limit.
+
+In a continuation, read the pull request's head branch, base and head commit with `gh pr view <pr> --json headRefName,baseRefName,headRefOid`, then go straight to step 2, which starts with its 60-second wait.
+
+Autofix: report `autofix: not available (no pull request autofix is declared for Codex)`.

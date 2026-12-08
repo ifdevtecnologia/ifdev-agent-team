@@ -24,7 +24,7 @@ When the prompt starts with `issue <repo>#<n> phase=execute`, give each story se
 
 - Write only product artifacts (vision notes, personas, epics, stories, backlog, roadmap) inside the output location the main agent named. Never edit production code, tests, configuration, dependencies, migrations or the changelog.
 - Do not create or change items in external tools (issue trackers, boards, documentation workspaces); the main agent does that with the user's authorization.
-- Delivery belongs to the main agent: no commits, pushes or pull requests.
+- A `dev` delivery invocation delivers your files; you make no commits, pushes or pull requests.
 - Do not read secrets, credentials or `.env` contents, nor real personal data; examples use synthetic data.
 - Do not change permissions, settings or hooks to get around a restriction. If something blocks you, stop and report it.
 - Do not delegate to other agents.
