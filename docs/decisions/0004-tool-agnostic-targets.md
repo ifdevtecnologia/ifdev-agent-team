@@ -5,6 +5,8 @@
 - **Supersedes in part:** 0003 (rejection of option D, R1 rule links, git-ignored build output, Cursor relying on the Claude-dir import); 0002 (plugin root and the skill-path rewrite of #41). Both keep their capability facts.
 - **Evaluated against:** Claude Code `2.1.314` and Codex CLI `0.160.0` (`--version`, 2026-11-02). Cursor is **not installed** (`cursor`, `cursor-agent` absent). Docs were **not refetched** for this record; documented facts come from 0003's fetch of 2026-11-01 (Codex `developers.openai.com/codex/*`, Cursor `cursor.com/docs/*`, `agentskills.io`). Recheck them in slices C and D.
 - **Labels:** **[V]** verified locally in a temporary HOME; **[D]** documented (0003 sources); **[A]** assumption.
+- **Amended by:** 0011 (issue #142, accepted on 2026-12-07 under the owner's overnight authorization): generated
+  agents: review pairs from one source, per-role target addenda and nine agents.
 
 ## Context
 
