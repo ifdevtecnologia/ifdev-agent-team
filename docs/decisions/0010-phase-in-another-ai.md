@@ -7,6 +7,8 @@
 - **Approval:** proposed by the architect and reviewed by the architecture-reviewer (approved with reservations,
   findings F1 to F10 answered in a revision); the owner approved the revised proposal on 2026-12-07, with parallel
   runs after the owner's check of the same day.
+- **Amended by:** 0011 (issue #142, accepted on 2026-12-07 under the owner's overnight authorization): families of a
+  role run by another AI: `dev-reviewer` and `architect-reviewer`, with the former names refused.
 
 ## Context
 

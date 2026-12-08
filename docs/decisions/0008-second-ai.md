@@ -11,6 +11,8 @@
   phase's model and effort to its roles; the second validation itself is unchanged.
 - **Amended by:** 0010 (issue #113, accepted by the owner on 2026-12-07): role runs read role definitions at run
   time, a second validation by the AI that runs the phase's roles is `phase_ai`, and records of role runs.
+- **Amended by:** 0011 (issue #142, accepted on 2026-12-07 under the owner's overnight authorization): role
+  definitions sent to another AI include the skills they cite, and review pairs.
 - **Related:** [0010](0010-phase-in-another-ai.md), Review and Architecture phases run by another AI.
 - **Date:** 2026-12-01
 - **Issue:** #101 (parent story). Builds on 0004 (neutral core), 0006 (on-demand skill) and 0007 (flat standard-library modules).

@@ -6,6 +6,9 @@
 - **Labels:** **[V]** verified locally; **[A]** assumption.
 - **Amended by:** 0010 (issue #113, accepted by the owner on 2026-12-07): a role run by another AI is recorded by the
   main agent as that role's invocation, from the validated result, without naming the AI.
+- **Amended by:** 0011 (issue #142, accepted on 2026-12-07 under the owner's overnight authorization): records
+  vocabulary: `dev-reviewer`, `architect-reviewer`, verdicts of the delivery invocation and `dev_by_main` always
+  false.
 
 ## Context
 
