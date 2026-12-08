@@ -221,6 +221,18 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   See `docs/second-ai.md`, the `second-ai` skill's `references/phase-runs.md` and decision record 0010.
 
 ### Changed
+- A role run by another AI (`second_ai.py run --kind role`) now also sends the `SKILL.md` of each skill
+  the role's definition cites directly, neutralized like the definition (skills cited inside a sent
+  skill and the other files of a skill are not sent), so moving knowledge from agents into skills does
+  not strip it from a delegated Review or Architecture role. A cited skill that does not exist, cannot
+  be trusted or neutralized, is larger than 256 KiB or has an entry named `references`, or more than
+  1 MiB of toolkit text in total, makes the definition `role_definition_unusable` (in `plan` and
+  `run`), and the phase falls back as before. The `reviewer`, `security-reviewer` and `db-reviewer`
+  now cite their stack skills one by one ("the `web-dev` skill"), so a role run sends them. The
+  validator loads each role another AI may run as a role run does and reports why one is unusable,
+  and refuses a skill named in its definition in any other form. The consent text and
+  `docs/second-ai.md` now say that the skills a role cites are sent too; a project you already
+  allowed is not asked again. See decision record 0011.
 - Toolkit settings check: a Claude phase line with a model alias or an effort is reported as
   `applied when Claude conducts`, with `the effort follows the task's estimate` for `auto`; a Claude
   phase with a full model id as `model not supported by Claude Code, which accepts sonnet, opus, haiku

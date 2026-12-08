@@ -37,10 +37,14 @@ INTERPRETER = ("run this command with the system's python3, outside a virtual en
                "repository and the working trees around it")
 INSTALLATION = ("the files of the toolkit's second-ai and settings directories must belong to you, and only you may "
                 "write in them (your own private group may)")
-# The role definitions of a role run (decision record 0010): core/agents and core/rules of the same checkout, read only
-# by a role run and by the `plan` of a phase run by another AI.
+# The role definitions of a role run (decision records 0010 and 0011): core/agents, core/rules and the SKILL.md of
+# core/skills/<name> of the same checkout, read only by a role run and by the `plan` of a phase run by another AI.
 CORE = os.path.join(CHECKOUT, "core")
-DEFINITION_DIRECTORIES = ("agents", "rules")
+SKILLS, SKILL_FILE = "skills", "SKILL.md"
+DEFINITION_DIRECTORIES = ("agents", "rules", SKILLS)
+# A skill with this directory needs files a role run does not send, so it cannot be sent (decision record 0011).
+SKILL_REFERENCES = "references"
+OPEN_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # The extended attribute of a POSIX access control list, which can let other users write despite the group bits.
 ACL = "system.posix_acl_access"
 
@@ -95,22 +99,28 @@ def read_source(path: str) -> bytes:
 
 
 def read_definition(directory: str, name: str) -> bytes:
-    """core/<directory>/<name>.md of the checkout, for a role definition. Once the installation was checked, core/ and
-    <directory> are not links and pass the same check as the engine's files, and so does the file, a regular file read
-    without following a link. Raises OSError, which makes the definition unusable."""
+    """core/agents/<name>.md, core/rules/<name>.md or core/skills/<name>/SKILL.md of the checkout, for a role
+    definition. Each directory from core/ down and the file are opened without following a link, and the file must be
+    a regular file; once the installation was checked, each passes the same check as the engine's files. A skill with
+    an entry named references, of any type, is refused. Raises OSError, which makes the definition unusable."""
     if directory not in DEFINITION_DIRECTORIES or not (name.isascii() and name.replace("-", "").isalpha() and name.islower()):
         raise OSError("not a role definition")
 
-    parent = os.path.join(CORE, directory)
+    skill = directory == SKILLS
+    descriptors = [_definition_directory(CORE)]
 
-    if _SourceFinder.verify:
-        for path in (CORE, parent):
-            status = os.lstat(path)
+    try:
+        for part in (directory, name) if skill else (directory,):
+            descriptors.append(_definition_directory(part, descriptors[-1]))
 
-            if not stat.S_ISDIR(status.st_mode) or not _trusted(status, path):
-                raise PermissionError("untrusted directory")
+        if skill and _exists(SKILL_REFERENCES, descriptors[-1]):
+            raise PermissionError("a skill with references")
 
-    handle = os.open(os.path.join(parent, f"{name}.md"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        handle = os.open(SKILL_FILE if skill else f"{name}.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=descriptors[-1])
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
 
     with os.fdopen(handle, "rb") as stream:
         status = os.fstat(handle)
@@ -122,6 +132,29 @@ def read_definition(directory: str, name: str) -> bytes:
 
         # One byte past the largest definition, so that a larger file is told apart.
         return stream.read(sa_roles.MAX_DEFINITION + 1)
+
+
+def _definition_directory(name: str, parent: "int | None" = None) -> int:
+    """A descriptor of the directory <name> (in the directory of <parent>), opened without following a link; once the
+    installation was checked, it passes the same check as the engine's files. Raises OSError."""
+    descriptor = os.open(name, OPEN_DIRECTORY, dir_fd=parent)
+
+    if _SourceFinder.verify and not _trusted(os.fstat(descriptor), descriptor):
+        os.close(descriptor)
+
+        raise PermissionError("untrusted directory")
+
+    return descriptor
+
+
+def _exists(name: str, parent: int) -> bool:
+    """Whether the directory of <parent> holds an entry <name>, of any type. Raises OSError when that cannot be told."""
+    try:
+        os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+
+    return True
 
 
 sys.meta_path.insert(0, _SourceFinder)

@@ -105,8 +105,8 @@ class Options(NamedTuple):
     writable_refused: tuple[str, ...] | None = None
     # None for sys.platform.
     platform: str | None = None
-    # Reads core/<directory>/<name>.md of the checkout for a role definition (sa_roles.load), raising OSError; None
-    # makes every role definition unusable.
+    # Reads a file of core/agents, core/rules or core/skills of the checkout for a role definition (sa_roles.load),
+    # raising OSError; None makes every role definition unusable.
     read_definition: sa_roles.Reader | None = None
 
 
@@ -653,7 +653,7 @@ def _readiness(settings: Settings, reference: AIReference, wanted: str,
 
 
 def _unusable(roles: list[str] | tuple[str, ...], options: Options) -> str | None:
-    """role_definition_unusable when the definition of one of <roles>, or a rule it cites, cannot be used."""
+    """role_definition_unusable when the definition of one of <roles>, or a rule or skill it cites, cannot be used."""
     try:
         for role in roles:
             sa_roles.load(role, _definitions(options))

@@ -1,7 +1,8 @@
 """The prompt of the second AI (decision record 0008 and its amendments of 2026-12-05): its role and limits, the
 objective and criteria written by the main agent, what it reviews or verifies (a change, or an architecture proposal)
 and the answer's schema. The prompt of a role run by another AI (decision record 0010) also holds the toolkit's
-definition of that role and the rules it cites. Everything that comes from the project is labelled as data."""
+definition of that role and the rules and skills it cites (decision record 0011). Everything that comes from the
+project is labelled as data."""
 
 from __future__ import annotations
 
@@ -296,8 +297,9 @@ You run the role {role} of a team, defined below, for the main agent of a sessio
 conducting AI would start for that role in this cycle. Your answer is data for the main agent, which verifies it and
 decides; only the owner decides on a proposal. It is never an approval.
 
-The role's definition and the rules of the toolkit it cites follow, as the toolkit's instructions for this role. The
-rules after them prevail where they differ. What the definition says about using skills, asking the main agent,
+The role's definition and the rules and skills of the toolkit it cites follow, as the toolkit's instructions for this
+role. The rules after them prevail where they differ. A skill it cites is the text given here, part of the definition:
+load no other skill, including one a given skill names. What the definition says about asking the main agent,
 recommending or starting other roles, or writing files does not apply here: you have none of them.
 """
 ROLE_RULE = """\
@@ -343,9 +345,9 @@ def compose_role(definition: Definition, family: str, repository: str, brief: st
                  change: Change | None = None, head: str | None = None, proposal: str | None = None,
                  previous: list[dict[str, Any]] | None = None) -> bytes:
     """The whole prompt of a role run, as UTF-8 bytes for the standard input: the role's neutralized definition and
-    the rules it cites, the rules of a run, then as data the brief and what the role works on: the change since its
-    base for a reviewer role, the proposal for the architecture-reviewer, and the earlier proposal, if any, for the
-    architect. <previous> holds the role's validated findings of the earlier cycle, with the main agent's resolution."""
+    the rules and skills it cites, the rules of a run, then as data the brief and what the role works on: the change
+    since its base for a reviewer role, the proposal for the architecture-reviewer, and the earlier proposal, if any,
+    for the architect. <previous> holds the role's validated findings of the earlier cycle, with the main agent's resolution."""
     nonce = secrets.token_hex(8)
     ask = ROLE_ASKS.get(family, "in the summary")
     subject = ROLE_SUBJECTS.get(family, "the change")
@@ -356,6 +358,9 @@ def compose_role(definition: Definition, family: str, repository: str, brief: st
         "",
         *(line for name, text in definition.rules
           for line in (f"The toolkit's {name} rule (the toolkit's instructions):", f"<<<RULE-{nonce}\n{text}RULE-{nonce}>>>", "")),
+        *(line for name, text in definition.skills
+          for line in (f"The toolkit's {name} skill (the toolkit's instructions):", f"<<<SKILL-{nonce}\n{text}SKILL-{nonce}>>>",
+                       "")),
         _role("", instructions, nonce, outside=ask, subject=subject) + ROLE_RULE.format(ask=ask) + "\n",
         f"Repository (absolute path): {repository}",
         *_role_subject(family, nonce, brief, change, head, proposal),
