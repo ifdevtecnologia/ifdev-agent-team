@@ -3,8 +3,8 @@
 
 Checks the required tree, entry-point executable bits, skill/agent YAML frontmatter (the neutral
 schema in core/ and the generated Claude agents), the generated Codex agent TOML files, the pairing
-of skills that opt out of implicit use, freshness of the generated dist/ files, the
-compatibility links, local Markdown links, references to installed global files, machine-specific
+of skills that opt out of implicit use, the skills cited by roles another AI may run, freshness of
+the generated dist/ files, the compatibility links, local Markdown links, references to installed global files, machine-specific
 paths, tool-specific paths and wording in core/, product/domain content, sensitive paths, credential patterns, unsafe prescriptions,
 obsolete delivery instructions, role addenda and extra tools, mentions of the process-metrics instrument
 outside its skill, commit convention consistency, managed, moved and retired items
@@ -18,6 +18,7 @@ is redacted, so no output line echoes a recognized credential value.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import re
 import stat
@@ -739,6 +740,73 @@ def check_skill_invocation_policy(texts: dict[str, str], candidates: list[str], 
             )
 
 
+def load_engine_roles():
+    """second-ai/sa_roles.py of the validator's checkout, the engine's own definition of the roles another AI may run,
+    loaded under a private name; sys.path is extended only while it imports. None when it cannot be loaded, whatever
+    the error its import raises."""
+    checkout = Path(__file__).resolve().parent.parent
+    saved = sys.path[:]
+    sys.path[:0] = [str(checkout / "second-ai"), str(checkout / "settings")]
+    try:
+        spec = importlib.util.spec_from_file_location("validate_sa_roles", checkout / "second-ai" / "sa_roles.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception:
+        return None
+    finally:
+        sys.path[:] = saved
+    return module
+
+
+def check_delegated_skills(root: Path, texts: dict[str, str], candidates: list[str], report: Report) -> None:
+    """Each role another AI may run loads as a role run loads it (decision record 0011): the engine's own load, over
+    the inventoried core/ files, reports a missing or untrusted skill, a leftover after neutralization, a file or total
+    over the limits and a cited skill with an entry named references (whose other files a role run never sends). A skill named in
+    backticks anywhere else than in the form "the `<name>` skill" would silently not be sent."""
+    roles = load_engine_roles()
+    if roles is None:
+        report.add("second-ai/sa_roles.py", "the roles another AI may run cannot be loaded")
+        return
+    skills = {match.group(1) for rel in candidates if (match := SKILL_PATH.match(rel))}
+    for role in sorted(roles.ROLES):
+        rel = f"core/agents/{role}.md"
+        if rel not in texts:
+            continue
+        with_references: list[str] = []
+        try:
+            definition = roles.load(role, core_reader(root, texts, candidates, with_references))
+        except roles.Unusable as error:
+            for name in with_references:
+                report.add(rel, f"a role another AI may run must not cite the '{name}' skill, which has references/")
+            if not with_references:
+                report.add(rel, f"a role another AI may run must have a definition a role run can use ({error})")
+            continue
+        uncited = roles.CITED_SKILL.sub("", definition.text)
+        for name in sorted(set(re.findall(r"`([a-z-]+)`", uncited)) & skills):
+            report.add(rel, f"a role another AI may run must name the '{name}' skill only as \"the `{name}` skill\"")
+
+
+def core_reader(root: Path, texts: dict[str, str], candidates: list[str], with_references: list[str]):
+    """A reader of the engine's role definitions (sa_roles.Reader) over the inventoried core/ files, which refuses,
+    and adds to <with_references>, a skill with an entry named references of any type (a file, a directory, empty
+    or not, or a link), as the engine's reader does."""
+    def read(directory: str, name: str) -> bytes:
+        if directory == "skills":
+            references = f"core/skills/{name}/references"
+            inventoried = any(candidate == references or candidate.startswith(f"{references}/") for candidate in candidates)
+            if inventoried or os.path.lexists(root / references):
+                with_references.append(name)
+                raise PermissionError("a skill with references")
+            rel = f"core/skills/{name}/SKILL.md"
+        else:
+            rel = f"core/{directory}/{name}.md"
+        if rel not in texts:
+            raise FileNotFoundError(rel)
+        return texts[rel].encode("utf-8")
+
+    return read
+
+
 def markdown_prose_blocks(text: str):
     """Yields (line, text) paragraphs; list items, headings, table rows and fences start new ones."""
     start, buffer = 0, []
@@ -1039,6 +1107,7 @@ def validate(root: Path) -> Report:
     check_role_addenda(texts, candidates, report)
     check_instrument_mentions(texts, report)
     check_skill_invocation_policy(texts, candidates, report)
+    check_delegated_skills(root, texts, candidates, report)
     check_commit_table(texts, report)
     check_generated(root, report)
     check_compat_links(root, candidates, report)

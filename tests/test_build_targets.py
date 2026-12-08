@@ -162,8 +162,22 @@ ONE_OFF_WORDING = {
             "read `~/.claude/skills/supabase-dev/SKILL.md` or `~/.claude/skills/java-spring-dev/SKILL.md`",
             "use the `supabase-dev` or `java-spring-dev` skill",
         ),
+        # Issue #146: each skill in the citation form a role run by another AI sends.
+        ("use the `supabase-dev` or `java-spring-dev` skill", "use the `supabase-dev` skill or the `java-spring-dev` skill"),
+    ),
+    "agents/reviewer.md": (
+        # Issue #146: each skill in the citation form a role run by another AI sends.
+        (
+            " (`flutter-dev`, `web-dev`, `supabase-dev`, `java-spring-dev`) as that stack's checklist.",
+            " as that stack's checklist: the `flutter-dev` skill, the `web-dev` skill, the `supabase-dev` skill or the `java-spring-dev` skill.",
+        ),
     ),
     "agents/security-reviewer.md": (
+        # Issue #146: each skill in the citation form a role run by another AI sends.
+        (
+            " (`flutter-dev`, `web-dev`, `supabase-dev`, `java-spring-dev`) for that stack's pitfalls.",
+            " for that stack's pitfalls: the `flutter-dev` skill, the `web-dev` skill, the `supabase-dev` skill or the `java-spring-dev` skill.",
+        ),
         (
             "If the project provides a specialized security or access reviewer in `.claude/agents/`,",
             "If the project's instructions provide a specialized security or access reviewer,",

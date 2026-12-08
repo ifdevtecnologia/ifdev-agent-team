@@ -103,6 +103,11 @@ def read(rel: str) -> str:
     return (REPO_ROOT / rel).read_text(encoding="utf-8")
 
 
+def definition_file(directory: str, name: str) -> str:
+    """The file of a definition in its directory of core/, as the command's reader opens it."""
+    return f"{name}/SKILL.md" if directory == "skills" else f"{name}.md"
+
+
 def flat(text: str) -> str:
     return " ".join(text.split())
 
@@ -225,7 +230,7 @@ class RoleDefinitionTests(unittest.TestCase):
 
     @staticmethod
     def reader(root: Path = REPO_ROOT / "core") -> sa_roles.Reader:
-        return lambda directory, name: (root / directory / f"{name}.md").read_bytes()
+        return lambda directory, name: (root / directory / definition_file(directory, name)).read_bytes()
 
     def test_each_role_definition_is_sent_neutralized_with_its_output(self) -> None:
         for role in sa_roles.ROLES:
@@ -244,6 +249,8 @@ class RoleDefinitionTests(unittest.TestCase):
                 self.assertEqual(isolate.POINTER.sub("", source.split("---\n", 2)[2]).strip() + "\n", definition.text)
                 self.assertEqual([name for name, _ in definition.rules],
                                  list(dict.fromkeys(re.findall(r"the `([a-z-]+)` rule", source))))
+                self.assertEqual([name for name, _ in definition.skills],
+                                 list(dict.fromkeys(sa_roles.CITED_SKILL.findall(definition.text))))
 
     def test_each_rule_is_sent_neutralized(self) -> None:
         for name in sa_roles.KNOWN_RULES:
@@ -306,7 +313,7 @@ class RoleDefinitionTests(unittest.TestCase):
     @staticmethod
     def fake(files: dict[str, str | bytes]) -> sa_roles.Reader:
         def reader(directory: str, name: str) -> bytes:
-            content = files.get(f"{directory}/{name}.md")
+            content = files.get(f"{directory}/{definition_file(directory, name)}")
 
             if content is None:
                 raise FileNotFoundError(name)
@@ -844,7 +851,7 @@ class ConsentTests(PhaseRunTestCase):
         text = self.plan()["project"]["consent_text"]
 
         for part in ("When a Review or Architecture phase line of your settings names Codex, Codex runs the roles of that "
-                     "phase", "the role's definition and the rules it cites", "the test evidence",
+                     "phase", "the role's definition, the rules and the skills it cites", "the test evidence",
                      # F11
                      "the role's earlier findings, raised by Codex or by the main AI, with the main agent's decision on "
                      "each", "the path of the confirmed design",
@@ -1235,7 +1242,7 @@ class DefinitionReaderTests(PhaseRunTestCase):
         self.assertEqual(self.read("agents", "reviewer"), b"# Reviewer\n\n## Output\n")
 
     def test_names_outside_the_definitions_are_refused(self) -> None:
-        for directory, name in (("skills", "reviewer"), ("agents", "../agents/reviewer"), ("agents", "Reviewer"),
+        for directory, name in (("docs", "reviewer"), ("agents", "../agents/reviewer"), ("agents", "Reviewer"),
                                 ("agents", "reviéwer"), ("agents", "")):
             with self.subTest(directory=directory, name=name), self.assertRaises(OSError):
                 self.read(directory, name)
@@ -1296,7 +1303,7 @@ class DefinitionReaderTests(PhaseRunTestCase):
         # An interrupted role run of the real command stops the AI too (AC12), from a copy the installation check accepts.
         checkout = self.tmp / "checkout"
 
-        for name in ("second-ai", "settings", "core/agents", "core/rules"):
+        for name in ("second-ai", "settings", "core/agents", "core/rules", "core/skills"):
             shutil.copytree(REPO_ROOT / name, checkout / name, ignore=shutil.ignore_patterns("__pycache__"))
 
         script = safe_modes(checkout) / "second-ai" / "second_ai.py"

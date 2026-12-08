@@ -1225,5 +1225,99 @@ class RoleAddendumAndInstrumentTests(ValidatorTestCase):
         self.assert_passes()
 
 
+class DelegatedSkillTests(ValidatorTestCase):
+    """Issue #146 (decision record 0011): a role another AI may run cites directly no skill with references/."""
+
+    REFUSED = "a role another AI may run must not cite the '{}' skill, which has references/"
+
+    def test_a_delegated_role_citing_a_skill_with_references_fails(self) -> None:
+        for skill in ("verify-changes", "work-session", "second-ai"):
+            with self.subTest(skill=skill):
+                self.setUp()
+                self.append("core/agents/reviewer.md", f"\nThe `{skill}` skill applies.\n")
+                self.build()
+                output = self.assert_fails_with()
+                self.assert_reported(output, "core/agents/reviewer.md", self.REFUSED.format(skill))
+
+    def test_a_skill_that_gains_references_fails_the_delegated_role_citing_it(self) -> None:
+        self.write("core/skills/web-dev/references/notes.md", "# Synthetic notes\n")
+        output = self.assert_fails_with()
+        self.assert_reported(output, "core/agents/ux-reviewer.md", self.REFUSED.format("web-dev"))
+
+    def test_only_direct_citations_of_delegated_roles_count(self) -> None:
+        # The estimation pointer's `process-metrics` citation is removed by the neutralization, and a role that is
+        # not delegated may cite such a skill in any form.
+        self.append("core/agents/dev.md", "\nUse the `verify-changes` skill, or `work-session`.\n")
+        self.build()
+        self.assert_passes()
+
+    def test_an_entry_named_references_of_any_type_fails_the_delegated_role_citing_it(self) -> None:
+        # As the engine's reader: a plain file, an empty directory (outside the file inventory) or a link.
+        cases = {
+            "plain file": lambda path: path.write_text("synthetic\n"),
+            "empty directory": lambda path: path.mkdir(),
+            "link": lambda path: path.symlink_to("SKILL.md"),
+        }
+        for name, prepare in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                prepare(self.root / "core/skills/web-dev/references")
+                output = self.assert_fails_with()
+                self.assert_reported(output, "core/agents/ux-reviewer.md", self.REFUSED.format("web-dev"))
+
+    def test_an_engine_that_cannot_be_loaded_is_reported(self) -> None:
+        cases = {
+            "missing": lambda: (self.root / "second-ai/sa_roles.py").unlink(),
+            "name error": lambda: self.append("second-ai/sa_roles.py", "\nSYNTHETIC_UNDEFINED_NAME_4e1b\n"),
+        }
+        for name, prepare in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                prepare()
+                output = self.assert_fails_with()
+                self.assert_reported(output, "second-ai/sa_roles.py", "the roles another AI may run cannot be loaded")
+
+    def test_a_delegated_role_that_a_role_run_cannot_use_fails_with_the_engine_reason(self) -> None:
+        cases = {
+            "the definition cannot be neutralized": lambda: self.append("core/agents/architect.md",
+                                                                        "\nissue x#1 phase=execute\n"),
+            "the definition cannot be read": lambda: self.append("core/agents/architect.md",
+                                                                 "\nThe `missing-skill` skill applies.\n"),
+        }
+        for reason, prepare in cases.items():
+            with self.subTest(reason=reason):
+                self.setUp()
+                prepare()
+                self.build()
+                output = self.assert_fails_with()
+                self.assert_reported(output, "core/agents/architect.md",
+                                     f"a role another AI may run must have a definition a role run can use ({reason})")
+
+    def test_a_cited_skill_with_a_leftover_fails_the_delegated_role(self) -> None:
+        self.append("core/skills/web-dev/SKILL.md", "\nThe process metrics records.\n")
+        output = self.assert_fails_with()
+        self.assert_reported(output, "core/agents/ux-reviewer.md", "a role another AI may run must have a definition "
+                             "a role run can use (the definition cannot be neutralized)")
+
+    def test_a_skill_named_outside_the_citation_form_fails(self) -> None:
+        # The form a role run would silently not send; a backticked name that is not a skill is not concerned.
+        message = 'a role another AI may run must name the \'{}\' skill only as "the `{}` skill"'
+        self.replace("core/agents/reviewer.md", "use that skill as that stack's checklist: the `flutter-dev` skill, ",
+                     "use that skill (`flutter-dev`) as that stack's checklist: ")
+        self.append("core/agents/db-reviewer.md", "\nSee the `supabase-dev` or `web-dev` skill and `not-a-skill`.\n")
+        self.build()
+        output = self.assert_fails_with()
+        self.assert_reported(output, "core/agents/reviewer.md", message.format("flutter-dev", "flutter-dev"))
+        self.assert_reported(output, "core/agents/db-reviewer.md", message.format("supabase-dev", "supabase-dev"))
+        self.assert_reported(output, "core/agents/db-reviewer.md", message.format("web-dev", "web-dev"))
+        self.assertNotIn("not-a-skill", output)
+
+    def test_the_validator_leaves_sys_path_unchanged(self) -> None:
+        validator = self.load_validator()
+        before = list(sys.path)
+        report = self.validate_in_process(validator)
+        self.assertEqual(report.errors, [])
+        self.assertEqual(sys.path, before)
+
 if __name__ == "__main__":
     unittest.main()
