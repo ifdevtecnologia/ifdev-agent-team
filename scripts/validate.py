@@ -6,7 +6,8 @@ schema in core/ and the generated Claude agents), the generated Codex agent TOML
 of skills that opt out of implicit use, the skills cited by roles another AI may run, freshness of
 the generated dist/ files, the compatibility links, local Markdown links, references to installed global files, machine-specific
 paths, tool-specific paths and wording in core/, product/domain content, sensitive paths, credential patterns, unsafe prescriptions,
-obsolete delivery instructions, commit convention consistency, managed, moved and retired items
+obsolete delivery instructions, role addenda and extra tools, mentions of the process-metrics instrument
+outside its skill, commit convention consistency, managed, moved and retired items
 and Bash syntax.
 
 This is a heuristic gate, not a comprehensive semantic or security review. Sensitive
@@ -91,6 +92,8 @@ REQUIRED_FILES = (
     "core/skills/process-metrics/references/findings.md",
     "core/skills/process-metrics/references/estimation.md",
     "core/skills/second-ai/SKILL.md",
+    "core/skills/delivery/SKILL.md",
+    "core/skills/delivery/agents/openai.yaml",
     "config.example.md",
     "settings/toolkit_settings.py",
     "settings/ts_schema.py",
@@ -112,9 +115,11 @@ REQUIRED_FILES = (
     "second-ai/sa_tests.py",
     "targets/claude/adapter.md",
     "targets/claude/agent-footer.md",
+    "targets/claude/agents/dev.md",
     "targets/claude/hooks/agent-notify-hook.sh",
     "targets/codex/adapter.md",
     "targets/codex/agent-footer.md",
+    "targets/codex/agents/dev.md",
     "targets/codex/notify/agent-notify-codex.sh",
     "dist/claude/CLAUDE.md",
     *(f"{CLAUDE_AGENTS_DIR}/{role}.md" for role in ROLES),
@@ -317,6 +322,14 @@ CODEX_AGENT_KEYS = {"name", "description", "developer_instructions"}
 # Codex skips a skill for implicit use when its agents/openai.yaml sets this to false; Claude Code
 # reads `disable-model-invocation: true` from SKILL.md. A skill must declare both or neither.
 CODEX_SKILL_POLICY = "agents/openai.yaml"
+# A role addendum (decision record 0011) adds target-specific text to one writer role's agent, and
+# CLAUDE_EXTRA_TOOLS in the generator adds tools to one: read-only roles and reviewers get neither.
+ROLE_ADDENDUM_PATH = re.compile(r"^targets/[^/]+/agents/(.+)$")
+READ_ONLY_TOOLS = {"Read", "Glob", "Grep", "Bash"}
+# The process-metrics instrument is named only in its own skill among the skills, and never in a role
+# addendum, so the benchmark's isolation (benchmark/bench/isolate.py) finds every mention it removes.
+INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
+INSTRUMENT_SKILL_DIR = "core/skills/process-metrics/"
 
 
 SAFE_YAML_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
@@ -619,11 +632,48 @@ def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
             continue
         allowed = tool_names(fields.get("tools"))
         blocked = tool_names(fields.get("disallowedTools"))
+        for tool in sorted(allowed - READ_ONLY_TOOLS - set(WRITE_TOOLS)):
+            report.add(rel, f"read-only agent must not get the extra tool '{tool}'")
         for tool in WRITE_TOOLS:
             if tool in allowed:
                 report.add(rel, f"read-only agent must not allow '{tool}'")
             if tool not in blocked:
                 report.add(rel, f"read-only agent must list '{tool}' in disallowedTools")
+
+
+def is_writer_role(role: str) -> bool:
+    return role in ROLES and role not in READ_ONLY_ROLES and not role.endswith("-reviewer")
+
+
+def check_role_addenda(texts: dict[str, str], candidates: list[str], report: Report) -> None:
+    """A role addendum is `targets/<tool>/agents/<role>.md` for a writer role that is not a reviewer and
+    whose source does not set `read_only: true`, and only such a role gets extra Claude tools."""
+    for rel in candidates:
+        match = ROLE_ADDENDUM_PATH.match(rel)
+        if not match:
+            continue
+        name = match.group(1)
+        role = name[: -len(".md")] if name.endswith(".md") and "/" not in name else None
+        if role is None or role not in ROLES:
+            report.add(rel, "role addendum must be targets/<tool>/agents/<role>.md for a team role")
+        elif not is_writer_role(role) or (quiet_frontmatter(f"{CORE_AGENTS_DIR}/{role}.md", texts) or {}).get("read_only") is True:
+            report.add(rel, f"role addendum is not allowed for the read-only or reviewer role '{role}'")
+    for role in sorted(build_targets.CLAUDE_EXTRA_TOOLS):
+        if not is_writer_role(role):
+            report.add("scripts/build_targets.py", f"extra tools are not allowed for '{role}' (only writer roles that are not reviewers)")
+
+
+def check_instrument_mentions(texts: dict[str, str], report: Report) -> None:
+    for rel, text in sorted(texts.items()):
+        in_skill = rel.startswith("core/skills/") and not rel.startswith(INSTRUMENT_SKILL_DIR)
+        if not (in_skill or ROLE_ADDENDUM_PATH.match(rel)):
+            continue
+        for match in INSTRUMENT_TOKEN.finditer(text):
+            report.add(
+                rel,
+                f"'{match.group(0)}' is named only in its own skill, never in another skill or a role addendum",
+                line_of(text, match.start()),
+            )
 
 
 def check_codex_agents(texts: dict[str, str], report: Report) -> None:
@@ -1054,6 +1104,8 @@ def validate(root: Path) -> Report:
     check_definitions(texts, candidates, report)
     check_read_only_agents(texts, report)
     check_codex_agents(texts, report)
+    check_role_addenda(texts, candidates, report)
+    check_instrument_mentions(texts, report)
     check_skill_invocation_policy(texts, candidates, report)
     check_delegated_skills(root, texts, candidates, report)
     check_commit_table(texts, report)

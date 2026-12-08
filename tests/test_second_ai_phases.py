@@ -332,7 +332,7 @@ class PhaseInstructionTests(unittest.TestCase):
             # AC17
             "that role does not start. Report it, and never retry with another model or without one",
             # AC18
-            "delegate its work to the `debugger`, the `dev` (or the `devops` holding the Dev role) and the `tech-writer`",
+            "its work is delegated, as always, to the `debugger`, the `dev` (or the `devops` holding the Dev role) and the `tech-writer`",
             # AC21, AC23, F5
             "every role started before it (a `debugger`, the estimators, the phases before the estimate) uses the tool's "
             "default: report \"auto: no estimate (started before the accepted estimate)\"",

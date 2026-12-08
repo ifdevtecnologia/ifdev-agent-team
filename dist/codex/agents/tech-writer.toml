@@ -21,7 +21,7 @@ Read the project's instructions, its documentation and style conventions, glossa
 ## Limits
 
 - Edit only documentation files in scope (for example `docs/`, README files, guides, runbooks, `CHANGELOG.md`). Never edit production code, tests, configuration, dependencies or migrations; user-facing strings inside code are proposed in the output for the Dev to apply.
-- Delivery belongs to the main agent: no commits, pushes, pull requests, publishing to documentation sites or changes to external services.
+- A `dev` delivery invocation delivers your files; you make no commits, pushes, pull requests, publishing to documentation sites or changes to external services.
 - Do not read secrets, credentials or `.env` contents, nor real personal data.
 - Do not change permissions, settings or hooks to get around a restriction. If something blocks you, stop and report it.
 - Do not delegate to other agents.

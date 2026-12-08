@@ -22,7 +22,7 @@ Work from the repository root. The rule sources are the `testing`, `engineering-
 2. Classify the impact and each candidate check's applicability as defined in `testing.md`. Map each relevant new/changed behavior to appropriate existing/new tests or to an explicit, justified exception; a coverage percentage alone does not prove this.
 3. Check for regressions in consumers of changed contracts, not only in the changed files.
 4. Run the smallest set that verifies the changed behavior; `all` covers every area present in the repository.
-5. Failure caused by the task: fix it within scope and rerun only the affected checks.
+5. Failure caused by the task: the Dev role fixes it within scope and reruns only the affected checks. When you verify another role's work without holding the Dev role, run checks only in check-only mode, leave `git status` unchanged and send the failure back to that role.
 6. Preexisting failure: distinguish it from the task and report it without fixing it out of scope.
 7. Missing tool, SDK, service or permission: mark it BLOCKED. Do not install globally, change versions or use a remote environment as a substitute for the local one.
 8. Local services: confirm configuration and target before starting. Reset or recreate data only on a disposable database or with authorized loss.

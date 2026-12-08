@@ -306,12 +306,13 @@ class FrontmatterTests(ValidatorTestCase):
         self.assert_reported(output, "dist/claude/agents/reviewer.md", "read-only agent must not allow 'Write'")
 
     def test_any_agent_marked_read_only_is_checked_in_dist(self) -> None:
-        self.replace("core/agents/dev.md", "read_only: false", "read_only: true")
+        # tech-writer: a writer role without an addendum or extra tools, which a read-only role cannot have.
+        self.replace("core/agents/tech-writer.md", "read_only: false", "read_only: true")
         self.build()
         self.assert_passes()
-        self.replace("dist/claude/agents/dev.md", "disallowedTools: Write, Edit\n", "")
+        self.replace("dist/claude/agents/tech-writer.md", "disallowedTools: Write, Edit\n", "")
         output = self.assert_fails_with()
-        self.assert_reported(output, "dist/claude/agents/dev.md", "read-only agent must list 'Write' in disallowedTools")
+        self.assert_reported(output, "dist/claude/agents/tech-writer.md", "read-only agent must list 'Write' in disallowedTools")
 
     def test_neutral_agents_need_a_boolean_read_only_and_no_tool_keys(self) -> None:
         self.replace("core/agents/dev.md", "read_only: false", 'read_only: "no"')
@@ -1125,6 +1126,103 @@ class CodexTargetTests(ValidatorTestCase):
             "reference ~/.agents/skills/missing/SKILL.md has no managed source",
             "reference ~/.codex/agents/missing.toml has no managed source",
         )
+
+
+class RoleAddendumAndInstrumentTests(ValidatorTestCase):
+    """Decision record 0011: role addenda and extra tools only for writer roles that are not reviewers, and the
+    process-metrics instrument named only in its own skill among the skills and never in an addendum."""
+
+    # Assembled from fragments so this file never names the instrument in the forms under test literally.
+    TOKEN = "process" + "-metrics"
+
+    def test_the_repository_passes_with_the_dev_addenda_and_the_monitor_tool(self) -> None:
+        self.assertTrue((self.root / "targets/claude/agents/dev.md").is_file())
+        self.assertTrue((self.root / "targets/codex/agents/dev.md").is_file())
+        self.assert_passes()
+
+    def test_an_addendum_for_an_unknown_role_is_refused(self) -> None:
+        self.write("core/agents/extra.md", "---\nname: extra\ndescription: Synthetic.\nread_only: false\n---\n\n# Extra\n")
+        self.write("targets/claude/agents/extra.md", "Synthetic addendum.\n")
+        self.build()
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "targets/claude/agents/extra.md", "role addendum must be targets/<tool>/agents/<role>.md for a team role")
+
+    def test_an_addendum_that_is_not_a_markdown_file_is_refused(self) -> None:
+        self.write("targets/codex/agents/notes.txt", "Synthetic.\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "targets/codex/agents/notes.txt", "role addendum must be targets/<tool>/agents/<role>.md for a team role")
+
+    def test_an_addendum_for_a_read_only_role_or_a_reviewer_is_refused(self) -> None:
+        for role in ("analyst", "reviewer", "security-reviewer"):
+            with self.subTest(role=role):
+                # These sources are read-only, so the generator refuses to build with the addendum (finding E).
+                self.write(f"targets/codex/agents/{role}.md", "Synthetic addendum.\n")
+
+                output = self.assert_fails_with()
+
+                self.assert_reported(output, f"targets/codex/agents/{role}.md",
+                                     f"role addendum is not allowed for the read-only or reviewer role '{role}'")
+                self.assert_reported(output, "dist", f"cannot generate the target files: targets/codex/agents/{role}.md: "
+                                     "addendum for the read-only role")
+                (self.root / f"targets/codex/agents/{role}.md").unlink()
+
+    def test_an_addendum_for_a_role_whose_source_is_read_only_is_refused(self) -> None:
+        # Review finding E: tech-writer is a writer role in the list; its source's `read_only: true` refuses the addendum.
+        self.replace("core/agents/tech-writer.md", "read_only: false", "read_only: true")
+        self.write("targets/claude/agents/tech-writer.md", "Synthetic addendum.\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "targets/claude/agents/tech-writer.md",
+                             "role addendum is not allowed for the read-only or reviewer role 'tech-writer'")
+
+    def test_extra_tools_for_a_read_only_role_are_refused(self) -> None:
+        self.replace("scripts/build_targets.py", 'CLAUDE_EXTRA_TOOLS = {"dev": ("Monitor",)}',
+                     'CLAUDE_EXTRA_TOOLS = {"dev": ("Monitor",), "analyst": ("Monitor",)}')
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "scripts/build_targets.py",
+                             "extra tools are not allowed for 'analyst' (only writer roles that are not reviewers)")
+
+    def test_a_read_only_agent_with_an_extra_tool_in_dist_is_refused(self) -> None:
+        self.replace("dist/claude/agents/analyst.md", "tools: Read, Glob, Grep, Bash\n", "tools: Read, Glob, Grep, Bash, Monitor\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "dist/claude/agents/analyst.md", "read-only agent must not get the extra tool 'Monitor'")
+
+    def test_the_instrument_is_refused_in_another_skill_in_any_form(self) -> None:
+        forms = {
+            "core/skills/delivery/SKILL.md": f"\nWhen the prompt starts with `issue <repo>#<n> phase=estimate`, follow the `{self.TOKEN}` skill.\n",
+            "core/skills/work-session/SKILL.md": f"\n- `{self.TOKEN}` (records)\n",
+            "core/skills/second-ai/references/phase-runs.md": "\nThe Process Metrics records.\n",
+        }
+        for rel, text in forms.items():
+            self.append(rel, text)
+
+        output = self.assert_fails_with()
+
+        for rel in forms:
+            with self.subTest(rel=rel):
+                self.assertRegex(output, rf"(?m)^ERROR {re.escape(rel)}:\d+: '(?i:process[- ]metrics)' is named only in its own skill")
+
+    def test_the_instrument_is_refused_in_a_role_addendum(self) -> None:
+        self.append("targets/claude/agents/dev.md", f"\nRecord the {self.TOKEN} block.\n")
+        self.build()
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "targets/claude/agents/dev.md", f"'{self.TOKEN}' is named only in its own skill, never in another skill or a role addendum")
+
+    def test_the_instrument_skill_itself_is_exempt(self) -> None:
+        self.append("core/skills/process-metrics/references/findings.md", f"\nAnother {self.TOKEN} mention.\n")
+
+        self.assert_passes()
 
 
 class DelegatedSkillTests(ValidatorTestCase):

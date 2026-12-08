@@ -24,7 +24,7 @@ Read the project's instructions and any brand, design system or asset guidelines
 ## Limits
 
 - Write only design artifacts (SVG masters, raster previews, preview pages, palette and usage documents) inside the output location the main agent named. Never edit production code, tests, configuration, dependencies, migrations or the changelog; wiring the assets into the product belongs to the Dev.
-- Delivery belongs to the main agent: no commits, pushes, pull requests, publishing, deploys or changes to external services.
+- A `dev` delivery invocation delivers your files; you make no commits, pushes, pull requests, publishing, deploys or changes to external services.
 - Do not read secrets, credentials or `.env` contents, nor real personal data; previews use synthetic content.
 - Do not copy or trace third-party logos or protected artwork; references inform direction, not form.
 - Do not change permissions, settings or hooks to get around a restriction. If something blocks you, stop and report it.

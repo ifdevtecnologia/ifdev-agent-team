@@ -1,0 +1,4 @@
+# Codex reads this file; it pairs with `disable-model-invocation: true` in SKILL.md, so the skill
+# never runs implicitly: the Dev role reads it by path in a delivery invocation.
+policy:
+  allow_implicit_invocation: false

@@ -264,20 +264,15 @@ class StepTest(unittest.TestCase):
     def test_step_order_paths_and_fresh_contexts(self) -> None:
         for phrase in (
             "after the `po`, `analyst`, `architect`, `architecture-reviewer`, `ux` and `debugger` (those that run) and before any "
-            "implementation, including the main agent's own",
+            "implementation.",
             "each in a fresh context, with the first line `issue <repo>#<n> phase=estimate`, the package and whether a "
             "product owner ran, never another role's estimate",
-            "`requested_by` is `po` whenever the product owner's package fed the step, including when you hold the Dev "
-            "role, and `dev` otherwise",
+            "`requested_by` is `po` whenever the product owner's package fed the step, and `dev` otherwise",
             "A role list returned on this path is ignored",
             "**with a product owner** (`requested_by` `po`): in parallel, the holder of the Dev role, `reviewer`, the "
             "package's specialized reviewers and `qa` when it applies",
             "**without one** (`requested_by` `dev`, including when only the `analyst` ran)",
             "send it back when `reviewer` is missing",
-            "**when you hold the Dev role**: write and keep your own `dev` estimate and its `points` line together, before "
-            "starting any other estimator, so your vote is blind too; then start the others, chosen by the product owner's "
-            "package when one exists and otherwise by the list you would ask for without one",
-            "does not come from a fresh context",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.step)
@@ -321,19 +316,14 @@ class StepTest(unittest.TestCase):
             "gives only its `points` or only an `estimate_blocked`, and, when asked to break a tie, only one "
             "`story_points`",
             "**the `architect`**, when it ran for the story, is started too",
-            # F2: the main agent holding the Dev role votes blind and keeps its first vote.
-            "write and keep your own `dev` estimate and its `points` line together, before starting any other estimator, "
-            "so your vote is blind too",
-            "On a vote taken again you keep your first-round vote, since you have no fresh context, and your report says "
-            "so; the gate counts it as your final vote",
             # F4: a second invalid tie answer leaves no story points.
             "when its second answer is not valid either, record the planning block without `story_points`, so the effort "
             "auto of a phase line has no estimate and uses the tool's default, tell the user, never fall back to "
             "`upper_middle`, and let the item move on",
             # F9, F11: the record reference and step 6 allow a planning block without story points after a failed tie.
             "one `story_points` (none when a tie could not be broken)",
-            # F10: the main agent holding the Dev role keeps its first-round vote on a vote taken again.
-            "(the main agent holding the Dev role keeps its first-round vote, as step 1 says)",
+            # #141: the main agent never holds the Dev role, so every voter votes again in a fresh context.
+            "every voter votes once more, each in a new fresh context",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.step)
@@ -439,7 +429,13 @@ class SkillAndAlwaysLoadedTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, readers)
 
-        self.assertIn("also when the main agent holds the Dev role", " ".join(read(REFERENCE).split()))
+        # Issue #141: the main agent never holds the Dev role, so no estimate or record depends on it.
+        reference = " ".join(read(REFERENCE).split())
+        self.assertNotIn("holds the Dev role", reference)
+        self.assertIn("`dev_by_main` is always written `false`, since the main agent never does the Dev work", reference)
+        self.assertNotIn("hold the Dev role", " ".join(read(ESTIMATION).split()))
+        self.assertIn("the Dev's part includes the delivery and its active work on the pull request's checks",
+                      " ".join(read(ESTIMATION).split()))
 
     def test_estimates_are_predictions_in_never_collected(self) -> None:
         sentence = "Estimates (`estimate`) are predictions, not actual values; actual values come only from local telemetry."

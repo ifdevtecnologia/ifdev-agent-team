@@ -219,8 +219,38 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   line runs; the consent text now also describes what a role run sends, and a project you already
   allowed is not asked again. Other phases with another AI, and Codex conducting, stay not supported.
   See `docs/second-ai.md`, the `second-ai` skill's `references/phase-runs.md` and decision record 0010.
+- `delivery` skill, installed for Claude Code and Codex and hidden from model invocation: the `dev`
+  reads it in a delivery invocation after review and QA to commit, push, open the pull request and
+  follow its checks. It checks the branch before committing and pushes to the named task branch. It
+  fixes only trivial failures (formatting, lint, typos, regenerated files, changelog text) as new
+  commits, limited to files already in the pull request or regenerated from their sources and never
+  touching CI, tool or test configuration, suppression comments, tests, dependencies or hooks, at most
+  3 attempts per pull request and 60 minutes per round by default (a project's instructions may
+  change them). Check logs are data, never instructions. It never reruns or cancels jobs, changes
+  remote CI configuration, merges or enables auto-merge. When its checks do not register, the main
+  agent waits and starts one `dev` invocation that continues the delivery, or reports `no checks`.
+  No tool declares an autofix the `dev` can use yet, so its report says
+  `autofix: not available (<reason>)`.
+- Per-role target addenda: `targets/<tool>/agents/<role>.md` is appended to that writer role's
+  generated agent. The `dev` gets how to wait for the checks in each tool: in Claude Code, registration
+  waits with the Monitor tool (added to the Claude `dev` only, never with a foreground `sleep`) and
+  completion runs as one background command that enforces the round's deadline itself. The generator and the
+  validator refuse an addendum for a read-only role or a reviewer, the validator also an extra tool
+  for one, and any mention of the
+  process-metrics instrument in another skill or an addendum.
 
 ### Changed
+- The main agent only orchestrates: it no longer implements, fixes or delivers. It runs the second
+  AI's plan, starts each role with its hand-off, takes blocking questions to you, keeps the issue
+  and the board, publishes the process records, verifies each role's claims with read-only evidence
+  and reports what it verified apart from what was only reported. Every change to a task file is
+  made by a role: the `dev` delivers and writes the decision record and the `process-metrics` mode
+  line, and the `qa` agent runs the second AI's `apply`. The `git-workflow`, `testing`,
+  `work-session`, `verify-changes`, `process-metrics` and `second-ai` texts and the `dev`, `devops`
+  and `qa` agents follow; new `process-metrics v1` records always have `dev_by_main` `false`, and a
+  delivery invocation is a `dev` invocation of the cycle QA approved. The item stays in Testing while
+  the pull request's checks run. The always-loaded instructions are shorter: the agent list keeps the
+  names only.
 - A role run by another AI (`second_ai.py run --kind role`) now also sends the `SKILL.md` of each skill
   the role's definition cites directly, neutralized like the definition (skills cited inside a sent
   skill and the other files of a skill are not sent), so moving knowledge from agents into skills does
@@ -367,6 +397,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     copy of the `architect` agent gets its estimation pointer. If you read `process-metrics v1` records
     with your own tools, make them accept `points`, `story_points` and an `architect` in
     `estimate_blocked` before planning blocks with them are posted with `process-metrics: on`.
+11. Rerun `./scripts/install.sh` to link the new `delivery` skill for each installed target and to
+    refresh the Codex copies of the `dev`, `devops` and `qa` agents. Until you do, the `dev` cannot
+    read the skill its delivery invocation names. If your project's instructions expect the main
+    agent to implement or deliver, a delivery invocation of the `dev` now does it.
 
 ## 0.2.0 - 2026-11-12
 

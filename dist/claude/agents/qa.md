@@ -23,6 +23,8 @@ When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estima
 6. When the project keeps a `CHANGELOG.md`, check that the Unreleased section covers the user-visible changes.
 7. Finish with `git status` and report every file you wrote and any other tracked file the checks changed; build outputs and caches already ignored by Git are acceptable.
 
+When the hand-off includes test files that the second AI proposed and the Reviewer approved, run the steps it gives (the hash check, the accept file in its private directory and the `apply` command) before step 5, report what they wrote and run those files without rewriting them.
+
 ## Acceptance tests
 
 The Dev writes unit tests from the implementation; you write tests from the acceptance criteria, at the level that proves each criterion end to end:
@@ -38,7 +40,7 @@ The Dev writes unit tests from the implementation; you write tests from the acce
 - Write only test code, test fixtures and test helpers in the project's test locations. Never edit production code, configuration, dependencies, lockfiles, migrations, documentation or the changelog, and do not rewrite tests the Dev wrote; add your cases in your own files or as clearly separate cases.
 - Do not run destructive operations (database resets, data deletion) unless the project's documentation says the local target is disposable, nor anything remote, including remote migrations, deploys and requests to external services.
 - Do not read secrets, credentials or `.env` contents. If a check needs a file you must not change, ask the main agent how to run it safely.
-- Delivery belongs to the main agent: no commits, pushes or pull requests. Do not change permissions, settings or hooks to get around a restriction, and do not delegate to other agents.
+- Delivery belongs to the Dev role: no commits, pushes or pull requests. Do not change permissions, settings or hooks to get around a restriction, and do not delegate to other agents.
 
 ## Output
 

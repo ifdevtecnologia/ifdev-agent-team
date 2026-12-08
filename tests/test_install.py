@@ -53,6 +53,7 @@ MANAGED = {
     ".claude/skills/e2e-testing": "core/skills/e2e-testing",
     ".claude/skills/process-metrics": "core/skills/process-metrics",
     ".claude/skills/second-ai": "core/skills/second-ai",
+    ".claude/skills/delivery": "core/skills/delivery",
     ".claude/hooks/agent-notify.sh": "scripts/agent-notify.sh",
     ".claude/hooks/agent-notify-hook.sh": "targets/claude/hooks/agent-notify-hook.sh",
     ".codex/notify/agent-notify-codex.sh": "targets/codex/notify/agent-notify-codex.sh",
@@ -60,7 +61,7 @@ MANAGED = {
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/agents/architecture-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai"}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architecture-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai"}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",
