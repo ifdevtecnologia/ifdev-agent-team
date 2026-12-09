@@ -12,7 +12,7 @@
 
 ## Phases
 <!-- An AI named in a phase must be ticked in ## AIs. With Claude conducting, a Claude phase passes its model (sonnet, opus, haiku or fable) and effort to each role of the phase. -->
-<!-- The effort auto follows the task's estimate in story points: medium up to 2, high up to 5, xhigh from 8. -->
+<!-- The effort auto follows the task's estimate in story points: medium up to 3, high up to 8, xhigh at 13. -->
 <!-- - Architecture: Claude, model `opus`, effort `high` -->
 <!-- - Review: Claude, model `sonnet`, effort `auto` -->
 <!-- - Implementation: Claude -->

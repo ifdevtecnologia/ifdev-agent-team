@@ -14,6 +14,8 @@
   model and effort apply when Claude conducts, and the effort `auto` follows the task's story points.
 - **Amended by:** 0010 (issue #113, accepted by the owner on 2026-12-07): a Review or Architecture phase line that
   names another AI runs that phase's roles in place of the conducting AI's.
+- **Amended by:** the amendment of 2026-12-09 (issue #140, decided by the owner on 2026-12-07): the
+  band of the effort `auto`.
 
 ## Context
 
@@ -174,6 +176,26 @@ included; another AI for a phase, and any phase line with Codex conducting (#136
 
 No setting, section, managed item or installer step is added (`sa_phases.py` is inside the managed
 `second-ai/`). The status of this record stays Accepted.
+
+**Amendment (2026-12-09, issue #140).** The owner changed the band of the effort `auto` on
+2026-12-07, so that a 3-point task does not go up to `high` nor an 8-point task to `xhigh` where
+the gain is small:
+
+| Story points | Until this amendment | From this amendment |
+| --- | --- | --- |
+| 1, 2 | `medium` | `medium` |
+| 3 | `high` | `medium` |
+| 5 | `high` | `high` |
+| 8 | `xhigh` | `high` |
+| 13 | `xhigh` | `xhigh` |
+
+It supersedes the band of item 2 of the amendment of 2026-12-06, which stays above as history; the
+rest of `auto` is unchanged (without an accepted estimate it stays at the tool's default, and a
+fixed effort never changes). The band stays in one place, `AUTO_EFFORTS` in
+`second-ai/sa_phases.py`. The comment of a `config.md` the installer created before this amendment
+still cites the earlier band: only the owner corrects it, by hand, because the toolkit never
+changes that file. No setting, section, managed item or installer step is added. The status of
+this record stays Accepted.
 
 ### `get` contract
 

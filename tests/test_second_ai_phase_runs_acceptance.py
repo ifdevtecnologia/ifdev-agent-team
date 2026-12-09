@@ -55,12 +55,12 @@ class PhaseStateAcceptanceTests(PhaseRunTestCase):
         architecture = json.loads(output)["phases"]["Architecture"]
 
         self.assertEqual((status, errors, architecture["applied_effort"], architecture["effort_basis"]),
-                         (0, "", "high", "estimate"))
+                         (0, "", "medium", "estimate"))
         self.set_mode(answer=proposal_answer(), model=MODEL)
         result = self.role("architect", "--story-points", "3", base=False)
 
-        self.assertEqual((result["requested_effort"], result["effort_basis"]), ("high", "estimate"))
-        self.assertEqual(self.records()[0]["argv"][3:5], ["--effort", "high"])
+        self.assertEqual((result["requested_effort"], result["effort_basis"]), ("medium", "estimate"))
+        self.assertEqual(self.records()[0]["argv"][3:5], ["--effort", "medium"])
 
     def test_ac3_the_other_phases_naming_codex_with_claude_conducting_stay_not_supported_yet(self) -> None:
         self.write_phases(*(f"- {phase}: Codex, effort `low`" for phase in OTHER_PHASES))
