@@ -41,6 +41,20 @@ MANAGED_ITEMS=(
   "core/skills/process-metrics|.claude/skills/process-metrics|claude"
   "core/skills/second-ai|.claude/skills/second-ai|claude"
   "core/skills/delivery|.claude/skills/delivery|claude"
+  "core/skills/change-review|.claude/skills/change-review|claude"
+  "core/skills/secure-code-review|.claude/skills/secure-code-review|claude"
+  "core/skills/privacy-review|.claude/skills/privacy-review|claude"
+  "core/skills/db-review|.claude/skills/db-review|claude"
+  "core/skills/api-review|.claude/skills/api-review|claude"
+  "core/skills/performance-review|.claude/skills/performance-review|claude"
+  "core/skills/ux-review|.claude/skills/ux-review|claude"
+  "core/skills/architecture-review|.claude/skills/architecture-review|claude"
+  "core/skills/design-review|.claude/skills/design-review|claude"
+  "core/skills/product-metrics|.claude/skills/product-metrics|claude"
+  "core/skills/visual-identity|.claude/skills/visual-identity|claude"
+  "core/skills/devops|.claude/skills/devops|claude"
+  "core/skills/tech-writing|.claude/skills/tech-writing|claude"
+  "core/skills/debugging|.claude/skills/debugging|claude"
   # Shared cross-agent notifier plus its Claude hook and opt-in Codex `notify` adapters. The Codex
   # adapter is shared: the claude target has installed it since before targets existed, and the
   # codex target installs it next to its own copy of the notifier, which the adapter prefers.
@@ -86,6 +100,20 @@ MANAGED_ITEMS=(
   "core/skills/process-metrics|.agents/skills/process-metrics|codex"
   "core/skills/second-ai|.agents/skills/second-ai|codex"
   "core/skills/delivery|.agents/skills/delivery|codex"
+  "core/skills/change-review|.agents/skills/change-review|codex"
+  "core/skills/secure-code-review|.agents/skills/secure-code-review|codex"
+  "core/skills/privacy-review|.agents/skills/privacy-review|codex"
+  "core/skills/db-review|.agents/skills/db-review|codex"
+  "core/skills/api-review|.agents/skills/api-review|codex"
+  "core/skills/performance-review|.agents/skills/performance-review|codex"
+  "core/skills/ux-review|.agents/skills/ux-review|codex"
+  "core/skills/architecture-review|.agents/skills/architecture-review|codex"
+  "core/skills/design-review|.agents/skills/design-review|codex"
+  "core/skills/product-metrics|.agents/skills/product-metrics|codex"
+  "core/skills/visual-identity|.agents/skills/visual-identity|codex"
+  "core/skills/devops|.agents/skills/devops|codex"
+  "core/skills/tech-writing|.agents/skills/tech-writing|codex"
+  "core/skills/debugging|.agents/skills/debugging|codex"
 )
 
 # Sources that moved to a new path (decision record 0004), as "<old source>|<destination>". A

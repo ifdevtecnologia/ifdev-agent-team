@@ -23,8 +23,9 @@ NAMED_LIST = re.compile(rf"(?P<names>(?:{NAME}{SEPARATOR})*{NAME}) (?P<kind>rule
 # "use that skill (`flutter-dev`, `web-dev`, ...)", "The named rules (`engineering-principles`, ...)",
 # "the specialized reviewers (`ux-reviewer`, ...)".
 PARENTHESIZED_LIST = re.compile(rf"\b(?P<kind>rules?|skills?|roles?|reviewers?) \((?P<names>(?:{NAME}{SEPARATOR})*{NAME})\)")
-# The specialized reviewer bullets of the team section: "- `ux-reviewer` when the diff ...".
-REVIEWER_BULLET = re.compile(rf"^\s*- (?P<names>{NAME}) when\b", re.MULTILINE)
+# The specialized reviewer bullets of the team section: "- `ux-reviewer` when the diff ..." or, with its review skill
+# (issue #143), "- `ux-reviewer` (`ux-review`): ...".
+REVIEWER_BULLET = re.compile(rf"^\s*- (?P<names>{NAME})(?: when\b| \((?P<skill>{NAME})\):)", re.MULTILINE)
 # Absolute references the adapter and the footer use, for example `~/.claude/rules/<name>.md`.
 HOME_REFERENCE = re.compile(r"~/\.claude/[A-Za-z0-9._/-]*[A-Za-z0-9_-]")
 # Database roles named in the stack skills ("the `anon` and `authenticated` roles") are not agents.
@@ -70,6 +71,8 @@ def references(text: str) -> set[tuple[str, str]]:
                     found.add((kind, name))
     for match in REVIEWER_BULLET.finditer(text):
         found.update(("agent", name) for name in names_in(match.group("names")))
+        if match.group("skill"):
+            found.update(("skill", name) for name in names_in(match.group("skill")))
     return found
 
 
@@ -160,7 +163,16 @@ class InstalledClaudeByNameReferencesTests(ByNameReferenceTestCase):
         skills, agents = global_lists(claude_md)
         installed_skills = {p.name for p in (self.home / ".claude/skills").iterdir() if (p / "SKILL.md").is_file()}
         installed_agents = {p.stem for p in (self.home / ".claude/agents").glob("*.md")}
-        self.assertEqual(skills, installed_skills)
+        # Issue #143: a hidden role skill (disable-model-invocation) stays out of the list; the agents citing it read
+        # it by path. Every one is cited by an installed agent, except `design-review`, which the `ux` pair will cite
+        # (decision record 0011, slice S8).
+        cited = {name for path in (self.home / ".claude/agents").glob("*.md")
+                 for name in re.findall(r"\b[Tt]he `([a-z-]+)` skill\b", path.read_text(encoding="utf-8"))}
+        role_skills = {name for name in installed_skills - skills
+                       if "disable-model-invocation: true" in (self.home / ".claude/skills" / name / "SKILL.md").read_text(encoding="utf-8")}
+        self.assertEqual(len(role_skills), 14)
+        self.assertEqual(role_skills - cited, {"design-review"})
+        self.assertEqual(skills | role_skills, installed_skills)
         self.assertEqual(agents, installed_agents)
 
     def test_the_adapter_and_footer_paths_resolve_to_installed_files(self) -> None:

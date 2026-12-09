@@ -36,6 +36,11 @@ specialized reviewers become review skills.
    and `analyst`); `visual-identity` (`ux`); `devops`, `tech-writing`, `debugging` (`dev`; `debugging` in an
    investigation-only invocation before the fix, read-only by instruction). Rejected: model-invocable review skills,
    which any context could load and follow in place, outside a fresh review.
+   *Amendment (#143, S4):* `code-review` is named `change-review` and `security-review` is named
+   `secure-code-review`. Claude Code lets a personal skill replace a built-in command of the same name, and it has
+   built-in `/code-review` and `/security-review` commands, so the toolkit would have hidden them; the validator
+   refuses those two names for a managed skill. Every other mention of the two skills in this record means the new
+   names.
 3. **Review triggers.** The global instructions keep one compact list, one line per review skill, with the same
    conditions as the former specialized reviewers; the main agent reads it at the Review step, starts one fresh
    `dev-reviewer` per applicable skill and reports which ran or why none did. Rejected: criteria in listed skill

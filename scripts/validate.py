@@ -99,6 +99,34 @@ REQUIRED_FILES = (
     "core/skills/second-ai/SKILL.md",
     "core/skills/delivery/SKILL.md",
     "core/skills/delivery/agents/openai.yaml",
+    "core/skills/change-review/SKILL.md",
+    "core/skills/change-review/agents/openai.yaml",
+    "core/skills/secure-code-review/SKILL.md",
+    "core/skills/secure-code-review/agents/openai.yaml",
+    "core/skills/privacy-review/SKILL.md",
+    "core/skills/privacy-review/agents/openai.yaml",
+    "core/skills/db-review/SKILL.md",
+    "core/skills/db-review/agents/openai.yaml",
+    "core/skills/api-review/SKILL.md",
+    "core/skills/api-review/agents/openai.yaml",
+    "core/skills/performance-review/SKILL.md",
+    "core/skills/performance-review/agents/openai.yaml",
+    "core/skills/ux-review/SKILL.md",
+    "core/skills/ux-review/agents/openai.yaml",
+    "core/skills/architecture-review/SKILL.md",
+    "core/skills/architecture-review/agents/openai.yaml",
+    "core/skills/design-review/SKILL.md",
+    "core/skills/design-review/agents/openai.yaml",
+    "core/skills/product-metrics/SKILL.md",
+    "core/skills/product-metrics/agents/openai.yaml",
+    "core/skills/visual-identity/SKILL.md",
+    "core/skills/visual-identity/agents/openai.yaml",
+    "core/skills/devops/SKILL.md",
+    "core/skills/devops/agents/openai.yaml",
+    "core/skills/tech-writing/SKILL.md",
+    "core/skills/tech-writing/agents/openai.yaml",
+    "core/skills/debugging/SKILL.md",
+    "core/skills/debugging/agents/openai.yaml",
     "config.example.md",
     "settings/toolkit_settings.py",
     "settings/ts_schema.py",
@@ -294,6 +322,10 @@ ITEM_ENTRY = {
 }
 AVAILABLE_TARGETS = re.compile(r'^AVAILABLE_TARGETS="([^"]*)"$', re.MULTILINE)
 BASE_CODEX_CONFIG = ".codex/config.toml"
+# Claude Code lets a personal skill replace a built-in command of the same name ("Resolve skills that share a name" in
+# its skills documentation), so a managed skill never takes the name of one (decision record 0011, amendment of #143).
+RESERVED_SKILL_NAMES = frozenset({"code-review", "security-review"})
+MANAGED_SKILL_DESTINATION = re.compile(r"^\.(?:claude|agents)/skills/([^/]+)$")
 
 NAME_FORMAT = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Read-only roles of the Analyst -> Dev -> Reviewer -> QA team, including the specialized reviewers
@@ -1141,6 +1173,9 @@ def check_managed_items(root: Path, texts: dict[str, str], candidates: list[str]
         destinations.add(destination)
         if destination == BASE_CODEX_CONFIG:
             report.add(MANAGED_ITEMS_FILE, "managed items must never replace the base Codex config")
+        skill = MANAGED_SKILL_DESTINATION.match(destination)
+        if skill and skill.group(1) in RESERVED_SKILL_NAMES:
+            report.add(MANAGED_ITEMS_FILE, f"managed skill '{skill.group(1)}' would replace a Claude Code built-in command")
     check_retired_items(root, candidates, texts, destinations, report)
     check_moved_items(root, texts, {destination: source for source, destination, _ in items}, report)
     check_managed_agents(set(items), report)
