@@ -16,8 +16,12 @@ from dataclasses import dataclass, field
 from pm_shared import ROLES
 
 QA = "qa"
+# The reviewer generated from the `dev` role (decision record 0011), a reviewer role like `reviewer`. The one generated
+# from the `architect`, `architect-reviewer`, is in no list below: like `architecture-reviewer`, its verdict is `none`.
+DEV_REVIEWER = "dev-reviewer"
 REVIEWER_ROLES = (
     "reviewer",
+    DEV_REVIEWER,
     "ux-reviewer",
     "security-reviewer",
     "api-reviewer",

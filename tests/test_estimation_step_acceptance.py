@@ -23,6 +23,7 @@ from test_install import InstallerTestCase
 from test_process_metrics import (
     ESTIMATION,
     ESTIMATORS,
+    PAIRED_REVIEWERS,
     REFERENCE,
     REPO_ROOT,
     REVIEWERS,
@@ -44,6 +45,8 @@ CLAUDE_SKILL = ".claude/skills/process-metrics"
 CODEX_SKILL = ".agents/skills/process-metrics"
 SKILL_FILES = ("SKILL.md", "references/records-v1.md", "references/findings.md", "references/estimation.md")
 PACKAGE_ROLES = ("po", "analyst")
+# The estimators installed as agents: the records accept the paired reviewers before the toolkit generates them.
+AGENT_ESTIMATORS = ESTIMATORS - PAIRED_REVIEWERS
 POINTER_START = "When the prompt starts with `issue <repo>#<n> phase=estimate`"
 PACKAGE_START = "When the prompt starts with `issue <repo>#<n> phase=execute`, give each story"
 LINK = re.compile(r"\]\((?P<path>[^)#:]*)(?:#(?P<anchor>[^)]*))?\)")
@@ -89,10 +92,12 @@ def doing(at: str) -> str:
 
 def role_list_errors(listed: list[str]) -> list[str]:
     """The guide's check of the Dev's no-PO role list, applied without rewriting it: `reviewer` must be present and
-    every name must be `reviewer`, `qa` or one of the six specialized reviewers."""
+    every name must be `reviewer`, `qa` or one of the six specialized reviewers. The records accept the paired
+    reviewers before the guide names them."""
     errors = [] if "reviewer" in listed else ["reviewer is missing"]
+    askable = (REVIEWERS - PAIRED_REVIEWERS) | {"qa"}
 
-    return errors + [f"{name} cannot be asked to estimate" for name in listed if name not in REVIEWERS | {"qa"}]
+    return errors + [f"{name} cannot be asked to estimate" for name in listed if name not in askable]
 
 
 def gate(requested_by: str, requested: list[str], reports: dict[str, list[str]]) -> list[str] | None:
@@ -469,7 +474,7 @@ class InstalledEstimationAcceptanceTest(InstallerTestCase):
     def test_ac15_ac17_installed_agents_carry_the_pointers_on_both_targets(self) -> None:
         self.install("--target", "all")
 
-        for role in sorted(ESTIMATORS):
+        for role in sorted(AGENT_ESTIMATORS):
             with self.subTest(role=role):
                 self.assertIn(POINTER_START, (self.home / f".claude/agents/{role}.md").read_text())
                 self.assertIn(POINTER_START, (self.home / f".codex/agents/{role}.toml").read_text())
@@ -482,7 +487,7 @@ class InstalledEstimationAcceptanceTest(InstallerTestCase):
     def test_ac36_rerunning_the_installer_updates_the_codex_agent_copies(self) -> None:
         current = {}
 
-        for role in sorted(ESTIMATORS | set(PACKAGE_ROLES)):
+        for role in sorted(AGENT_ESTIMATORS | set(PACKAGE_ROLES)):
             rel = f"dist/codex/agents/{role}.toml"
             current[rel] = (self.repo / rel).read_bytes()
             # The copy a machine installed before the estimation step: the same agent without its pointer.
@@ -527,7 +532,7 @@ class DocumentationAcceptanceTest(unittest.TestCase):
         self.assertIn("rerun `./scripts/install.sh` so the Codex agent copies in `~/.codex/agents/` are updated", upgrade)
         self.assertIn("`estimate_blocked`", upgrade)
         self.assertIn("changes twelve agent definitions", upgrade)
-        self.assertEqual(len(ESTIMATORS) + len(PACKAGE_ROLES), 12)
+        self.assertEqual(len(AGENT_ESTIMATORS) + len(PACKAGE_ROLES), 12)
 
 
 if __name__ == "__main__":

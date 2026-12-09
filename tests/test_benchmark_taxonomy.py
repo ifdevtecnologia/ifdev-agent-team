@@ -18,13 +18,37 @@ SHARED_MODULES = ("taxonomy", "prices", "csvio", "transcripts", "reconcile", "st
 RECORDS = REPO_ROOT / "core/skills/process-metrics/references/records-v1.md"
 
 
-class TaxonomyTests(unittest.TestCase):
-    def test_ac4_agent_roles_are_exactly_the_agent_definitions(self) -> None:
-        agents = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")}
+# The reviewers generated from a role's source (decision record 0011), in the taxonomy before the toolkit generates them.
+PAIRED_REVIEWERS = {"architect-reviewer", "dev-reviewer"}
+# The 19 agents of the toolkit before the review pairs.
+FORMER_AGENTS = {
+    "po", "metrics-analyst", "analyst", "architect", "architecture-reviewer", "ux", "designer", "debugger", "dev", "devops",
+    "tech-writer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer", "db-reviewer",
+    "performance-reviewer", "qa",
+}
 
-        self.assertEqual(len(AGENT_ROLES), 19)
-        self.assertEqual(set(AGENT_ROLES), agents)
+
+class TaxonomyTests(unittest.TestCase):
+    def test_ac4_every_generated_agent_is_a_role_and_no_name_repeats(self) -> None:
+        # Decision record 0011 (N4): the generated agents, not core/agents, which has no source for a paired reviewer.
+        generated = {path.stem for path in (REPO_ROOT / "dist/claude/agents").glob("*.md")}
+
+        self.assertTrue(generated)
+        self.assertLessEqual(generated, set(AGENT_ROLES))
+        self.assertEqual(len(set(AGENT_ROLES)), len(AGENT_ROLES))
         self.assertEqual(ROLES, (MAIN, *AGENT_ROLES, OTHER))
+
+    def test_ac46_the_generated_reviewers_are_added_and_every_former_agent_is_kept(self) -> None:
+        # The agents of the toolkit before the review pairs stay for their historical transcripts, also once retired.
+        self.assertEqual(set(AGENT_ROLES), FORMER_AGENTS | PAIRED_REVIEWERS)
+        self.assertLessEqual({path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")}, FORMER_AGENTS)
+
+        for reviewer in sorted(PAIRED_REVIEWERS):
+            with self.subTest(reviewer=reviewer):
+                self.assertEqual(role_of(reviewer), reviewer)
+                # Each follows the role it is generated from.
+                role = reviewer[: -len("-reviewer")]
+                self.assertEqual(AGENT_ROLES.index(reviewer), AGENT_ROLES.index(role) + 1)
 
     def test_ac4_roles_follow_the_records_v1_role_vocabulary_in_order(self) -> None:
         line = next(line for line in RECORDS.read_text(encoding="utf-8").splitlines() if line.startswith("- `role`:"))

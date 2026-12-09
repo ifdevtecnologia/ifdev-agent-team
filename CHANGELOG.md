@@ -354,6 +354,16 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   the other source, a retired Codex agent copy is removed or kept once, and a file of yours at that
   path is reported once as kept. Nothing else becomes removable: only an exact link to this
   checkout or an unmodified copy the installer recorded.
+- `process-metrics v1` records accept two more `role` values, still in `v1`, for the reviewers that
+  will be generated from the `dev` and `architect` roles (decision record 0011): `dev-reviewer`, a
+  reviewer role with the review verdicts, findings and estimates, and `architect-reviewer`, whose
+  verdict is `none`. A story has one `dev-reviewer` estimate and vote, covering all its runs (one
+  per review skill). The earlier values stay valid. The extractor and the monthly report accept
+  both, and the report counts the findings of `dev-reviewer` in the `reviewer` origin of M6; the
+  specialized reviewers' origin keeps the findings of the reviewers the `dev-reviewer` replaces,
+  recorded before it, and those of the `ux-reviewer`. In local telemetry, a subagent named exactly
+  `dev-reviewer` or `architect-reviewer` is attributed to that role instead of `other` from the
+  next extraction. See `docs/process-metrics.md`.
 
 ### Upgrade
 1. `git pull`, then rerun `./scripts/install.sh` (it is idempotent) to link the new
@@ -429,6 +439,9 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     example `~/.claude/skills/devops`) is moved to the backup directory on reinstall; `--dry-run` lists it
     as a backup first, so rename it and restore it from the backup. The agents read the installed global
     copy by path; rename a project skill with the same name to avoid confusion.
+13. If you read `process-metrics v1` records with your own tools, make them accept `dev-reviewer`
+    (review verdicts, findings and estimates) and `architect-reviewer` (verdict `none`) in `role`
+    before those reviewers record with `process-metrics: on` or `local`. Nothing needs reinstalling.
 
 ## 0.2.0 - 2026-11-12
 

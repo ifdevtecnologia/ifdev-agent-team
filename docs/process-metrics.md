@@ -31,6 +31,8 @@ A line only in `CLAUDE.md` is not seen by Codex. A line added during an issue ap
 
 Record types and their fields, vocabularies and bounds are in [the v1 record reference](../core/skills/process-metrics/references/records-v1.md#record-types): `block` (the header of each published block, with its cycle), `invocation`, `transition`, `finding`, `resolution`, `estimate`, `points` (a voter's story points), `story_points` (the task's) and `estimate_blocked` (which stays in the role's report and is never published).
 
+The `role` of a record also accepts the reviewers generated from a role's source ([decision record 0011](decisions/0011-role-restructure.md)), still in `v1`: `dev-reviewer`, a reviewer role with the review verdicts, findings and estimates, and `architect-reviewer`, which is not a reviewer role and records the verdict `none`, like `architecture-reviewer`. A story has one `dev-reviewer` estimate and vote, covering all its runs (one per review skill). The earlier values stay valid. The readers in this repository (the extractor and the monthly report) accept both, and the report counts the findings of `dev-reviewer` in the `reviewer` origin of M6; the specialized reviewers' row keeps the findings of the reviewers the `dev-reviewer` replaces, recorded before it, and those of the `ux-reviewer`. In local telemetry, a subagent named exactly `dev-reviewer` or `architect-reviewer` is attributed to that role instead of `other` from the next extraction.
+
 What becomes visible with the mode `on`:
 
 - the comments are attributed to the GitHub account that posts them;
@@ -302,7 +304,7 @@ Counters (the names are the same in both languages):
 | `not_exported`, `not_tracked` | `qa_applicable` issues that are not in M1 |
 | `no_origin`, `ambiguous_origin` and, without an origin, `before_homologation` | defects by the month they were opened in: they belong to no other |
 | `origin_outside_cohort`, `origin_without_qa`, `origin_not_exported`, `origin_not_tracked`, `before_homologation`, `after_window`, `counted` | every linked defect of the files, once; the first includes the origins of other months |
-| `findings_without_invocation` | findings whose role recorded no invocation in the issue: they are in no M6b or G-P4, and in M6 and M7 only when another role of the group recorded one (M6: `reviewer`, any specialized reviewer, or `qa`; M7: any reviewer role, specialized or not) |
+| `findings_without_invocation` | findings whose role recorded no invocation in the issue: they are in no M6b or G-P4, and in M6 and M7 only when another role of the group recorded one (M6: `reviewer` or `dev-reviewer`, any specialized reviewer, or `qa`; M7: any reviewer role, specialized or not) |
 | `class_conflict`, `qa_other_defects` | root causes with more than one class; `qa` defects that are not test bugs |
 | `undecided` | findings without a resolution, or `open`, left out of the share of their row |
 | `executions_without_record` | transcripts without a record, an upper bound, since a resume counts too |

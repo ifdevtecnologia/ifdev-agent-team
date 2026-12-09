@@ -17,7 +17,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from test_by_name_references_acceptance import references
+from test_by_name_references_acceptance import accepted_until_s7, references
 from test_install import MANAGED, ROLE_SKILLS, SETTINGS_JSON, TARGETS_STATE, InstallerTestCase, snapshot
 
 ROLES = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "core/agents").glob("*.md"))
@@ -914,7 +914,7 @@ class CodexByNameReferenceTests(CodexTestCase):
                     "skill": (self.home / ".agents/skills" / name / "SKILL.md").is_file(),
                     "agent": (self.home / ".codex/agents" / f"{name}.toml").is_file(),
                 }[kind]
-                if not found:
+                if not found and not accepted_until_s7(kind, name):
                     problems.append(f"{rel}: the `{name}` {kind} does not resolve")
         self.assertEqual(problems, [])
         self.assertEqual(kinds, {"rule", "skill", "agent"})

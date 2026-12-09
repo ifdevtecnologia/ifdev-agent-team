@@ -15,6 +15,7 @@ from process_metrics_support import EXTRACTOR_DIR, MARKER, REPO_ROOT, at, header
 
 sys.path.insert(0, str(EXTRACTOR_DIR))
 
+import pm_cohort  # noqa: E402
 import pm_reader  # noqa: E402
 import pm_records  # noqa: E402
 
@@ -359,6 +360,100 @@ class BlockTests(unittest.TestCase):
         kept, _ = reconstruct([[*body, "not json"], ["no header"]])
         self.assertEqual((kept.issue.coverage, kept.issue.rejected), (4 / 5, 2))
         self.assertIsNone(reconstruct([[header(1)]])[0].issue.coverage)
+
+
+class PairedReviewerVocabularyTests(unittest.TestCase):
+    """Issue #148 AC44 (decision record 0011, decision 10): the records accept the generated reviewers additively, in
+    v1: `dev-reviewer` as a reviewer role and `architect-reviewer` with the verdict `none`."""
+
+    @staticmethod
+    def invocation(role: str, verdict: str) -> dict:
+        return {"rec": "invocation", "role": role, "cycle": 1, "verdict": verdict, "checks_run": 0, "checks_blocked": 0,
+                "dev_by_main": False}
+
+    @staticmethod
+    def finding(role: str, **extra: object) -> dict:
+        return {"rec": "finding", "role": role, "cycle": 1, "id": "F1", "kind": "defect", "severity": "medium",
+                "test_bug": False, **extra}
+
+    @staticmethod
+    def estimate(role: str) -> dict:
+        return {"rec": "estimate", "role": role, "estimate_min": 10, "estimate_usd_eq": 0.5, "estimate_tokens": 20000}
+
+    def test_ac44_the_dev_reviewer_is_a_reviewer_role_with_findings_and_estimates(self) -> None:
+        role = "dev-reviewer"
+
+        for verdict in ("findings", "no_findings"):
+            with self.subTest(verdict=verdict):
+                self.assertTrue(pm_records.is_valid(self.invocation(role, verdict)))
+
+        for verdict in ("none", "complete", "ready"):
+            with self.subTest(refused=verdict):
+                self.assertFalse(pm_records.is_valid(self.invocation(role, verdict)))
+
+        self.assertTrue(pm_records.is_valid(self.finding(role)))
+        self.assertTrue(pm_records.is_valid(self.finding(role, kind="improvement", severity="low")))
+        # Only `qa` records test bugs.
+        test_bug = self.finding(role, test_bug=True, **{"class": "main"}, evidence="failing_test", root_cause_key="RC1",
+                                classified_by="qa")
+        self.assertFalse(pm_records.is_valid(test_bug))
+        self.assertTrue(pm_records.is_valid(self.estimate(role)))
+        self.assertTrue(pm_records.is_valid({"rec": "points", "role": role, "points": 5}))
+        self.assertTrue(pm_records.is_valid({"rec": "estimate_blocked", "role": role, "blocked_reason": "too_large"}))
+        self.assertEqual(pm_reader.planned_value(role, []), "unplanned")
+        self.assertEqual(pm_reader.planned_value(role, [role]), "planned")
+        self.assertEqual(pm_reader.not_run([role, "reviewer"], ["reviewer"]), {role})
+
+    def test_ac44_the_architect_reviewer_takes_only_the_verdict_none(self) -> None:
+        role = "architect-reviewer"
+
+        self.assertTrue(pm_records.is_valid(self.invocation(role, "none")))
+
+        for verdict in ("findings", "no_findings", "complete", "ready"):
+            with self.subTest(refused=verdict):
+                self.assertFalse(pm_records.is_valid(self.invocation(role, verdict)))
+
+        for name, record in {
+            "finding": self.finding(role),
+            "estimate": self.estimate(role),
+            "points": {"rec": "points", "role": role, "points": 3},
+            "estimate_blocked": {"rec": "estimate_blocked", "role": role, "blocked_reason": "too_large"},
+        }.items():
+            with self.subTest(refused=name):
+                self.assertFalse(pm_records.is_valid(record))
+
+        self.assertIsNone(pm_reader.planned_value(role, []))
+
+    def test_ac44_the_earlier_values_stay_valid(self) -> None:
+        for role in ("reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer", "db-reviewer",
+                     "performance-reviewer", "ux-reviewer"):
+            with self.subTest(role=role):
+                self.assertTrue(pm_records.is_valid(self.invocation(role, "findings")))
+                self.assertTrue(pm_records.is_valid(self.finding(role)))
+                self.assertTrue(pm_records.is_valid(self.estimate(role)))
+
+        for role in ("architecture-reviewer", "architect", "analyst"):
+            with self.subTest(role=role):
+                self.assertTrue(pm_records.is_valid(self.invocation(role, "none")))
+
+    def test_ac44_the_format_stays_v1(self) -> None:
+        evolution = " ".join(REFERENCE.split("## Evolution", 1)[1].split())
+
+        self.assertEqual(pm_reader.MARKER, "<!-- process-metrics v1 -->")
+        self.assertIn("`dev-reviewer` and `architect-reviewer`, the reviewers generated from the `dev` and `architect` "
+                      "roles, are new `role` values, so they kept `v1`", evolution)
+        self.assertIn("The earlier values stay valid.", evolution)
+
+    def test_ac44_the_dev_reviewer_findings_are_of_the_reviewer_origin(self) -> None:
+        # The specialized origin keeps the reviewers the `dev-reviewer` replaces, for the findings recorded before it, and
+        # the `ux-reviewer`, which still raises findings there until its own pair.
+        self.assertEqual(pm_cohort.ORIGINS["reviewer"], ("reviewer", "dev-reviewer"))
+        self.assertEqual(set(pm_cohort.ORIGINS["specialized"]),
+                         {"ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer", "db-reviewer",
+                          "performance-reviewer"})
+        self.assertEqual(pm_cohort.ORIGINS["qa"], ("qa",))
+        self.assertEqual(sorted(role for roles in pm_cohort.ORIGINS.values() for role in roles),
+                         sorted(pm_records.FINDING_ROLES))
 
 
 if __name__ == "__main__":

@@ -363,10 +363,12 @@ CODEX_SKILL_POLICY = "agents/openai.yaml"
 # CLAUDE_EXTRA_TOOLS in the generator adds tools to one: read-only roles and reviewers get neither.
 ROLE_ADDENDUM_PATH = re.compile(r"^targets/[^/]+/agents/(.+)$")
 READ_ONLY_TOOLS = {"Read", "Glob", "Grep", "Bash"}
-# The process-metrics instrument is named only in its own skill among the skills, and never in a role
-# addendum, so the benchmark's isolation (benchmark/bench/isolate.py) finds every mention it removes.
+# The process-metrics instrument is named only in its own skill among the skills, never in a role addendum, and in
+# core/reviewers only in the review part's estimation pointer, so the benchmark's isolation (benchmark/bench/isolate.py)
+# removes every mention these files bring to an installation (decision record 0011, decision 5).
 INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
 INSTRUMENT_SKILL_DIR = "core/skills/process-metrics/"
+REVIEWERS_DIR = "core/reviewers/"
 # The review part names the instrument only in its estimation pointer, once (decision record 0011, decision 5), in the
 # form the benchmark's isolation removes (POINTER in benchmark/bench/isolate.py).
 REVIEW_POINTER = re.compile(
@@ -658,6 +660,13 @@ def quiet_frontmatter(rel: str, texts: dict[str, str]) -> dict | None:
     return parse_frontmatter(rel, texts[rel], Report()) if rel in texts else None
 
 
+def frontmatter_text(text: str) -> str:
+    """The raw lines between the leading `---` fences, or "" without a frontmatter (reported elsewhere)."""
+    lines = text.split("\n")
+    end = next((i for i, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
+    return "\n".join(lines[1:end]) if lines[0].strip() == "---" and end is not None else ""
+
+
 def paired_sources(texts: dict[str, str]) -> dict[str, str]:
     """{paired reviewer: its source role} for every core agent that sets a `review_*` key."""
     pairs = {}
@@ -728,16 +737,17 @@ def check_role_addenda(texts: dict[str, str], candidates: list[str], report: Rep
 
 
 def check_instrument_mentions(texts: dict[str, str], report: Report) -> None:
+    """The instrument in no other skill, no role addendum and no file of core/reviewers but the review part, whose
+    estimation pointer check_review_part checks."""
     for rel, text in sorted(texts.items()):
         in_skill = rel.startswith("core/skills/") and not rel.startswith(INSTRUMENT_SKILL_DIR)
-        if not (in_skill or ROLE_ADDENDUM_PATH.match(rel)):
+        in_reviewers = rel.startswith(REVIEWERS_DIR) and rel != build_targets.REVIEW_PART
+        if not (in_skill or in_reviewers or ROLE_ADDENDUM_PATH.match(rel)):
             continue
+        message = ("is named in core/reviewers only in the review part's estimation pointer" if in_reviewers
+                   else "is named only in its own skill, never in another skill or a role addendum")
         for match in INSTRUMENT_TOKEN.finditer(text):
-            report.add(
-                rel,
-                f"'{match.group(0)}' is named only in its own skill, never in another skill or a role addendum",
-                line_of(text, match.start()),
-            )
+            report.add(rel, f"'{match.group(0)}' {message}", line_of(text, match.start()))
 
 
 def check_codex_agents(texts: dict[str, str], report: Report) -> None:
@@ -795,6 +805,8 @@ def check_review_pairs(root: Path, texts: dict[str, str], candidates: list[str],
         skill = fields.get("review_skill")
         if isinstance(skill, str) and f"core/skills/{skill}/SKILL.md" not in texts:
             report.add(rel, f"'review_skill' names '{skill}', which is not a skill in core/skills")
+        if isinstance(skill, str) and len(build_targets.REVIEW_SKILL_LINE.findall(frontmatter_text(texts[rel]))) != 1:
+            report.add(rel, "'review_skill' must be a skill name on its own line, plain or quoted (not a block scalar)")
         try:
             build_targets.paired_knowledge(rel, build_targets.split_agent(rel, texts[rel])[2])
         except build_targets.BuildError as exc:

@@ -1596,8 +1596,8 @@ class InstructionTests(unittest.TestCase):
 
         for phrase in ("For each role that another AI ran in place of its subagent (the phase runs of the `second-ai` skill), "
                        "write that role's lines yourself from the validated result",
-                       "a reviewer role `findings` with at least one finding, otherwise `no_findings`; the `architect` and the "
-                       "`architecture-reviewer` `none`; `checks_run` and `checks_blocked` 0",
+                       "a reviewer role `findings` with at least one finding, otherwise `no_findings`; the `architect`, the "
+                       "`architecture-reviewer` and the `architect-reviewer` `none`; `checks_run` and `checks_blocked` 0",
                        "one `finding` line per finding of the result, with its `kind` and `severity` and `test_bug` `false`",
                        "When the main AI's role runs after it, that run has its own `invocation`",
                        "No record says which AI ran a role"):

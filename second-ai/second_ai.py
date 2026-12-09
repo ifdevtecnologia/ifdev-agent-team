@@ -37,11 +37,12 @@ INTERPRETER = ("run this command with the system's python3, outside a virtual en
                "repository and the working trees around it")
 INSTALLATION = ("the files of the toolkit's second-ai and settings directories must belong to you, and only you may "
                 "write in them (your own private group may)")
-# The role definitions of a role run (decision records 0010 and 0011): core/agents, core/rules and the SKILL.md of
-# core/skills/<name> of the same checkout, read only by a role run and by the `plan` of a phase run by another AI.
+# The role definitions of a role run (decision records 0010 and 0011): core/agents, core/rules, core/reviewers (the
+# review part of a generated reviewer) and the SKILL.md of core/skills/<name> of the same checkout, read only by a role
+# run and by the `plan` of a phase run by another AI.
 CORE = os.path.join(CHECKOUT, "core")
 SKILLS, SKILL_FILE = "skills", "SKILL.md"
-DEFINITION_DIRECTORIES = ("agents", "rules", SKILLS)
+DEFINITION_DIRECTORIES = ("agents", "rules", "reviewers", SKILLS)
 # A skill with this directory needs files a role run does not send, so it cannot be sent (decision record 0011).
 SKILL_REFERENCES = "references"
 OPEN_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -99,10 +100,11 @@ def read_source(path: str) -> bytes:
 
 
 def read_definition(directory: str, name: str) -> bytes:
-    """core/agents/<name>.md, core/rules/<name>.md or core/skills/<name>/SKILL.md of the checkout, for a role
-    definition. Each directory from core/ down and the file are opened without following a link, and the file must be
-    a regular file; once the installation was checked, each passes the same check as the engine's files. A skill with
-    an entry named references, of any type, is refused. Raises OSError, which makes the definition unusable."""
+    """core/agents/<name>.md, core/rules/<name>.md, core/reviewers/<name>.md or core/skills/<name>/SKILL.md of the
+    checkout, for a role definition. Each directory from core/ down and the file are opened without following a link,
+    and the file must be a regular file; once the installation was checked, each passes the same check as the engine's
+    files. A skill with an entry named references, of any type, is refused. Raises OSError, which makes the definition
+    unusable."""
     if directory not in DEFINITION_DIRECTORIES or not (name.isascii() and name.replace("-", "").isalpha() and name.islower()):
         raise OSError("not a role definition")
 
