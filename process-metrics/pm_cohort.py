@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import NamedTuple, TypeVar
 
 from pm_dataset import Dataset, IssueData, Row, total
-from pm_records import QA, REVIEWER_ROLES
+from pm_records import DEV_REVIEWER, QA, REVIEWER_ROLES
 from pm_shared import MAIN
 
 # How long after the first homologation a defect still counts as escaped.
@@ -24,8 +24,11 @@ COMPLETE = "complete"
 MEASURE_REASONS = (NO_TELEMETRY, NOTHING_RAN, DEV_BY_MAIN, "missing_transcripts", "incomplete_transcripts", COMPLETE)
 SPECIALIZED = "specialized"
 REVIEWER = "reviewer"
-# The roles of each origin of findings.
-ORIGINS = {REVIEWER: (REVIEWER,), SPECIALIZED: tuple(r for r in REVIEWER_ROLES if r != REVIEWER), QA: (QA,)}
+# The roles of each origin of findings. The `dev-reviewer` reviews with each review skill in place of the `reviewer` and
+# the specialized reviewers (decision record 0011), so its findings are of the `reviewer` origin. The specialized origin
+# keeps the findings of the reviewers it replaces, recorded before it, and those of the `ux-reviewer`.
+REVIEWER_ORIGIN = (REVIEWER, DEV_REVIEWER)
+ORIGINS = {REVIEWER: REVIEWER_ORIGIN, SPECIALIZED: tuple(r for r in REVIEWER_ROLES if r not in REVIEWER_ORIGIN), QA: (QA,)}
 NOT_APPLICABLE = "n/a"
 UNMEASURED = "unmeasured"
 

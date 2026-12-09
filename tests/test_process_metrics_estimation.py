@@ -18,6 +18,7 @@ from test_process_metrics import (
     FENCE,
     GUIDE,
     KINDS,
+    PAIRED_REVIEWERS,
     REFERENCE,
     REPO_ROOT,
     ROLES,
@@ -100,7 +101,7 @@ class AgentPointerTest(unittest.TestCase):
     def test_each_estimator_points_to_the_estimation_mode(self) -> None:
         self.assertEqual(VOTE_ONLY, {"architect"})
 
-        for role in sorted(VOTERS):
+        for role in sorted(VOTERS - PAIRED_REVIEWERS):
             expected = ESTIMATOR_POINTER + (DEV_POINTER if role in DEV_ROLES else "")
 
             if role in VOTE_ONLY:
@@ -129,7 +130,8 @@ class AgentPointerTest(unittest.TestCase):
                 self.assertNotIn("git status --porcelain", text)
 
         self.assertEqual(VOTERS & PACKAGE_ROLES, set())
-        self.assertEqual((VOTERS | PACKAGE_ROLES) - AGENTS, set())
+        # A paired reviewer has no source of its own: its pointer comes from the review part (decision record 0011).
+        self.assertEqual((VOTERS | PACKAGE_ROLES) - AGENTS, {"dev-reviewer"})
 
     def test_mode_package_and_step_are_defined_once_in_the_guide(self) -> None:
         listed = sorted(path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / "core").rglob("*.md"))
@@ -139,9 +141,12 @@ class AgentPointerTest(unittest.TestCase):
                 self.assertEqual([rel for rel in listed if f"\n{heading}\n" in read(rel)], [ESTIMATION])
 
     def test_the_benchmark_removes_every_agent_pointer(self) -> None:
-        """AC33: every agent that mentions the instrument has a matching removal rule in the harness."""
-        mentioning = {role for role in AGENTS if "process-metrics" in read(f"dist/claude/agents/{role}.md")}
-        self.assertEqual(set(isolate.POINTER_AGENTS), mentioning)
+        """AC33: every agent that mentions the instrument has a matching removal rule in the harness, and every
+        generated agent with a rule has a pointer; the rules of the agents the toolkit does not generate count only
+        when an older or later toolkit installs them."""
+        generated = {path.stem for path in (REPO_ROOT / "dist/claude/agents").glob("*.md")}
+        mentioning = {role for role in generated if "process-metrics" in read(f"dist/claude/agents/{role}.md")}
+        self.assertEqual(set(isolate.POINTER_AGENTS) & generated, mentioning)
 
         for role in sorted(mentioning):
             text = read(f"dist/claude/agents/{role}.md")

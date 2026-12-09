@@ -29,6 +29,15 @@ REVIEWER_BULLET = re.compile(rf"^\s*- (?P<names>{NAME}) when\b", re.MULTILINE)
 HOME_REFERENCE = re.compile(r"~/\.claude/[A-Za-z0-9._/-]*[A-Za-z0-9_-]")
 # Database roles named in the stack skills ("the `anon` and `authenticated` roles") are not agents.
 DATABASE_ROLES = {"anon", "authenticated", "service_role"}
+# The reviewers generated from a role's source (decision record 0011): the process-metrics records accept them (issue
+# #148) before the switch (S7) generates and installs them, so a reference to one resolves once installed and is
+# accepted until then. The switch removes this allowance.
+GENERATED_FROM_S7 = {"dev-reviewer", "architect-reviewer"}
+
+
+def accepted_until_s7(kind: str, name: str) -> bool:
+    """Whether an unresolved reference names a reviewer the toolkit generates from S7 on."""
+    return kind == "agent" and name in GENERATED_FROM_S7
 
 KIND = {
     "rule": "rule",
@@ -76,6 +85,31 @@ def global_lists(claude_md: str) -> tuple[set[str], set[str]]:
     return outside_parentheses(skills_part), outside_parentheses(agents_part)
 
 
+class GeneratedReviewerAllowanceTests(unittest.TestCase):
+    def test_issue_148_only_the_generated_reviewers_as_agents_are_accepted_unresolved(self) -> None:
+        records = (Path(__file__).resolve().parent.parent / "core/skills/process-metrics/references/records-v1.md").read_text(
+            encoding="utf-8")
+
+        # The records name `dev-reviewer` in their reviewer-role lists, which this test reads as agents.
+        self.assertIn(("agent", "dev-reviewer"), references(records))
+        self.assertTrue(accepted_until_s7("agent", "dev-reviewer"))
+        self.assertTrue(accepted_until_s7("agent", "architect-reviewer"))
+
+        for kind, name in (("agent", "ghost-reviewer"), ("agent", "reviewer"), ("skill", "dev-reviewer"), ("rule", "dev-reviewer")):
+            with self.subTest(kind=kind, name=name):
+                self.assertFalse(accepted_until_s7(kind, name))
+
+    def test_issue_148_the_allowance_ends_when_the_toolkit_generates_the_reviewers(self) -> None:
+        dist = Path(__file__).resolve().parent.parent / "dist"
+
+        for name in sorted(GENERATED_FROM_S7):
+            for generated in (dist / "claude/agents" / f"{name}.md", dist / "codex/agents" / f"{name}.toml"):
+                with self.subTest(file=generated.relative_to(dist.parent).as_posix()):
+                    self.assertFalse(generated.exists(),
+                                     f"{name} is generated now (S7): remove GENERATED_FROM_S7 and accepted_until_s7 from "
+                                     "tests/test_by_name_references_acceptance.py and tests/test_codex_target.py")
+
+
 class ByNameReferenceTestCase(InstallerTestCase):
     def installed_texts(self) -> dict[str, str]:
         """What Claude Code reads from the install: CLAUDE.md, every agent and every skill file."""
@@ -97,7 +131,7 @@ class ByNameReferenceTestCase(InstallerTestCase):
         problems = []
         for rel, text in self.installed_texts().items():
             for kind, name in sorted(references(text)):
-                if not self.destination(kind, name).is_file():
+                if not self.destination(kind, name).is_file() and not accepted_until_s7(kind, name):
                     problems.append(f"{rel}: the `{name}` {kind} -> {self.destination(kind, name)} is missing")
         return problems
 

@@ -36,7 +36,10 @@ GIT_WORKFLOW_BULLET = (
     "skill's planning block is recorded."
 )
 
-ROLES = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")} | {"main", "other"}
+# The reviewers generated from a role's source (decision record 0011): records accept them before the toolkit installs
+# them; `dev-reviewer` is a reviewer role, and `architect-reviewer` takes `none` like the other roles.
+PAIRED_REVIEWERS = {"dev-reviewer", "architect-reviewer"}
+ROLES = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")} | PAIRED_REVIEWERS | {"main", "other"}
 STATUSES = {
     "backlog",
     "to_do",
@@ -52,6 +55,7 @@ STATUSES = {
 }
 REVIEWERS = {
     "reviewer",
+    "dev-reviewer",
     "ux-reviewer",
     "security-reviewer",
     "api-reviewer",
