@@ -58,7 +58,7 @@ REVIEW_ROLES = ("dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", 
 ARCHITECTURE_ROLES = ("architect", "architect-reviewer", "architecture-reviewer")
 REVIEW_LINE = f"- Review: Codex, model `{MODEL}`, effort `auto`"
 ARCHITECTURE_LINE = "- Architecture: Codex, effort `high`"
-AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: "xhigh"}
+AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "medium", 5: "high", 8: "high", 13: "xhigh"}
 # The heading form the prompt asks for, one per section of the architect's Output.
 PROPOSAL = "".join(f"## {number}. {title}\n\nSynthetic text of section {number}.\n\n"
                    for number, title in enumerate(sa_answer.ARCHITECT_SECTIONS, 1))
@@ -734,7 +734,7 @@ class PlanPhaseTests(PhaseRunTestCase):
         status, output, _ = self.call("plan", "--conductor", "claude", "--repo", str(self.repo), "--story-points", "8")
         review = json.loads(output)["phases"]["Review"]
 
-        self.assertEqual((status, review["applied_effort"], review["effort_basis"]), (0, "xhigh", "estimate"))
+        self.assertEqual((status, review["applied_effort"], review["effort_basis"]), (0, "high", "estimate"))
 
     def test_the_model_is_kept_byte_exact(self) -> None:
         # AC1

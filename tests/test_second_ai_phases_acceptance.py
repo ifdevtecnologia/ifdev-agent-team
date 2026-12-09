@@ -61,7 +61,7 @@ ROLES = {
                "db-reviewer", "performance-reviewer"],
     "Testing": ["qa"],
 }
-AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: "xhigh"}
+AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "medium", 5: "high", 8: "high", 13: "xhigh"}
 
 
 def settings_text(*phase_lines: str, second: str = "") -> str:
@@ -292,7 +292,7 @@ class RecordedStoryPointsToEffortAcceptanceTests(RealCommandTestCase):
                      for role in ("dev", "reviewer", "qa")]
         votes = [{"rec": "points", "role": role, "points": points} for role, points in (("dev", 8), ("reviewer", 8), ("qa", 5))]
         cases = {
-            "the median of the votes": ([*votes, {"rec": "story_points", "points": 8, "basis": "median"}], ("xhigh", "estimate")),
+            "the median of the votes": ([*votes, {"rec": "story_points", "points": 8, "basis": "median"}], ("high", "estimate")),
             # AC24: story points the votes do not allow are ignored.
             "story points the votes do not allow": ([*votes, {"rec": "story_points", "points": 3, "basis": "median"}],
                                                     (None, "no_estimate")),

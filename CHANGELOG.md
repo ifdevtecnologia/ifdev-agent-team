@@ -191,8 +191,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   the main agent starts, estimators included, passed at each start by instruction (the Claude Code
   adapter and the `second-ai` skill); no agent file fixes a model or an effort, and the validator
   refuses those keys. A full model id is never converted: the main agent asks you before that phase.
-  The new effort `auto`, only on a phase line, follows the task's story points: `medium` up to 2,
-  `high` for 3 and 5, `xhigh` for 8 and 13; roles started before the estimate is accepted use the
+  The new effort `auto`, only on a phase line, follows the task's story points: `medium` for 1, 2
+  and 3, `high` for 5 and 8, `xhigh` for 13; roles started before the estimate is accepted use the
   tool's default. `plan` gains the phase states `applied` and `not_supported` with the roles of each
   phase, `--story-points <n>` and a top-level `estimate`. Codex conducting stays not supported
   (#136). See `docs/second-ai.md` and decision record 0009.
@@ -399,6 +399,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   answer. The consent text says a run sends the role's definition and the rules and skills it cites,
   the run's review skill included. The ask-before-run rule also covers changes in `core/reviewers`
   and `core/skills`.
+- If you installed from `main` before this change, the effort `auto` of a phase line now follows a
+  new band of the task's story points: `medium` for 1, 2 and 3, `high` for 5 and 8, `xhigh` for 13
+  (the band first merged on `main` gave `high` for 3 and 5 and `xhigh` for 8 and 13), so that
+  smaller tasks spend less time and cost. The rest of `auto` is unchanged. The band comment of a
+  `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
+  only you correct it, by hand, because the toolkit never changes that file. See
+  `docs/second-ai.md` and decision record 0009.
 
 ### Upgrade
 1. `git pull`, then rerun `./scripts/install.sh` (it is idempotent) to link the new

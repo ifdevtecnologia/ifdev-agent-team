@@ -37,7 +37,7 @@ PHASE_MAP = {
                "db-reviewer", "performance-reviewer"),
     "Testing": ("qa",),
 }
-AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: "xhigh"}
+AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "medium", 5: "high", 8: "high", 13: "xhigh"}
 APPLIED = "applied when Claude conducts; with another AI conducting, the main agent asks first"
 APPLIED_AUTO = ("applied when Claude conducts; the effort follows the task's estimate; with another AI conducting, the main "
                 "agent asks first")
@@ -165,10 +165,10 @@ class PhaseEngineTests(unittest.TestCase):
         self.assertEqual(len(roles), len(set(roles)))
 
     def test_auto_effort_at_every_value_and_boundary(self) -> None:
-        # AC22: below, at and above each boundary (2/3 and 5/8) of the owner's table.
+        # AC22: below, at and above each boundary (3/5 and 8/13) of the owner's table (issue #140).
         self.assertEqual(sa_phases.STORY_POINTS, tuple(AUTO_EFFORTS))
         self.assertEqual({points: sa_phases.auto_effort(points) for points in sa_phases.STORY_POINTS}, AUTO_EFFORTS)
-        self.assertEqual(sa_phases.estimate(8), {"story_points": 8, "auto_effort": "xhigh"})
+        self.assertEqual(sa_phases.estimate(8), {"story_points": 8, "auto_effort": "high"})
         self.assertIsNone(sa_phases.estimate(None))
 
     def test_the_scale_is_the_one_of_the_records(self) -> None:
@@ -287,7 +287,7 @@ class PhasePlanTests(EngineTestCase):
                 plan = self.phases("--story-points", "3", **options)
 
                 self.assertEqual((plan["settings"], plan["phases"]), (state, None))
-                self.assertEqual(plan["estimate"], {"story_points": 3, "auto_effort": "high"})
+                self.assertEqual(plan["estimate"], {"story_points": 3, "auto_effort": "medium"})
                 self.assertIsNone(self.phases(**options)["estimate"])
 
     def test_story_points_outside_the_scale_are_a_usage_error_that_repeats_nothing(self) -> None:
@@ -388,7 +388,7 @@ class PhaseInstructionTests(unittest.TestCase):
         self.assertEqual({phase: tuple(re.findall(r"`([a-z-]+)`", roles)) for phase, roles in rows.items()}, PHASE_MAP)
 
         for part in ("`model_not_alias`", "--story-points 5", "`applied_effort`", "`effort_basis`", "`no_estimate`",
-                     "1 or 2 `medium`, 3 or 5 `high`, 8 or 13 `xhigh`", "the effort auto is only for a phase",
+                     "1, 2 or 3 `medium`, 5 or 8 `high`, 13 `xhigh`", "the effort auto is only for a phase",
                      # F5: only applied_effort reaches a tool.
                      "`effort`, the literal value of the line (it may be `auto`) or null, `applied_effort`, the only effort "
                      "ever passed to a tool"):

@@ -27,7 +27,7 @@ ANOTHER_AI = "another_ai"
 # The scale of the story points of a task; the estimation step decides them, `plan` only maps them to an effort.
 STORY_POINTS = (1, 2, 3, 5, 8, 13)
 # The lowest story points of each effort of `auto`, from the highest.
-AUTO_EFFORTS = ((8, "xhigh"), (3, "high"), (1, "medium"))
+AUTO_EFFORTS = ((13, "xhigh"), (5, "high"), (1, "medium"))
 
 
 def auto_effort(story_points: int) -> str:
