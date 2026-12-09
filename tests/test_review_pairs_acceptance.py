@@ -1,0 +1,438 @@
+"""QA acceptance tests of issue #144 (slice S7a of decision record 0011): the `dev-reviewer` and the `architect-reviewer`
+as an installed machine sees them, through the real install.sh and status.sh run with a temporary HOME, the upgrade of a
+machine installed from the commit before this slice, the `dev-reviewer` run by another AI once per review skill through
+the engine with the fake AI CLI, also as the real command with its installation check, the `--skill` option's refusals,
+the readiness that `plan` reports for the phases of the pairs, and the trigger of each review skill kept from the flow
+this slice replaces. Synthetic data only; the developer's HOME is never used and no real AI is started."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import unittest
+from collections.abc import Callable, Collection
+from pathlib import Path
+
+from second_ai_support import OPTIONS, PYTHON, safe_modes
+from test_second_ai_phase_runs import MODEL, PROPOSAL, PhaseRunTestCase, flat, role_answer
+from test_status import ALL, ALL_ITEMS, StatusTestCase
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+# origin/main when this slice started: a machine installed from it has the seven reviewers and no pair.
+BEFORE_PAIRS_COMMIT = "eb4040f"
+# What the installer fixture copies, as a pull would update it.
+CHECKOUT_PARTS = ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings", "config.example.md")
+PAIRS = ("dev-reviewer", "architect-reviewer")
+# The analyst's condition: until S7b the seven reviewers the pairs replace stay installed in both targets.
+FORMER = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "api-reviewer",
+          "architecture-reviewer")
+READ_ONLY_NOTICE = "This role is read-only, and Codex does not enforce it"
+# AC24 and AC43: the review skills a `dev-reviewer` run takes, written out here, each with a Limit that the reviewer it
+# replaces had in its own definition and that the run must now send to the other AI with the skill.
+SKILL_LIMITS = {
+    "change-review": "Nothing remote: no requests to external services",
+    "secure-code-review": "If a finding depends on a secret's value, report its path only.",
+    "privacy-review": "reason from schemas, code and synthetic examples",
+    "db-review": "Do not run migrations or connect to any database, local or remote",
+    "api-review": "Do not call external APIs, sandboxes or webhooks",
+    "performance-review": "Do not run benchmarks, load tests or builds.",
+}
+# A value no message may repeat: the usage errors never echo what was given.
+SYNTHETIC_VALUE = "synthetic-Value-7f3a"
+
+
+def commit_available(commit: str) -> bool:
+    return subprocess.run(["git", "-C", str(REPO_ROOT), "cat-file", "-e", f"{commit}^{{commit}}"],
+                          capture_output=True).returncode == 0
+
+
+def frontmatter(text: str) -> str:
+    return text.split("---\n", 2)[1]
+
+
+def core_reader(refused: Collection[tuple[str, str]] = frozenset(),
+                extra: dict[tuple[str, str], bytes] | None = None) -> Callable[[str, str], bytes]:
+    """A reader of the definitions in this checkout's core/ that refuses the (directory, name) in <refused>, as an
+    untrusted or missing file would be, and serves <extra> as files that the checkout does not have."""
+    extra = extra or {}
+
+    def read_definition(directory: str, name: str) -> bytes:
+        if (directory, name) in refused:
+            raise PermissionError("synthetic refusal")
+
+        if (directory, name) in extra:
+            return extra[(directory, name)]
+
+        relative = f"{name}/SKILL.md" if directory == "skills" else f"{name}.md"
+
+        return (REPO_ROOT / "core" / directory / relative).read_bytes()
+
+    return read_definition
+
+
+def clear_reports(reports: Path) -> None:
+    """Removes the records of the fake AI CLI, so the next run's records are the only ones."""
+    for report in reports.iterdir():
+        report.unlink()
+
+
+class InstalledPairsTests(StatusTestCase):
+    """AC22 on a machine: both generated reviewers installed read-only for both targets and reported by status."""
+
+    def test_ac22_install_all_places_both_reviewers_read_only_and_status_reports_them(self) -> None:
+        self.install(*ALL)
+
+        for pair in PAIRS:
+            with self.subTest(target="claude", pair=pair):
+                destination = self.home / ".claude/agents" / f"{pair}.md"
+
+                self.assertEqual(os.readlink(destination), str(self.repo_real / "dist/claude/agents" / f"{pair}.md"))
+                head = frontmatter(destination.read_text(encoding="utf-8"))
+                tools = re.search(r"^tools: (.*)$", head, re.M)[1].split(", ")
+                self.assertIn(f"name: {pair}\n", head)
+                self.assertEqual(re.search(r"^disallowedTools: (.*)$", head, re.M)[1], "Write, Edit")
+                self.assertFalse({"Write", "Edit", "NotebookEdit"} & set(tools), tools)
+
+            with self.subTest(target="codex", pair=pair):
+                copy = self.home / ".codex/agents" / f"{pair}.toml"
+                text = copy.read_text(encoding="utf-8")
+
+                self.assertFalse(copy.is_symlink())
+                self.assertEqual(copy.read_bytes(), (self.repo / "dist/codex/agents" / f"{pair}.toml").read_bytes())
+                self.assertIn(f'name = "{pair}"\n', text)
+                self.assertEqual(text.count(READ_ONLY_NOTICE), 1)
+                # Decision 4's default: the notice, no sandbox_mode.
+                self.assertNotIn("sandbox_mode", text)
+
+        result = self.status_unchanged()
+
+        self.assert_ok(result)
+        items = self.items(result)
+        for pair in PAIRS:
+            for destination in (f".claude/agents/{pair}.md", f".codex/agents/{pair}.toml"):
+                with self.subTest(status=destination):
+                    self.assertEqual(items[destination], "ok")
+
+        # The analyst's condition: the seven reviewers the pairs replace are still installed and reported.
+        for former in FORMER:
+            for destination in (f".claude/agents/{former}.md", f".codex/agents/{former}.toml"):
+                with self.subTest(former=destination):
+                    self.assertEqual(items[destination], "ok")
+
+
+class UpgradeFromBeforePairsTests(StatusTestCase):
+    """The Upgrade note: a machine installed from the commit before this slice keeps the seven reviewers and gets the
+    pairs by rerunning the installer, which a status run before the rerun shows as missing. It compares the install of
+    eb4040f with this tree, so S7b (#157) rewrites it when the seven become retired items."""
+
+    def setUp(self) -> None:
+        super().setUp()
+
+        if not hasattr(tarfile, "data_filter"):
+            self.skipTest("tarfile extraction filters need Python 3.12+ or a security backport")
+
+        if not commit_available(BEFORE_PAIRS_COMMIT):
+            self.skipTest(f"commit {BEFORE_PAIRS_COMMIT} is not available in this clone")
+
+    def replace_checkout(self, commit: str | None) -> None:
+        """The fixture's checkout as <commit> has it, or as this working tree has it (None), at the same path."""
+        for part in CHECKOUT_PARTS:
+            path = self.repo / part
+
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            elif path.exists() or path.is_symlink():
+                path.unlink()
+
+        if commit is None:
+            for part in CHECKOUT_PARTS:
+                source = REPO_ROOT / part
+
+                if source.is_dir():
+                    shutil.copytree(source, self.repo / part, symlinks=True,
+                                    ignore=shutil.ignore_patterns("__pycache__"))
+                else:
+                    shutil.copy2(source, self.repo / part)
+
+            return
+
+        archive = subprocess.run(["git", "-C", str(REPO_ROOT), "archive", "--format=tar", commit, *CHECKOUT_PARTS],
+                                 capture_output=True, check=True).stdout
+
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(self.repo, filter="tar")
+
+    def test_upgrade_note_rerunning_the_installer_adds_the_pairs_and_keeps_the_seven_reviewers(self) -> None:
+        self.replace_checkout(BEFORE_PAIRS_COMMIT)
+        self.install(*ALL)
+        before = {path.name: path.read_bytes() for path in (self.repo / "dist/codex/agents").glob("*.toml")}
+        self.assertFalse(set(f"{pair}.toml" for pair in PAIRS) & set(before))
+
+        # The pull.
+        self.replace_checkout(None)
+        now = {path.name: path.read_bytes() for path in (self.repo / "dist/codex/agents").glob("*.toml")}
+        changed = sorted(name for name, data in before.items() if name in now and now[name] != data)
+        pending = self.status_unchanged()
+
+        self.assertEqual(pending.returncode, 1, pending.stdout)
+        self.assertEqual(
+            {rel: state for rel, state in self.items(pending).items() if state != "ok"},
+            {**{f".claude/agents/{pair}.md": "missing" for pair in PAIRS},
+             **{f".codex/agents/{pair}.toml": "missing" for pair in PAIRS},
+             **{f".codex/agents/{name}": "outdated" for name in changed}},
+            pending.stdout,
+        )
+
+        upgrade = self.run_script("install.sh")
+
+        self.assert_ok(upgrade)
+        self.assertEqual(re.findall(r"done: (\d+) linked, (\d+) copied, (\d+) backed up", upgrade.stdout),
+                         [("2", str(len(PAIRS) + len(changed)), "0")])
+        after = self.status_unchanged()
+        self.assert_ok(after)
+        self.assertEqual(len(self.items(after)), ALL_ITEMS)
+        self.assertEqual(set(self.items(after).values()), {"ok"})
+
+        for role in (*PAIRS, *FORMER):
+            with self.subTest(role=role):
+                self.assertEqual(os.readlink(self.home / ".claude/agents" / f"{role}.md"),
+                                 str(self.repo_real / "dist/claude/agents" / f"{role}.md"))
+                copy = self.home / ".codex/agents" / f"{role}.toml"
+                self.assertFalse(copy.is_symlink())
+                self.assertEqual(copy.read_bytes(), (self.repo / "dist/codex/agents" / f"{role}.toml").read_bytes())
+
+
+class DevReviewerSkillRunTests(PhaseRunTestCase):
+    """AC24 and AC43: each `dev-reviewer` run on another AI sends the role's knowledge, the review part and only its own
+    review skill, with that skill's Limits, neutralized."""
+
+    def test_ac43_each_review_skill_run_is_done_and_sends_its_skill_with_its_limits(self) -> None:
+        for skill, limit in SKILL_LIMITS.items():
+            with self.subTest(skill=skill):
+                clear_reports(self.reports)
+                result = self.role("dev-reviewer", "--skill", skill)
+                prompts = [record["prompt"] for record in self.records()]
+
+                self.assertEqual((result["status"], result["role"], result["phase"], result["skill"]),
+                                 ("done", "dev-reviewer", "Review", skill))
+                # One run, one AI start.
+                self.assertEqual(len(prompts), 1)
+                prompt = prompts[0]
+                self.assertIn("Definition of the role dev-reviewer", prompt)
+                self.assertIn(f"The toolkit's {skill} skill (the toolkit's instructions):", prompt)
+                self.assertIn(flat(limit), flat(prompt))
+                self.assertIn("The review skill's own Limits apply too.", prompt)
+                self.assertIn("Read-only review.", prompt)
+
+                for other in sorted(set(SKILL_LIMITS) - {skill}):
+                    self.assertNotIn(f"The toolkit's {other} skill (the toolkit's instructions):", prompt)
+
+                # Neutralized: no estimation pointer, records instrument or front matter reaches the other AI.
+                for leftover in ("phase=", "process-metrics", "estimation mode", "name: dev-reviewer",
+                                 "review_skill:", "disallowedTools"):
+                    self.assertNotIn(leftover, prompt)
+
+    def test_ac43_a_review_skill_that_cannot_be_sent_stops_only_its_own_run(self) -> None:
+        refusing = (("second_ai", "read_definition", core_reader(refused={("skills", "db-review")})),)
+
+        result = self.role("dev-reviewer", "--skill", "db-review", patches=refusing)
+
+        self.assert_not_run(result, "role_definition_unusable")
+        self.assertEqual((result["role"], result["skill"]), ("dev-reviewer", "db-review"))
+        self.assert_nothing_started()
+
+        # The other review skills of the same diff still run.
+        other = self.role("dev-reviewer", "--skill", "api-review", patches=refusing)
+        self.assertEqual((other["status"], other["skill"]), ("done", "api-review"))
+
+
+class TrustedCheckoutPairRunTests(PhaseRunTestCase):
+    """AC43 and the S6 follow-up, with the real command and its installation check: a `dev-reviewer` run composes its
+    definition only from trusted files of the checkout, the review part of core/reviewers included."""
+
+    def test_ac43_the_real_command_composes_the_dev_reviewer_only_from_trusted_files(self) -> None:
+        checkout = self.tmp / "checkout"
+
+        for name in ("second-ai", "settings", "core/agents", "core/rules", "core/skills", "core/reviewers"):
+            shutil.copytree(REPO_ROOT / name, checkout / name, ignore=shutil.ignore_patterns("__pycache__"))
+
+        script = safe_modes(checkout) / "second-ai" / "second_ai.py"
+        harness = (f"import functools, sys; sys.argv = ['second_ai.py', *sys.argv[1:]]; import importlib.util as u; "
+                   f"s = u.spec_from_file_location('second_ai', {str(script)!r}); m = u.module_from_spec(s); "
+                   f"sys.modules['second_ai'] = m; s.loader.exec_module(m); "
+                   f"m.main = functools.partial(m.main, home={str(self.home)!r}, adapter_directory={str(self.adapters)!r}, "
+                   f"timeout_seconds=120); sys.exit(m.process())")
+        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8",
+               "TMPDIR": str(self.scratch_base)}
+        arguments = [PYTHON, *OPTIONS, "-c", harness, "run", "--kind", "role", "--role", "dev-reviewer", "--conductor",
+                     "claude", "--repo", str(self.repo), "--base", self.base, "--brief", str(self.brief), "--skill",
+                     "db-review"]
+        self.set_mode(answer=role_answer(), model=MODEL)
+
+        def run() -> dict:
+            done = subprocess.run(arguments, capture_output=True, encoding="utf-8", env=env, cwd=self.tmp, timeout=60,
+                                  check=False)
+            self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+
+            return json.loads(done.stdout)
+
+        result = run()
+        self.assertEqual((result["status"], result["skill"]), ("done", "db-review"))
+        self.assertIn("The toolkit's db-review skill (the toolkit's instructions):", self.records()[0]["prompt"])
+
+        review = checkout / "core/reviewers/review.md"
+        cases = {
+            "a review part anyone may write": (lambda: review.chmod(0o666), lambda: review.chmod(0o644)),
+            "a reviewers directory anyone may write": (lambda: review.parent.chmod(0o777),
+                                                       lambda: review.parent.chmod(0o755)),
+            "a linked review part": (lambda: (review.rename(review.with_name("real.md")),
+                                              review.symlink_to(review.with_name("real.md"))),
+                                     lambda: (review.unlink(), review.with_name("real.md").rename(review))),
+            "a role source anyone may write": (lambda: (checkout / "core/agents/dev.md").chmod(0o666),
+                                               lambda: (checkout / "core/agents/dev.md").chmod(0o644)),
+            "the run's review skill anyone may write": (
+                lambda: (checkout / "core/skills/db-review/SKILL.md").chmod(0o666),
+                lambda: (checkout / "core/skills/db-review/SKILL.md").chmod(0o644)),
+        }
+
+        for name, (prepare, restore) in cases.items():
+            with self.subTest(case=name):
+                clear_reports(self.reports)
+                prepare()
+
+                try:
+                    self.assert_not_run(run(), "role_definition_unusable")
+                    self.assert_nothing_started()
+                finally:
+                    restore()
+
+        # Restored, the same run is done again.
+        self.assertEqual(run()["status"], "done")
+
+
+class SkillOptionRefusalTests(PhaseRunTestCase):
+    """AC43: `--skill` misuse is a usage error, exit status 2, that never repeats the value given and starts nothing."""
+
+    def assert_refused(self, *arguments: str) -> str:
+        status, output, errors = self.call(*arguments)
+
+        self.assertEqual((status, output), (2, ""), errors)
+        self.assertTrue(errors.startswith("error: "), errors)
+
+        return errors
+
+    def test_ac43_a_value_outside_the_closed_list_is_never_repeated(self) -> None:
+        closed = ("error: --skill must be change-review, secure-code-review, privacy-review, db-review, api-review or "
+                  "performance-review")
+
+        for value in (SYNTHETIC_VALUE, f"db-review {SYNTHETIC_VALUE}", f"../{SYNTHETIC_VALUE}", f"{SYNTHETIC_VALUE}\nok",
+                      f"--{SYNTHETIC_VALUE}", "DB-Review", ""):
+            with self.subTest(value=value):
+                errors = self.role("dev-reviewer", "--skill", value, status=2)["errors"]
+
+                self.assertEqual(errors.split("\n", 1)[0], closed)
+                self.assertNotIn(SYNTHETIC_VALUE, errors)
+                self.assertNotIn("DB-Review", errors)
+
+        self.assert_nothing_started()
+
+    def test_ac43_skill_belongs_only_to_a_dev_reviewer_role_run(self) -> None:
+        brief, repo = str(self.brief), str(self.repo)
+        criteria = self.file("criteria.json", '[{"id": "AC1", "text": "Synthetic criterion."}]')
+        proposal = str(self.file("p.md", PROPOSAL))
+        common = ("--conductor", "claude", "--repo", repo, "--brief", brief)
+        unknown, foreign = "error: missing or unknown arguments", "error: --skill is not an option of this role"
+        cases = {
+            "review": (("run", "--kind", "review", *common, "--base", self.base), unknown),
+            "architecture": (("run", "--kind", "architecture", *common, "--proposal", proposal), unknown),
+            "testing": (("run", "--kind", "testing", *common, "--base", self.base, "--criteria", str(criteria)), unknown),
+            "architect role": (("run", "--kind", "role", "--role", "architect", *common), foreign),
+            "architect-reviewer role": (("run", "--kind", "role", "--role", "architect-reviewer", *common, "--proposal",
+                                         proposal), foreign),
+        }
+
+        for name, (arguments, message) in cases.items():
+            with self.subTest(case=name):
+                errors = self.assert_refused(*arguments, "--skill", SYNTHETIC_VALUE)
+
+                self.assertEqual(errors.split("\n", 1)[0], message)
+                self.assertNotIn(SYNTHETIC_VALUE, errors)
+
+        # Repeated, or without its value.
+        dev_reviewer = ("run", "--kind", "role", "--role", "dev-reviewer", *common, "--base", self.base)
+        self.assertNotIn(SYNTHETIC_VALUE,
+                         self.assert_refused(*dev_reviewer, "--skill", "db-review", "--skill", SYNTHETIC_VALUE))
+        self.assertEqual(self.assert_refused(*dev_reviewer, "--skill", "db-review", "--skill", "api-review")
+                         .split("\n", 1)[0], unknown)
+        self.assertEqual(self.assert_refused(*dev_reviewer, "--skill").split("\n", 1)[0], unknown)
+        self.assert_nothing_started()
+
+
+class PairReadinessTests(PhaseRunTestCase):
+    """AC43: the readiness of `plan` composes the `dev-reviewer` and the `architect-reviewer`, so what only a pair reads
+    makes its phase fall back, and only its phase."""
+
+    def readiness(self, **reader: object) -> dict[str, tuple[str, str | None]]:
+        phases = self.plan(patches=(("second_ai", "read_definition", core_reader(**reader)),))["phases"]
+
+        return {phase: (phases[phase]["readiness"], phases[phase]["reason"]) for phase in ("Review", "Architecture")}
+
+    def test_ac43_what_only_a_pair_reads_makes_only_its_phase_fall_back(self) -> None:
+        ready, unusable = ("ready", None), ("not_run", "role_definition_unusable")
+        own_source = b"---\nname: synthetic\ndescription: synthetic\nread_only: true\n---\n\n# Synthetic\n\n## Output\n"
+        cases = {
+            "nothing refused": ({}, ready, ready),
+            # Only the `dev-reviewer` reads the `dev`'s source.
+            "the dev's source": ({"refused": {("agents", "dev")}}, unusable, ready),
+            "the architect's source": ({"refused": {("agents", "architect")}}, ready, unusable),
+            # The review part is shared by both pairs.
+            "the review part": ({"refused": {("reviewers", "review")}}, unusable, unusable),
+            "the architecture-review skill": ({"refused": {("skills", "architecture-review")}}, ready, unusable),
+            # A hand-written source for a generated reviewer, which the generator refuses too.
+            "an own source of the dev-reviewer": ({"extra": {("agents", "dev-reviewer"): own_source}}, unusable, ready),
+            "an own source of the architect-reviewer": ({"extra": {("agents", "architect-reviewer"): own_source}}, ready,
+                                                        unusable),
+        }
+
+        for name, (reader, review, architecture) in cases.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.readiness(**reader), {"Review": review, "Architecture": architecture})
+
+        for skill in SKILL_LIMITS:
+            with self.subTest(skill=skill):
+                self.assertEqual(self.readiness(refused={("skills", skill)})["Review"], unusable)
+
+        self.assert_nothing_started()
+
+
+class TriggerTests(unittest.TestCase):
+    """AC24: each review skill keeps the trigger of the bullet of the specialized reviewer it replaces."""
+
+    @staticmethod
+    def triggers(text: str, bullet: str) -> dict[str, str]:
+        step = text.split("5. **Reviewer**", 1)[1].split("\n6. **QA**", 1)[0]
+
+        return dict(re.findall(bullet, step, re.M))
+
+    def test_ac24_every_review_skill_keeps_the_trigger_of_the_flow_it_replaces(self) -> None:
+        if not commit_available(BEFORE_PAIRS_COMMIT):
+            self.skipTest(f"commit {BEFORE_PAIRS_COMMIT} is not available in this clone")
+
+        before = subprocess.run(["git", "-C", str(REPO_ROOT), "show", f"{BEFORE_PAIRS_COMMIT}:core/instructions.md"],
+                                capture_output=True, text=True, check=True).stdout
+        now = (REPO_ROOT / "core/instructions.md").read_text(encoding="utf-8")
+        old = self.triggers(before, r"^   - `[a-z-]+-reviewer` \(`([a-z-]+)`\): (.+)$")
+        new = self.triggers(now, r"^   - `([a-z-]+)`(?:, run by the `[a-z-]+` agent)?: (.+)$")
+
+        self.assertEqual(sorted(old), ["api-review", "db-review", "performance-review", "privacy-review",
+                                       "secure-code-review", "ux-review"])
+        self.assertEqual(new, old)
+
+
+if __name__ == "__main__":
+    unittest.main()

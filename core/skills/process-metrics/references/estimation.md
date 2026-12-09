@@ -18,7 +18,7 @@ When the prompt of the `po` or the `analyst` starts with `issue <repo>#<n> phase
 
 1. **Story:** the user story or the objective.
 2. **Acceptance criteria:** numbered, one per line as `AC<n> [P|A|E]: <criterion>`, each with exactly one mark: `[P]` for the main path, `[A]` for an alternative path and `[E]` for an exception, with the meanings of main, alternative and exception in [the findings guide](findings.md#class-of-a-test-bug).
-3. **Specialized reviewers:** each expected one (`ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`) with the criterion that triggers it as the reason, applying the team's criteria to the planned change.
+3. **Review skills:** each expected one besides `change-review` (`secure-code-review`, `privacy-review`, `db-review`, `api-review`, `performance-review`, and `ux-review`, which the `ux-reviewer` runs) with the criterion that triggers it as the reason, applying the team's criteria to the planned change.
 4. **QA:** whether `qa` applies (not only for a documentation-only or trivial change).
 5. **Dependencies.**
 6. **Out of scope.**
@@ -32,7 +32,7 @@ Story: as a member, I want to accept an invitation, so that I join the space.
 AC1 [P]: an invited user accepts the invitation and joins the space.
 AC2 [A]: a user who is already a member accepting again sees the space, with no duplicate.
 AC3 [E]: an expired invitation is refused with a message.
-Specialized reviewers: security-reviewer (AC3 changes an authorization check).
+Review skills: secure-code-review (AC3 changes an authorization check).
 QA: applies.
 Dependencies: none.
 Out of scope: resending invitations.
@@ -61,15 +61,15 @@ The report ends with a `process-metrics v1` block with `role` set to the role it
 
 **Voting again.** A role started again to vote a second time (see [Story points](#story-points)) gives only one `points` line: its first-round `estimate` stands.
 
-**Dev without a product owner.** When the prompt says no product owner ran, the holder of the Dev role (`dev`, or `devops` when it holds the Dev role) also lists in its report text the roles it asks to estimate: `reviewer` always; each specialized reviewer whose criterion the planned change meets, with the reason (or the analyst package's list); and `qa` unless the change is documentation-only or trivial. It implements only from a later prompt starting with `issue <repo>#<n> phase=execute`.
+**Dev without a product owner.** When the prompt says no product owner ran, the holder of the Dev role (`dev`, or `devops` when it holds the Dev role) also lists in its report text the roles it asks to estimate: `dev-reviewer` always, with one estimate for all its runs (one per review skill the planned change meets, with the reason, or the analyst package's list); the `ux-reviewer` when the planned change meets the `ux-review` trigger, with the reason; and `qa` unless the change is documentation-only or trivial. It implements only from a later prompt starting with `issue <repo>#<n> phase=execute`.
 
 ## The step (main agent)
 
-The step runs after the `po`, `analyst`, `architect`, `architecture-reviewer`, `ux` and `debugger` (those that run) and before any implementation. The item stays in To Do throughout.
+The step runs after the `po`, `analyst`, `architect`, `architect-reviewer`, `ux` and `debugger` (those that run) and before any implementation. The item stays in To Do throughout.
 
 1. **Start the estimators**, each in a fresh context, with the first line `issue <repo>#<n> phase=estimate`, the package and whether a product owner ran, never another role's estimate. `requested_by` is `po` whenever the product owner's package fed the step, and `dev` otherwise:
-   - **with a product owner** (`requested_by` `po`): in parallel, the holder of the Dev role, `reviewer`, the package's specialized reviewers and `qa` when it applies. A role list returned on this path is ignored;
-   - **without one** (`requested_by` `dev`, including when only the `analyst` ran): first the holder of the Dev role, with the analyst's package or one built from the user's request. Check its list of roles without rewriting it: send it back when `reviewer` is missing or a name is not `reviewer`, `qa` or one of the six specialized reviewers. Then start the listed roles in parallel;
+   - **with a product owner** (`requested_by` `po`): in parallel, the holder of the Dev role, `dev-reviewer`, the `ux-reviewer` when the package lists `ux-review`, and `qa` when it applies. A role list returned on this path is ignored;
+   - **without one** (`requested_by` `dev`, including when only the `analyst` ran): first the holder of the Dev role, with the analyst's package or one built from the user's request. Check its list of roles without rewriting it: send it back when `dev-reviewer` is missing or a name is not `dev-reviewer`, `qa` or, when the package lists `ux-review` or the list gives the `ux-review` trigger as its reason, `ux-reviewer`. Then start the listed roles in parallel;
    - **the `architect`**, when it ran for the story, is started too, in a fresh context and with the same first line, as a voter only (see [Estimation mode](#estimation-mode)).
 2. **Check that nothing changed**: before starting the estimators and after each returns, record `git rev-parse HEAD`, the current branch, `git stash list`, a hash of `git diff HEAD --binary`, a hash of `git diff --cached --binary` and the untracked files (`git ls-files -z --others --exclude-standard`) with a hash of each one's content (`git hash-object`, which never prints the content). Any difference rejects the estimate of every estimator that was running; report it to the user and discard nothing yourself. Ignored files and files outside the repository are not covered: there the role's read-only instruction and Limits are the control.
 3. **Check each report**: from the role you started and valid under the reference, an estimator gives exactly its `estimate` and its `points`, or only an `estimate_blocked`; the `architect` gives only its `points` or only an `estimate_blocked`, and, when asked to break a tie, only one `story_points`. Reject anything else: another role, a role outside the voters, a missing or repeated line, an `estimate` next to an `estimate_blocked`, a vote outside the scale. Never fill in, round or adjust a number.
@@ -91,6 +91,6 @@ The planning block records only the final votes and the resulting `story_points`
 
 **After Doing:**
 
-- A specialized reviewer that was not estimated, whose criterion the diff came to meet, runs normally without a retroactive estimate (readers see it as `unplanned`). Never add an estimate after the planning block is recorded.
+- A review skill that was not in the package, whose trigger the diff came to meet, runs normally in one more `dev-reviewer` run, covered by its estimate; a role that was not estimated runs without a retroactive estimate (readers see it as `unplanned`). Never add an estimate after the planning block is recorded.
 - Cycles 2 and later get no new estimate or planning block: rework shows as an overrun.
-- **Scope change**: an acceptance criterion added, removed or rewritten with another meaning after the item entered Doing. Tell the user and propose the `scope-change` label on the issue; apply it only after the user's explicit agreement in the session. The label is visible on the issue in any mode; with `local`, say so when proposing it. If the repository has no such label, propose creating it and create it only with the user's explicit agreement for that operation. Readers honour the label only when a trusted posting login applied it (the issue timeline). The estimates are never rewritten, and readers leave the issue out of the estimate efficiencies. Rewording with the same meaning, or a change in the list of specialized reviewers, is not a scope change.
+- **Scope change**: an acceptance criterion added, removed or rewritten with another meaning after the item entered Doing. Tell the user and propose the `scope-change` label on the issue; apply it only after the user's explicit agreement in the session. The label is visible on the issue in any mode; with `local`, say so when proposing it. If the repository has no such label, propose creating it and create it only with the user's explicit agreement for that operation. Readers honour the label only when a trusted posting login applied it (the issue timeline). The estimates are never rewritten, and readers leave the issue out of the estimate efficiencies. Rewording with the same meaning, or a change in the list of review skills, is not a scope change.

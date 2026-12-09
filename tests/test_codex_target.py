@@ -17,10 +17,11 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from test_by_name_references_acceptance import accepted_until_s7, references
+from test_by_name_references_acceptance import references
 from test_install import MANAGED, ROLE_SKILLS, SETTINGS_JSON, TARGETS_STATE, InstallerTestCase, snapshot
 
-ROLES = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "core/agents").glob("*.md"))
+# Every generated agent, the reviewers generated from a paired source included (issue #144).
+ROLES = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "dist/codex/agents").glob("*.toml"))
 SKILLS = (
     "work-session",
     "verify-changes",
@@ -79,7 +80,7 @@ class CodexTestCase(InstallerTestCase):
 
 class CodexInstallTests(CodexTestCase):
     def test_install_creates_exactly_the_codex_destinations(self) -> None:
-        self.assertEqual(len(ROLES), 19)
+        self.assertEqual(len(ROLES), 21)
         result = self.install(*CODEX)
 
         self.assertEqual(self.links(), self.expected_links(CODEX_LINKED))
@@ -914,7 +915,7 @@ class CodexByNameReferenceTests(CodexTestCase):
                     "skill": (self.home / ".agents/skills" / name / "SKILL.md").is_file(),
                     "agent": (self.home / ".codex/agents" / f"{name}.toml").is_file(),
                 }[kind]
-                if not found and not accepted_until_s7(kind, name):
+                if not found:
                     problems.append(f"{rel}: the `{name}` {kind} does not resolve")
         self.assertEqual(problems, [])
         self.assertEqual(kinds, {"rule", "skill", "agent"})

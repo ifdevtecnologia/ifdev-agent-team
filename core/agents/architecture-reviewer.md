@@ -26,4 +26,4 @@ Review the proposal as the `architecture-review` skill describes, with the `engi
 
 ## Output
 
-The findings, specialized reviewers, open questions and verdict the `architecture-review` skill defines.
+The findings, review skills, open questions and verdict the `architecture-review` skill defines.

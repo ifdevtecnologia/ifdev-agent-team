@@ -1,6 +1,6 @@
 ---
 name: privacy-review
-description: The privacy and data-protection review of a diff - when it applies, the sources that define the law, purposes and legal bases, the data flows to check in priority order and the findings and open questions to report. Read by the privacy reviewer role, never invoked on its own.
+description: The privacy and data-protection review of a diff - when it applies, the sources that define the law, purposes and legal bases, the data flows to check in priority order and the findings and open questions to report. Read by the Reviewer in a run of its own, never invoked on its own.
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ When the diff collects, stores, displays, shares, exports or deletes personal da
 ## Sources and boundaries
 
 Read the project's instructions, the rules for the changed areas and any privacy notice, data inventory, records of processing, retention policy or data-protection decisions the project documents; they define which law applies (for example LGPD or GDPR), the purposes and the legal bases. Do not invent legal obligations, purposes or retention periods the project has not documented: an undocumented one is a question for the user, not an assumption. You are not a lawyer; say when a point needs legal review.
-Access control and secret handling belong to the `security-reviewer`; when a finding is mainly about them, point to it instead of duplicating it.
+Access control and secret handling belong to the `secure-code-review` skill; when a finding is mainly about them, point to it instead of duplicating it.
 
 ## What to evaluate
 
@@ -29,6 +29,10 @@ Start from metadata (`git status`, then `--stat`/`--name-status` of the staged a
 8. Special categories: stricter handling for health and other sensitive data, including who in the organization can see it and audit trails of access where the project requires them.
 
 Separate evidence from hypothesis. Each finding needs a concrete scenario: whose data, what happens to it and what harm or non-compliance results. Do not manufacture findings or report issues the code already prevents.
+
+## Limits
+
+Do not access remote services, databases or dashboards, and do not read data dumps or real personal data: reason from schemas, code and synthetic examples. If a test is needed (for example proving that deletion reaches every copy), ask the main agent and explain what it would prove.
 
 ## Output
 

@@ -31,6 +31,10 @@ def git_show(commit: str, rel: str) -> bytes | None:
     return result.stdout if result.returncode == 0 else None
 
 
+# The reviewers generated from the paired sources of the repository (issue #144).
+GENERATED_REVIEWERS = {"architect-reviewer", "dev-reviewer"}
+
+
 def frontmatter(text: str) -> str:
     """The frontmatter block of a Markdown definition, delimiters included."""
     lines = text.split("\n")
@@ -415,8 +419,9 @@ FRONTMATTER_WORDING = {
         ("tools: Read, Glob, Grep, Bash, Write, Edit\n", "tools: Read, Glob, Grep, Bash, Write, Edit, Monitor\n"),
     ),
 }
-# Agents created after decision record 0004, with no old file to compare: each is generated like the others.
-AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md"}
+# Agents created after decision record 0004, with no old file to compare: each is generated like the others, the
+# reviewers generated from the `dev` and the `architect` (issue #144) included.
+AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md", *(f"{name}.md" for name in sorted(GENERATED_REVIEWERS))}
 for _agent, (_pointer, _heading) in POINTERS.items():
     ONE_OFF_WORDING[f"agents/{_agent}.md"] = (
         *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
@@ -471,7 +476,42 @@ ISSUE_143_INSTRUCTIONS = (
         ),
     ),
 )
-ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS, *ISSUE_143_INSTRUCTIONS)
+# Issue #144: the `dev-reviewer` and the `architect-reviewer` take the review and architecture review steps, the review
+# skills lose the agent names in their trigger lines, and the agent list names the two generated reviewers.
+ISSUE_144_INSTRUCTIONS = (
+    ("Every role runs in its own fresh context. The main agent only orchestrates (see **Main agent**).",
+     "Every role runs in its own fresh context. A reviewer gets neither the implementer's history nor the requester's "
+     "opinion, and no one approves their own work. The main agent only orchestrates (see **Main agent**)."),
+    ("its flagged items go to the `privacy-reviewer`.", "its flagged items go to the privacy review."),
+    ("Whenever it runs, the `architecture-reviewer` agent then reviews the proposal, read-only,",
+     "Whenever it runs, the `architect-reviewer` agent then reviews the proposal, read-only, with the "
+     "`architecture-review` skill,"),
+    ("5. **Reviewer**: the `reviewer` agent reviews the actual diff, read-only, with the `change-review` skill, including "
+     "its conformance to the confirmed architecture decision when the Architect ran. Specialized reviewers run alongside "
+     "it, each in its own fresh context with its review skill, only when the diff meets its trigger (state which ran, or "
+     "why none did, in the report):",
+     "5. **Reviewer**: the `dev-reviewer` agent reviews the actual diff, read-only, with the `change-review` skill, "
+     "including its conformance to the confirmed architecture decision when the Architect ran, then once per review "
+     "skill below whose trigger the diff meets, each in a fresh run (state which ran, or why none did, in the report):"),
+    ("   - `security-reviewer` (`secure-code-review`): ", "   - `secure-code-review`: "),
+    ("   - `api-reviewer` (`api-review`): ", "   - `api-review`: "),
+    ("   - `privacy-reviewer` (`privacy-review`): ", "   - `privacy-review`: "),
+    ("   - `db-reviewer` (`db-review`): ", "   - `db-review`: "),
+    ("   - `performance-reviewer` (`performance-review`): ", "   - `performance-review`: "),
+    ("When QA adds tests, the Reviewer reviews those test files before the delivery.",
+     "When QA adds tests, the `dev-reviewer` reviews those test files before the delivery."),
+    ("need at least the Reviewer and do not trigger the specialized reviewers (a typo fix",
+     "need at least the Reviewer and no other review skill (a typo fix"),
+    ("   - `ux-reviewer` (`ux-review`): a user interface", "   - `ux-review`, run by the `ux-reviewer` agent: a user interface"),
+    ("when the fix is not trivial, the role that raised the finding confirms it.",
+     "when the fix is not trivial, the role that raised the finding confirms it (for the `dev-reviewer`, with the same "
+     "review skill)."),
+    ("`analyst`, `architect`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, `devops`,",
+     "`analyst`, `architect`, `architect-reviewer`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, "
+     "`dev-reviewer`, `devops`,"),
+)
+ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS, *ISSUE_143_INSTRUCTIONS,
+                             *ISSUE_144_INSTRUCTIONS)
 # Issue #143: these agents became lean or gained a Knowledge section, so their bodies are no longer compared with the
 # files before decision record 0004: tests/test_role_knowledge_skills.py checks that every line of each agent before
 # that slice is still in the agent or in the skill it follows, and `build_targets.py --check` (FreshnessTest) that
@@ -481,6 +521,8 @@ AGENTS_RESTRUCTURED_BY_ISSUE_143 = {
     "analyst.md", "api-reviewer.md", "architect.md", "architecture-reviewer.md", "db-reviewer.md", "debugger.md",
     "designer.md", "dev.md", "devops.md", "metrics-analyst.md", "performance-reviewer.md", "po.md",
     "privacy-reviewer.md", "qa.md", "reviewer.md", "security-reviewer.md", "tech-writer.md", "ux-reviewer.md", "ux.md",
+    # Issue #144: the generated reviewers have no old body either.
+    *(f"{name}.md" for name in sorted(GENERATED_REVIEWERS)),
 }
 # Issue #141: the roles that write files leave their delivery to a `dev` delivery invocation.
 for _agent in ("designer", "metrics-analyst", "po", "tech-writer", "ux"):
@@ -891,7 +933,8 @@ class CodexOutputTests(GeneratorTestCase):
 
         core = sorted(p.stem for p in (self.root / "core/agents").glob("*.md"))
         codex = sorted(p.stem for p in (self.root / "dist/codex/agents").glob("*.toml"))
-        self.assertEqual(codex, core)
+        # Issue #144: plus the reviewers generated from the paired sources.
+        self.assertEqual(codex, sorted([*core, *GENERATED_REVIEWERS]))
         (self.root / "core/agents/extra.md").unlink()
         self.assertEqual(self.run_cli().returncode, 0)
         self.assertFalse((self.root / "dist/codex/agents/extra.toml").exists())
@@ -967,7 +1010,9 @@ class RoleAddendumTests(GeneratorTestCase):
         footer = (self.root / "targets/claude/agent-footer.md").read_text(encoding="utf-8")
         source = (self.root / "core/agents/dev.md").read_text(encoding="utf-8")
 
-        self.assertEqual(dev, build_targets.join_sections(build_targets.claude_agent("core/agents/dev.md", source, ""), footer))
+        # Issue #144: the `dev` source is paired, and the role's own output drops its review keys.
+        role = build_targets.without_review_keys("core/agents/dev.md", source)
+        self.assertEqual(dev, build_targets.join_sections(build_targets.claude_agent("core/agents/dev.md", role, ""), footer))
         agents = [p for target in ("claude", "codex") for p in (self.root / "dist" / target / "agents").iterdir()]
         self.assertNotIn("gh pr checks", "".join(p.read_text(encoding="utf-8") for p in agents))
 
@@ -1114,12 +1159,20 @@ class ReviewPairTests(GeneratorTestCase):
         self.assertIn(message, result.stderr)
         self.assertEqual(self.tree(), before)
 
-    def test_the_repository_has_no_pair_and_no_review_part_yet(self) -> None:
-        for path in sorted((REPO_ROOT / "core/agents").glob("*.md")):
-            with self.subTest(source=path.name):
-                self.assertNotIn("\nreview_", frontmatter(path.read_text(encoding="utf-8")))
-        self.assertFalse((REPO_ROOT / "core/reviewers").exists())
+    def test_the_repository_pairs_the_dev_and_the_architect(self) -> None:
+        # Issue #144 (AC22): only those two sources are paired, with the review part, and both reviewers are generated.
+        paired = {path.name for path in sorted((REPO_ROOT / "core/agents").glob("*.md"))
+                  if "\nreview_" in frontmatter(path.read_text(encoding="utf-8"))}
+
+        self.assertEqual(paired, {"dev.md", "architect.md"})
+        self.assertTrue((REPO_ROOT / build_targets.REVIEW_PART).is_file())
         self.assertEqual(build_targets.problems(REPO_ROOT), [])
+
+        for name in sorted(GENERATED_REVIEWERS):
+            with self.subTest(reviewer=name):
+                self.assertTrue((REPO_ROOT / f"dist/claude/agents/{name}.md").is_file())
+                self.assertTrue((REPO_ROOT / f"dist/codex/agents/{name}.toml").is_file())
+                self.assertFalse((REPO_ROOT / f"core/agents/{name}.md").exists())
 
     def test_the_claude_reviewer_is_composed_read_only_from_both_sources(self) -> None:
         self.pair_qa()
@@ -1221,6 +1274,8 @@ class ReviewPairTests(GeneratorTestCase):
         self.pair_qa()
         self.assertEqual(self.run_cli().returncode, 0)
         shutil.copy2(REPO_ROOT / "core/agents/qa.md", self.root / "core/agents/qa.md")
+        # The fixture replaced the real review part, which the `dev` and `architect` pairs also use (issue #144).
+        shutil.copy2(REPO_ROOT / build_targets.REVIEW_PART, self.root / build_targets.REVIEW_PART)
 
         self.assertEqual(self.run_cli().returncode, 0)
 

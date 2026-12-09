@@ -44,9 +44,9 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 INSTRUMENT_SKILL = Path(".claude/skills/process-metrics")
 INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
 # Agents whose definition points to the instrument's estimation step (#78, #79): one paragraph each, absent from
-# toolkits before that step. The reviewers generated from a role's source (decision record 0011) are listed before a
-# toolkit installs them, and retired agents stay for the toolkits that still install them: only the agent files a
-# toolkit installs are counted.
+# toolkits before that step. The reviewers generated from a role's source (decision record 0011) take theirs from the
+# review part and are absent from toolkits before them, and retired agents stay for the toolkits that still install
+# them: only the agent files a toolkit installs are counted.
 POINTER_AGENTS = (
     "analyst",
     "api-reviewer",

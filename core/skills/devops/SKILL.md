@@ -26,4 +26,4 @@ Any command that contacts a real environment, remote state backend or cloud/clus
 
 ## Output
 
-What changed (files and behavior), checks added or updated, every command you ran with its result, and what could only be verified in a real environment. List the remote steps the main agent would need authorization for (operation, destination, order and rollback), the risks of downtime, data loss or cost, and whether the change touches secrets, permissions or dependencies so the main agent can call the `security-reviewer`. A check you did not run is not a passing check.
+What changed (files and behavior), checks added or updated, every command you ran with its result, and what could only be verified in a real environment. List the remote steps the main agent would need authorization for (operation, destination, order and rollback), the risks of downtime, data loss or cost, and whether the change touches secrets, permissions or dependencies so the main agent can start the review with the `secure-code-review` skill. A check you did not run is not a passing check.

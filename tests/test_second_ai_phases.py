@@ -15,23 +15,26 @@ from second_ai_support import REPO_ROOT, EngineTestCase
 from test_toolkit_settings import HEAD, NOT_USED, CommandTestCase, found
 
 sys.path.insert(0, str(REPO_ROOT / "process-metrics"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import pm_records  # noqa: E402
 import sa_phases  # noqa: E402
 import ts_schema  # noqa: E402
+import validate  # noqa: E402
 from ts_schema import AIReference, Message  # noqa: E402
 
 # A full model id, as a user may write it: valid in the file, never converted.
 FULL_ID = "synthetic-model-9b"
 ALIASES = ("sonnet", "opus", "haiku", "fable")
 # AC8, as the owner approved it.
+# Issue #144 (AC42): the `architect-reviewer` and the `dev-reviewer` join their phases, and every current role stays.
 PHASE_MAP = {
     "Analysis": ("po", "metrics-analyst", "analyst"),
-    "Architecture": ("architect", "architecture-reviewer"),
+    "Architecture": ("architect", "architect-reviewer", "architecture-reviewer"),
     "Design": ("ux", "designer"),
     "Implementation": ("debugger", "dev", "devops", "tech-writer"),
-    "Review": ("reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer", "db-reviewer",
-               "performance-reviewer"),
+    "Review": ("dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
+               "db-reviewer", "performance-reviewer"),
     "Testing": ("qa",),
 }
 AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: "xhigh"}
@@ -154,9 +157,11 @@ class PhaseEngineTests(unittest.TestCase):
         self.assertEqual(sa_phases.PHASE_ROLES, PHASE_MAP)
         self.assertEqual(tuple(sa_phases.PHASE_ROLES), ts_schema.PHASES)
         roles = [role for phase in sa_phases.PHASE_ROLES.values() for role in phase]
-        agents = sorted(path.stem for path in (REPO_ROOT / "core/agents").glob("*.md"))
+        # Issue #144: the generated agents, since a paired reviewer has no source in core/agents.
+        agents = sorted(path.stem for path in (REPO_ROOT / "dist/claude/agents").glob("*.md"))
 
         self.assertEqual(sorted(roles), agents)
+        self.assertEqual(sorted(roles), sorted(validate.GENERATED_ROLES))
         self.assertEqual(len(roles), len(set(roles)))
 
     def test_auto_effort_at_every_value_and_boundary(self) -> None:
@@ -214,7 +219,7 @@ class PhasePlanTests(EngineTestCase):
 
         self.assertEqual(plan["phases"]["Architecture"], {
             "state": "applied", "ai": "claude", "model": "opus", "effort": "high", "applied_effort": "high",
-            "effort_basis": "fixed", "roles": ["architect", "architecture-reviewer"]})
+            "effort_basis": "fixed", "roles": ["architect", "architect-reviewer", "architecture-reviewer"]})
         self.assertEqual(plan["phases"]["Testing"], {
             "state": "applied", "ai": "claude", "model": None, "effort": "low", "applied_effort": "low",
             "effort_basis": "fixed", "roles": ["qa"]})

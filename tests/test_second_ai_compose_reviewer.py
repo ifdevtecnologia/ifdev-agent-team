@@ -1,7 +1,8 @@
-"""Tests of the composition of a reviewer generated from a role's source by the second AI's engine (issue #148, decision
-record 0011, decisions 4 and 9): `sa_roles.compose_reviewer`, its equality with the composition of
-scripts/build_targets.py, and the trusted reader of core/reviewers/review.md. Synthetic checkouts in temporary
-directories; nothing starts an AI, and the composition is not reachable from a role run yet."""
+"""Tests of the composition of a reviewer generated from a role's source by the second AI's engine (issues #148 and #144,
+decision record 0011, decisions 4 and 9): `sa_roles.compose_reviewer` with the role's review skill or the one a run
+takes, its equality with the composition of scripts/build_targets.py, the same checks before it is sent
+(`sa_roles.load`), and the trusted reader of core/reviewers/review.md. Synthetic checkouts in temporary directories and
+the repository's own pairs; nothing starts an AI."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import build_targets  # noqa: E402
 import sa_phases  # noqa: E402
 import sa_roles  # noqa: E402
+import validate  # noqa: E402
 
 # Assembled from fragments so this file never names the instrument in the form the validator checks.
 TOKEN = "process" + "-metrics"
@@ -155,6 +157,18 @@ class ComposeReviewerTests(unittest.TestCase):
             "a review part without the placeholder": (SOURCE, REVIEW.replace("{review_skill}", "safe-refactor")),
             "a review part with the placeholder twice": (SOURCE, REVIEW + "Again {review_skill}.\n"),
             "no review part": (SOURCE, None),
+            # #148 QA F9: the front matter the generator refuses.
+            "no read_only": (SOURCE.replace("read_only: false\n", ""), REVIEW),
+            "no description": (SOURCE.replace("\ndescription: Synthetic designer role.\n", "\n"), REVIEW),
+            "no name": (SOURCE.replace("name: designer\n", ""), REVIEW),
+            "a flow value in the front matter": (SOURCE.replace("read_only: false\n", "read_only: false\ntags: [a, b]\n"),
+                                                 REVIEW),
+            "an anchor in the front matter": (SOURCE.replace("read_only: false\n", "read_only: &flag false\n"), REVIEW),
+            "an escape in double quotes": (SOURCE.replace("description: Synthetic designer role.",
+                                                          'description: "Synthetic \\t role."'), REVIEW),
+            "an unclosed quote": (SOURCE.replace("description: Synthetic designer role.", "description: 'Synthetic"), REVIEW),
+            "a repeated key": (SOURCE.replace("read_only: false\n", "read_only: false\nname: other\n"), REVIEW),
+            "an indented line": (SOURCE.replace("read_only: false\n", "read_only: false\n  stray: line\n"), REVIEW),
         }
 
         for label, (source, review) in cases.items():
@@ -167,6 +181,52 @@ class ComposeReviewerTests(unittest.TestCase):
 
                 with self.assertRaises(build_targets.BuildError):
                     generated(self.root)
+
+    def test_a_hand_written_reviewer_source_is_unusable_like_in_the_generator(self) -> None:
+        # #148 QA F9: a paired reviewer has no source of its own; a file that cannot be told missing counts as one.
+        core = write_core(self.root)
+        (core / "agents/designer-reviewer.md").write_text("---\nname: designer-reviewer\n---\n\n# Hand-written\n",
+                                                          encoding="utf-8")
+
+        with self.assertRaises(sa_roles.Unusable):
+            sa_roles.compose_reviewer("designer-reviewer", reader(core))
+
+        with self.assertRaises(build_targets.BuildError):
+            generated(self.root)
+
+        (core / "agents/designer-reviewer.md").unlink()
+
+        def unreadable(directory: str, name: str) -> bytes:
+            if name == "designer-reviewer":
+                raise PermissionError("synthetic")
+
+            return reader(core)(directory, name)
+
+        with self.assertRaises(sa_roles.Unusable):
+            sa_roles.compose_reviewer("designer-reviewer", unreadable)
+
+        self.assertEqual(sa_roles.compose_reviewer("designer-reviewer", reader(core)), COMPOSED)
+
+    def test_a_review_skill_given_takes_the_place_of_the_roles_own(self) -> None:
+        # Issue #144 (AC43): the review part names the skill of the run, and both skills must exist.
+        core = write_core(self.root)
+        (core / "skills/db-review").mkdir()
+        (core / "skills/db-review/SKILL.md").write_text("---\nname: db-review\ndescription: Synthetic.\n---\n\n# D\n",
+                                                       encoding="utf-8")
+
+        composed = sa_roles.compose_reviewer("designer-reviewer", reader(core), "db-review")
+
+        self.assertEqual(composed, COMPOSED.replace("`safe-refactor`", "`db-review`"))
+        self.assertEqual(sa_roles.compose_reviewer("designer-reviewer", reader(core), "safe-refactor"), COMPOSED)
+
+        for skill in ("missing-review", "../rules", "Db-Review", "", "db review"):
+            with self.subTest(skill=skill), self.assertRaises(sa_roles.Unusable):
+                sa_roles.compose_reviewer("designer-reviewer", reader(core), skill)
+
+        (core / "skills/safe-refactor/SKILL.md").unlink()
+
+        with self.assertRaises(sa_roles.Unusable):
+            sa_roles.compose_reviewer("designer-reviewer", reader(core), "db-review")
 
     def test_a_name_that_is_not_a_generated_reviewer_is_unusable(self) -> None:
         core = write_core(self.root)
@@ -187,13 +247,62 @@ class ComposeReviewerTests(unittest.TestCase):
             with self.subTest(label), self.assertRaises(sa_roles.Unusable):
                 sa_roles.compose_reviewer("designer-reviewer", read)
 
-    def test_it_is_not_reachable_from_a_role_run_yet(self) -> None:
-        # S7 wires the generated reviewers into the phases and the command line.
-        for reviewer in ("dev-reviewer", "architect-reviewer"):
-            with self.subTest(reviewer=reviewer):
-                self.assertNotIn(reviewer, sa_roles.ROLES)
-                self.assertIsNone(sa_roles.family(reviewer))
-                self.assertFalse(any(reviewer in roles for roles in sa_phases.PHASE_ROLES.values()))
+    def test_the_generated_reviewers_are_reachable_from_a_role_run(self) -> None:
+        # Issue #144 (AC42, AC43): wired into the phases and the families, and the same as the validator's pairs.
+        self.assertEqual(set(sa_roles.PAIRED_REVIEWERS), set(validate.PAIRED_REVIEWERS))
+        self.assertEqual((sa_roles.ROLES["dev-reviewer"], sa_roles.family("dev-reviewer")), ("Review", sa_roles.REVIEWERS))
+        self.assertEqual((sa_roles.ROLES["architect-reviewer"], sa_roles.family("architect-reviewer")),
+                         ("Architecture", sa_roles.ARCHITECTURE_REVIEWER))
+        self.assertIn("dev-reviewer", sa_phases.PHASE_ROLES["Review"])
+        self.assertIn("architect-reviewer", sa_phases.PHASE_ROLES["Architecture"])
+        self.assertEqual(sa_roles.review_skills("dev-reviewer"), sa_roles.DIFF_REVIEW_SKILLS)
+        self.assertEqual(sa_roles.review_skills("architect-reviewer"), (None,))
+        self.assertEqual(sa_roles.review_skills("reviewer"), (None,))
+        self.assertEqual(sa_roles.DIFF_REVIEW_SKILLS[0], build_targets.REVIEW_SKILL_LINE.search(
+            (REPO_ROOT / "core/agents/dev.md").read_text(encoding="utf-8")).group(2))
+        self.assertNotIn("ux-review", sa_roles.DIFF_REVIEW_SKILLS)
+
+        for skill in sa_roles.DIFF_REVIEW_SKILLS:
+            with self.subTest(skill=skill):
+                self.assertTrue((REPO_ROOT / f"core/skills/{skill}/SKILL.md").is_file())
+
+    def test_load_sends_a_composed_reviewer_neutralized_and_checked_like_a_file(self) -> None:
+        # Issue #144 and the S6 follow-up: the composition goes through neutral() and the size check before it is sent.
+        read = reader(REPO_ROOT / "core")
+        own = {"dev-reviewer": "change-review", "architect-reviewer": "architecture-review"}
+
+        for role in sa_roles.PAIRED_REVIEWERS:
+            for skill in sa_roles.review_skills(role):
+                with self.subTest(role=role, skill=skill):
+                    definition = sa_roles.load(role, read, skill)
+                    sent = skill or own[role]
+
+                    self.assertEqual(definition.text, sa_roles.neutral(sa_roles.compose_reviewer(role, read, skill)))
+                    self.assertNotIn(TOKEN, definition.text)
+                    self.assertNotIn("phase=", definition.text)
+                    self.assertIn(f"using the `{sent}` skill or the review skill your prompt names", definition.text)
+                    self.assertIn(sent, [name for name, _ in definition.skills])
+
+        for role, skill in (("architect-reviewer", "db-review"), ("dev-reviewer", "ux-review"),
+                            ("dev-reviewer", "architecture-review"), ("reviewer", "change-review")):
+            with self.subTest(role=role, refused=skill), self.assertRaises(sa_roles.Unusable):
+                sa_roles.load(role, read, skill)
+
+    def test_a_composition_larger_than_one_definition_is_unusable(self) -> None:
+        # Each file under the limit, together over it: the composed definition is checked like a role's own file.
+        core = write_core(self.root, SOURCE.replace("designer", "dev"), REVIEW + "\n" + "Review part text.\n" * 40)
+        (core / "agents/dev.md").write_text((core / "agents/designer.md").read_text(encoding="utf-8"), encoding="utf-8")
+        (core / "agents/designer.md").unlink()
+        sizes = [len((core / rel).read_bytes()) for rel in ("agents/dev.md", "reviewers/review.md")]
+        composed = sa_roles.compose_reviewer("dev-reviewer", reader(core))
+
+        with mock.patch.object(sa_roles, "MAX_DEFINITION", len(composed.encode("utf-8")) - 1):
+            self.assertLess(max(sizes), sa_roles.MAX_DEFINITION)
+
+            with self.assertRaises(sa_roles.Unusable):
+                sa_roles.load("dev-reviewer", reader(core))
+
+        self.assertIn("# Visual dev reviewer\n", sa_roles.load("dev-reviewer", reader(core)).text)
 
     def test_the_layout_constants_are_the_generator_ones(self) -> None:
         self.assertEqual(sa_roles.PAIRED_SECTIONS, build_targets.PAIRED_SECTIONS)
@@ -273,6 +382,26 @@ class ReviewPartReaderTests(unittest.TestCase):
                 # The engine's own module, loaded again by engine(), raises its own Unusable.
                 self.run_reader(lambda command, roles: self.assertRaises(
                     roles.Unusable, roles.compose_reviewer, "designer-reviewer", command.read_definition))
+
+    def test_the_trusted_reader_composes_each_real_reviewer_as_generated(self) -> None:
+        # The S6 follow-up: through the command's reader, the composition equals the body of each generated reviewer in
+        # dist/, before the agent footer, for both targets.
+        footers = {target: (REPO_ROOT / f"targets/{target}/agent-footer.md").read_text(encoding="utf-8").rstrip("\n")
+                   for target in ("claude", "codex")}
+
+        with engine() as command:
+            roles = module("sa_roles")
+
+            with mock.patch.object(command._SourceFinder, "verify", False):
+                for role in roles.PAIRED_REVIEWERS:
+                    with self.subTest(reviewer=role):
+                        composed = roles.compose_reviewer(role, command.read_definition).rstrip("\n")
+                        claude = (REPO_ROOT / f"dist/claude/agents/{role}.md").read_text(encoding="utf-8")
+                        codex = (REPO_ROOT / f"dist/codex/agents/{role}.toml").read_text(encoding="utf-8")
+
+                        self.assertEqual(claude.split("\n---\n", 1)[1], f"\n{composed}\n\n{footers['claude']}\n")
+                        self.assertIn(build_targets.toml_string(f"{composed}\n\n{build_targets.CODEX_READ_ONLY_NOTICE}\n\n"
+                                                                f"{footers['codex']}\n", multiline=True), codex)
 
     def test_links_are_never_followed_even_before_the_installation_check(self) -> None:
         self.reviewers.rename(self.core / "real")

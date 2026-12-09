@@ -1300,7 +1300,7 @@ class FindingsGuideTest(unittest.TestCase):
     def test_what_is_not_a_test_bug(self) -> None:
         table = self.guide.split("Not a test bug:", 1)[1].split("\n## ", 1)[0]
         for phrase in (
-            "A finding of `reviewer` or a specialized reviewer",
+            "A finding of `dev-reviewer`, of `reviewer` or of a specialized reviewer",
             "A failure that already happens on the base branch | No `finding`",
             "A BLOCKED check | No `finding`",
             "A coverage gap without wrong behavior",

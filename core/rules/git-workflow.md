@@ -33,7 +33,7 @@ A product may use one GitHub Project (owned by the repository's organization or 
 | Backlog | Captured, not yet prioritized or refined |
 | To Do | Prioritized and refined, with acceptance criteria; ready to start |
 | Doing | Being implemented on a task branch |
-| Review | Independent review of the diff: Reviewer and the specialized reviewers that apply |
+| Review | Independent review of the diff: the Reviewer, once per review skill that applies |
 | To Tests | No material review findings left; waiting for QA |
 | Testing | QA verifies against the acceptance criteria, then the pull request's checks run |
 | To Homologation | Verified; pull request open for human review and merge, waiting for a preview or staging, or, for a task without a pull request, its result waiting for the user's confirmation |

@@ -41,8 +41,8 @@ records, in this order:
    or dependency where the existing ones suffice.
 6. Slicing: small, independently verifiable steps, mapped to the acceptance criteria, with a test strategy that can
    prove them.
-7. Specialized reviewers: which of the security-reviewer, privacy-reviewer, db-reviewer, api-reviewer,
-   performance-reviewer and ux-reviewer the review of the diff will need, and why.
+7. Review skills: which of the secure-code-review, privacy-review, db-review, api-review, performance-review and
+   ux-review skills the review of the diff will need, and why.
 
 Each finding needs a concrete scenario: what the proposal says (quote it in "excerpt"), what happens when it is
 built that way, and why it matters. Separate evidence from hypothesis, and do not manufacture findings or repeat what
@@ -108,8 +108,8 @@ ARCHITECTURE_FINDINGS = """{"completed": true or false, "summary": "text",
 "verdict": "approved", "approved_with_reservations" or "redo", "findings": [{"severity": "critical", "high", "medium"
 or "low", "excerpt": "the quoted text of the proposal" or null, "file": "path relative to the repository" or null,
 "title": "text", "explanation": "text", "suggestion": "text"}], "specialized_reviewers": [{"name":
-"security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer", "performance-reviewer" or "ux-reviewer",
-"reason": "text"}], "open_questions": [{"question": "text", "reason": "text"}]"""
+"secure-code-review", "privacy-review", "db-review", "api-review", "performance-review" or "ux-review", "reason":
+"text"}], "open_questions": [{"question": "text", "reason": "text"}]"""
 TESTING_FINDINGS = """{"completed": true or false, "summary": "text", "criteria": [{"id": "the identifier of the
 criterion", "state": "met", "not_met", "blocked" or "not_verifiable", "basis": "executed" or "read", "evidence":
 "text"}], "findings": [{"kind": "defect" or "improvement", "severity": "high", "medium" or "low", "file": "path
@@ -149,7 +149,7 @@ Answer with exactly one JSON object and nothing else, with exactly these keys:
 At most 30 findings, titles of at most 200 characters and other texts of at most 2000.{limits} An empty findings
 list{empty} is accepted only with "completed": true and a summary that says what you checked.
 """
-ARCHITECTURE_LIMITS = " At most 6 specialized reviewers, each named once, and 10 open questions."
+ARCHITECTURE_LIMITS = " At most 6 review skills, each named once, and 10 open questions."
 TESTING_LIMITS = (' Exactly one entry in "criteria" for each criterion listed above, by its identifier, and at most 30'
                   ' suggested tests, each for criteria listed above.')
 PREVIOUS = """\
@@ -333,8 +333,8 @@ The summary has at most 2000 characters.
 """
 ARCHITECTURE_REVIEWER_OUTPUT = """\
 Give the Output of your role as the JSON below: your verdict, each finding with its severity, the quoted text of the
-proposal in "excerpt", "explanation" (the scenario and why it matters) and "suggestion", the specialized reviewers the
-review of the diff will need, and the questions only the owner can answer in "open_questions".
+proposal in "excerpt", "explanation" (the scenario and why it matters) and "suggestion", the review skills the review
+of the diff will need, in "specialized_reviewers", and the questions only the owner can answer in "open_questions".
 """
 # Where each family puts what it would ask, and what it judges.
 ROLE_ASKS = {ARCHITECT: 'in the section "Open questions" of the proposal', ARCHITECTURE_REVIEWER: 'in "open_questions"'}

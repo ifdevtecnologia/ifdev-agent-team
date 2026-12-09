@@ -51,13 +51,14 @@ APPLIED = "applied when Claude conducts; with another AI conducting, the main ag
 APPLIED_AUTO = ("applied when Claude conducts; the effort follows the task's estimate; with another AI conducting, the main "
                 "agent asks first")
 NOT_ALIAS = "model not supported by Claude Code, which accepts sonnet, opus, haiku or fable; the main agent asks first"
+# Issue #144: the `architect-reviewer` and the `dev-reviewer` join their phases; the roles they replace stay until S7b.
 ROLES = {
     "Analysis": ["po", "metrics-analyst", "analyst"],
-    "Architecture": ["architect", "architecture-reviewer"],
+    "Architecture": ["architect", "architect-reviewer", "architecture-reviewer"],
     "Design": ["ux", "designer"],
     "Implementation": ["debugger", "dev", "devops", "tech-writer"],
-    "Review": ["reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer", "db-reviewer",
-               "performance-reviewer"],
+    "Review": ["dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
+               "db-reviewer", "performance-reviewer"],
     "Testing": ["qa"],
 }
 AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: "xhigh"}

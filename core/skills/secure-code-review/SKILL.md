@@ -1,6 +1,6 @@
 ---
 name: secure-code-review
-description: The security review of a diff - when it applies, the trust boundaries to follow, the risks to check in priority order and the findings to report with attack scenarios. Read by the security reviewer role, never invoked on its own.
+description: The security review of a diff - when it applies, the trust boundaries to follow, the risks to check in priority order and the findings to report with attack scenarios. Read by the Reviewer in a run of its own, never invoked on its own.
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ When the diff touches authentication or sessions, authorization or data-access r
 ## Sources and boundaries
 
 Read the project's instructions and the rules for the changed areas; they define the trust boundaries, roles and data the project protects. Do not invent product or business rules the project has not documented; an undocumented access rule is a question, not an assumption.
-Purpose, consent, minimization and retention belong to the `privacy-reviewer` and migration safety to the `db-reviewer` when they run; here focus on exposure and access.
+Purpose, consent, minimization and retention belong to the `privacy-review` skill and migration safety to the `db-review` skill, each in its own run when it applies; here focus on exposure and access.
 
 ## What to evaluate
 
@@ -28,6 +28,10 @@ Start from metadata (`git status`, then `--stat`/`--name-status` of the staged a
 7. Platform configuration: native permissions requested and their justification, backup and device-transfer settings, network security and transport, exported components and deep links.
 
 Separate evidence from hypothesis. Each finding needs a concrete attack scenario: who the attacker is, what they control and what they gain. Do not manufacture findings or report theoretical issues the code already prevents.
+
+## Limits
+
+Do not run exploits or audits, and do not access remote databases, dashboards or vulnerability services. If a finding depends on a secret's value, report its path only. If a test is needed (for example an integration test proving that another owner's access is denied), ask the main agent and explain what it would prove. A specialized security or access reviewer the project's instructions provide complements this review: recommend it in the report instead of invoking it.
 
 ## Output
 

@@ -889,7 +889,8 @@ class GuardrailTests(ReportProcessTestCase):
         classes = {row["Bug class"]: (row["Root causes"], row["Share [95%]"].split()[0]) for row in report.rows("M5")}
         self.assertEqual(classes, {"`main`": ("1", "25.0%"), "`alternative`": ("0", "0%"), "`exception`": ("2", "50.0%"),
                                    "`scope_requirement`": ("1", "25.0%"), "`scope_implementation`": ("0", "0%")})
-        m6 = report.row("M6:", Origin="reviewer")
+        # Issue #144: the `reviewer` origin also holds the `dev-reviewer`.
+        m6 = report.row("M6:", Origin="reviewer and dev-reviewer")
         self.assertEqual((m6["N"], m6["M6: applied per issue [95%]"], m6["M6: raised per issue [95%]"]), ("2", f"2.00 {TOO_FEW}", f"4.00 {TOO_FEW}"))
         m6b = report.row("M6b", Role="reviewer")
         self.assertEqual((m6b["M6b: applied of decided [95%]"], m6b["`undecided`"]), (f"66.7% {TOO_FEW}", "2"))

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pm_cohort import (
     ESCAPE_WINDOW,
     ORIGINS,
+    REVIEWER,
     SPECIALIZED,
     Series,
     cohort_of,
@@ -287,6 +288,12 @@ def _scope_cell(scope: str) -> Cell:
     return Text(f"scope_{scope}") if scope in (TOTAL, SPECIALIZED) else Raw(scope)
 
 
+def _origin_cell(origin: str) -> Cell:
+    """An origin of findings: the `reviewer` origin also holds the `dev-reviewer` (decision record 0011), so it is a
+    group, like the specialized reviewers."""
+    return Text("scope_reviewer_origin") if origin == REVIEWER else _scope_cell(origin)
+
+
 def _findings(issue: IssueData, roles: Iterable[str]) -> list[Row]:
     return [finding for finding in issue.findings if finding["role"] in roles]
 
@@ -343,7 +350,7 @@ def _m6_table(context: Context, cohort: Sequence[IssueData], mark: str | None) -
                                 lambda issue, found=found: (_applied(found[issue.key]), 1))
             raised = _estimate(context, f"M6_raised.origin.{origin}", series, issues,
                                lambda issue, found=found: (len(found[issue.key]), 1))
-            rows.append((_scope_cell(origin), series_cell(series), Number(applied.n), WithInterval(applied, RATIO),
+            rows.append((_origin_cell(origin), series_cell(series), Number(applied.n), WithInterval(applied, RATIO),
                          WithInterval(raised, RATIO), marks(applied.n, mark)))
 
     return Table("table_m6", ("col_origin", "col_series", "col_n", "col_m6", "col_m6_raised", "col_mark"), tuple(rows))

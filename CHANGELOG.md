@@ -247,6 +247,23 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   another AI sends the skill its role cites.
 - `scripts/context_budget.py` also reports the bytes of the `name` and `description` of every
   installed skill, listed and hidden apart, and the baseline in `docs/development.md` has that table.
+- Review pairs: two new read-only agents, `dev-reviewer` and `architect-reviewer`, installed for
+  Claude Code (`~/.claude/agents/`) and Codex (`~/.codex/agents/`), are generated from the `dev` and
+  `architect` definitions and the shared review part `core/reviewers/review.md`, with the same
+  knowledge as their role, read-only in both tools (Codex by instruction) and without the Dev's
+  delivery notes. The team's flow now uses them: the `dev-reviewer` reviews every diff with the
+  `change-review` skill and once more, each time in a fresh context, with each review skill whose
+  trigger the diff meets (`secure-code-review`, `privacy-review`, `db-review`, `api-review`,
+  `performance-review`), with the same conditions as before; interfaces still go to the
+  `ux-reviewer`. The final report says which review skills ran, or why none did. The
+  `dev-reviewer` also reviews QA's tests and the tests the second AI proposes before `apply`, and
+  the `architect-reviewer` reviews each architecture proposal with the `architecture-review` skill
+  and the same verdicts. Each review skill now holds the limits of the reviewer it replaces (for
+  example no database connection in `db-review`). The `reviewer`, the five specialized reviewers and
+  the `architecture-reviewer` stay installed until a later change retires them, but the flow no
+  longer starts them. A reviewer takes only the name, description and read-only flag of its role,
+  and the validator refuses any other frontmatter key in a read-only Claude agent and a permission
+  mode, hooks or MCP servers in a neutral agent.
 
 ### Changed
 - The `reviewer`, the specialized reviewers and the `architecture-reviewer`, `designer`,
@@ -364,6 +381,24 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   recorded before it, and those of the `ux-reviewer`. In local telemetry, a subagent named exactly
   `dev-reviewer` or `architect-reviewer` is attributed to that role instead of `other` from the
   next extraction. See `docs/process-metrics.md`.
+- The estimation package lists "Review skills" instead of specialized reviewers, and the estimators
+  are the Dev, the `dev-reviewer` (one estimate for all its runs), the `ux-reviewer` when the package
+  lists `ux-review`, and `qa`; a Dev's role list without a product owner may name only those.
+  `docs/process-metrics.md` maps the former roles to the new ones for comparing metrics across the
+  switch, and the M6 row of the `reviewer` origin of the monthly report is labelled "reviewer and
+  dev-reviewer".
+- A Review or Architecture phase run by another AI runs the `dev-reviewer` once per review skill
+  (`second_ai.py run --kind role --role dev-reviewer --skill <review skill>`, `change-review` by
+  default, a closed list), each run with the earlier findings of its own review skill in
+  `--previous`, and the `architect-reviewer` with `--proposal`; the old role names are still
+  accepted. A `dev-reviewer` result also has `skill`, the review skill of the run. The engine composes
+  their definitions from the role's source and the review part as the generator does, with the same
+  checks as any definition, and `plan` checks the `dev-reviewer` with every review skill. The
+  architecture answer's `specialized_reviewers` also accepts the review skill names, still `v: 1`; a
+  former reviewer and its review skill named together count as one name repeated, which discards the
+  answer. The consent text says a run sends the role's definition and the rules and skills it cites,
+  the run's review skill included. The ask-before-run rule also covers changes in `core/reviewers`
+  and `core/skills`.
 
 ### Upgrade
 1. `git pull`, then rerun `./scripts/install.sh` (it is idempotent) to link the new
@@ -442,6 +477,19 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 13. If you read `process-metrics v1` records with your own tools, make them accept `dev-reviewer`
     (review verdicts, findings and estimates) and `architect-reviewer` (verdict `none`) in `role`
     before those reviewers record with `process-metrics: on` or `local`. Nothing needs reinstalling.
+14. Rerun `./scripts/install.sh` to link the new `dev-reviewer` and `architect-reviewer` agents for
+    Claude Code and to copy their two new files into `~/.codex/agents/` for Codex. Until you do, the
+    global instructions name agents that are not installed: the main agent reports it and runs the
+    review in a separate context, as for any unavailable role. The `reviewer`, the specialized
+    reviewers and the `architecture-reviewer` stay installed until a later change retires them; if
+    your project's instructions name them, switch to the `dev-reviewer` with the matching review skill
+    and to the `architect-reviewer`. A review in progress when you pull straddles the switch, and its
+    records read that way (the former names in its earlier cycles, `dev-reviewer` after): finish the
+    reviews in progress before you pull. An issue estimated before the pull and reviewed after it reads
+    `planned_not_run` for the former reviewers and `unplanned` for `dev-reviewer`: pull before an
+    issue's estimation step or after its review. If you read the second AI's results with your own tools,
+    accept the review skill names in `specialized_reviewers` and the `skill` key of a `dev-reviewer`
+    run.
 
 ## 0.2.0 - 2026-11-12
 

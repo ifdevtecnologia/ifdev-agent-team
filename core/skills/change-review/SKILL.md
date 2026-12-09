@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## When it applies
 
-Every diff that goes through the Reviewer, including documentation-only and trivial changes, which need at least this review. The specialized review skills run alongside it only when the diff meets their trigger.
+Every diff that goes through the Reviewer, including documentation-only and trivial changes, which need at least this review. The other review skills each get a run of their own only when the diff meets their trigger.
 
 ## Sources
 

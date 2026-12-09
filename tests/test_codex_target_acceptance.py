@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,10 @@ from test_codex_target import (
 from test_install import ADDED_SINCE_0004, MANAGED, PRE_0004_COMMIT, SETTINGS_JSON, TARGETS_STATE, snapshot
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import build_targets  # noqa: E402
+
 # The last commit before the codex target (slices A and B): the claude target with recorded targets.
 PRE_CODEX_COMMIT = "2ae9a21"
 HOOK_COMMAND = "bash ~/.claude/hooks/agent-notify-hook.sh"
@@ -45,8 +50,16 @@ CODEX_ONLY = sorted(rel for rel in CODEX_MANAGED if rel not in SHARED)
 
 
 def core_agent(role: str) -> tuple[bool, str]:
-    """The neutral agent's read_only flag and its body below the frontmatter."""
-    text = (REPO_ROOT / "core/agents" / f"{role}.md").read_text(encoding="utf-8")
+    """The neutral agent's read_only flag and its body below the frontmatter; a reviewer generated from a paired source
+    (issue #144) is the neutral definition the generator composes."""
+    path = REPO_ROOT / "core/agents" / f"{role}.md"
+
+    if path.is_file():
+        text = path.read_text(encoding="utf-8")
+    else:
+        agents = {source.name: source.read_text(encoding="utf-8") for source in sorted(path.parent.glob("*.md"))}
+        text = build_targets.paired_reviewers(REPO_ROOT, agents)[f"{role}.md"][1]
+
     _, frontmatter, body = text.split("---\n", 2)
     read_only = re.search(r"^read_only:\s*(true|false)\s*$", frontmatter, re.MULTILINE)
     assert read_only, role
@@ -149,13 +162,13 @@ class CodexBackupTests(CodexTestCase):
 
 
 class ClaudeTargetUnchangedTests(CodexTestCase):
-    def test_claude_target_installs_exactly_its_53_destinations_and_no_codex_item(self) -> None:
-        self.assertEqual(len(MANAGED), 53)
+    def test_claude_target_installs_exactly_its_55_destinations_and_no_codex_item(self) -> None:
+        self.assertEqual(len(MANAGED), 55)
 
         result = self.install("--target", "claude")
 
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn("53 linked", result.stdout)
+        self.assertIn("55 linked", result.stdout)
         for rel in CODEX_ONLY:
             self.assert_absent(self.home / rel)
         self.assert_absent(self.home / ".agents")

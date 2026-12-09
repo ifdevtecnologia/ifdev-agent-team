@@ -2,7 +2,7 @@
 
 An agent team (process, rules, roles and skills) for coding agents: Claude Code and OpenAI Codex.
 
-One reviewed, versioned set of **global** defaults: a delivery process (Analyze → Plan → Implement → Test → Review → Document), engineering, testing and Git rules, nineteen senior roles from product owner to QA, and general-purpose and stack skills. The installer links them into your home directory, so every machine and every tool uses the same content. Each project keeps its own instructions on top.
+One reviewed, versioned set of **global** defaults: a delivery process (Analyze → Plan → Implement → Test → Review → Document), engineering, testing and Git rules, twenty-one senior agents from product owner to QA, and general-purpose and stack skills. The installer links them into your home directory, so every machine and every tool uses the same content. Each project keeps its own instructions on top.
 
 🧩 process · 📏 rules · 👥 roles · 🧰 skills · 🔔 notifications · 🔒 safe, idempotent install
 
@@ -10,7 +10,7 @@ One reviewed, versioned set of **global** defaults: a delivery process (Analyze 
 
 - 🧭 **A team process**: who runs when, from requirements to a pull request a human merges ([`core/instructions.md`](core/instructions.md)).
 - 📏 **Three rules**, defined once: [engineering principles](core/rules/engineering-principles.md), [testing](core/rules/testing.md) and the [Git workflow](core/rules/git-workflow.md).
-- 👥 **Nineteen roles**, each started in a fresh context, read-only where it should be ([`core/agents/`](core/agents/)).
+- 👥 **Twenty-one agents**, each started in a fresh context, read-only where it should be ([`core/agents/`](core/agents/)); the reviewers of the `dev` and the `architect` are generated from their role, with the same knowledge.
 - 🧰 **Twenty-five skills**: local verification, work sessions, safe refactoring, end-to-end tests, process metrics, the second validation and stack guidance, plus hidden skills that hold the Dev's delivery and each role's review checklists and knowledge.
 - 🔔 **Notifications** when an agent finishes, is blocked or needs you.
 - 🔒 **A safe installer**: symlinks instead of copies (except the Codex custom agents, which Codex only loads as regular files), backups instead of deletion, a dry run, no elevated privileges.
@@ -25,12 +25,12 @@ flowchart TD
     po["po / metrics-analyst"]
     analyst[analyst]
     design["architect / ux / designer"]
-    archreview[architecture-reviewer]
+    archreview[architect-reviewer]
     debugger[debugger]
     dev["dev (or devops)"]
     writer[tech-writer]
-    reviewer[reviewer]
-    specialized["ux-reviewer, security-reviewer, api-reviewer, privacy-reviewer, db-reviewer, performance-reviewer"]
+    reviewer["dev-reviewer (change-review)"]
+    specialized["one dev-reviewer run per review skill: secure-code-review, api-review, privacy-review, db-review, performance-review; ux-reviewer for interfaces"]
     qa[qa]
     pr["dev delivery: pull request and its checks"]
     merge(["Human review and merge"])
@@ -49,7 +49,7 @@ flowchart TD
     dev -.->|"more than a changelog entry"| writer
     dev --> reviewer
     writer -.-> reviewer
-    reviewer -.->|"diff meets their criterion"| specialized
+    reviewer -.->|"diff meets their trigger"| specialized
     reviewer --> qa
     specialized -.-> qa
     qa --> pr
@@ -68,20 +68,22 @@ Documentation-only or trivial changes stop at the Reviewer. The full criteria ar
 | 📊 | [`metrics-analyst`](core/agents/metrics-analyst.md) | Success metrics, tracking plans, experiments | ✍️ analytics documents only |
 | 🔍 | [`analyst`](core/agents/analyst.md) | Requirements with numbered, testable acceptance criteria | 👁️ |
 | 🏛️ | [`architect`](core/agents/architect.md) | Options, decision record draft, contracts, slicing | 👁️ |
-| 🧐 | [`architecture-reviewer`](core/agents/architecture-reviewer.md) | Independent review of the architect's proposal, with a verdict | 👁️ |
+| 🧐 | [`architect-reviewer`](dist/claude/agents/architect-reviewer.md) | Independent review of the architect's proposal, with a verdict, generated from the `architect` | 👁️ |
+| 🧐 | [`architecture-reviewer`](core/agents/architecture-reviewer.md) | Replaced by the `architect-reviewer` with the `architecture-review` skill; kept installed until a later change retires it | 👁️ |
 | 🧭 | [`ux`](core/agents/ux.md) | Flows, screen states, copy, prototypes | ✍️ design files only |
 | 🎨 | [`designer`](core/agents/designer.md) | Logos, visual identity, brand assets | ✍️ design files only |
 | 🐞 | [`debugger`](core/agents/debugger.md) | Reproduces a bug and finds the root cause | 👁️ |
 | 💻 | [`dev`](core/agents/dev.md) | Implements the change with its tests; delivers it and follows its checks | ✍️ |
 | ⚙️ | [`devops`](core/agents/devops.md) | CI/CD, infrastructure, observability; verifies locally only | ✍️ |
 | 📝 | [`tech-writer`](core/agents/tech-writer.md) | Guides, references, runbooks, release notes | ✍️ documentation only |
-| ✅ | [`reviewer`](core/agents/reviewer.md) | Independent review of every diff | 👁️ |
+| ✅ | [`dev-reviewer`](dist/claude/agents/dev-reviewer.md) | Independent review of every diff, generated from the `dev`, and one run per review skill the diff meets; also QA's tests | 👁️ |
+| ✅ | [`reviewer`](core/agents/reviewer.md) | Replaced by the `dev-reviewer` with the `change-review` skill; kept installed until a later change retires it | 👁️ |
 | 🖥️ | [`ux-reviewer`](core/agents/ux-reviewer.md) | Interface states, accessibility, copy | 👁️ |
-| 🛡️ | [`security-reviewer`](core/agents/security-reviewer.md) | Auth, data access, secrets, dependencies | 👁️ |
-| 🔌 | [`api-reviewer`](core/agents/api-reviewer.md) | Published contracts and external integrations | 👁️ |
-| 🔐 | [`privacy-reviewer`](core/agents/privacy-reviewer.md) | Personal data, consent, retention | 👁️ |
-| 🗄️ | [`db-reviewer`](core/agents/db-reviewer.md) | Schema, migrations, queries, access policies | 👁️ |
-| ⚡ | [`performance-reviewer`](core/agents/performance-reviewer.md) | Hot paths, payloads, caching, cost | 👁️ |
+| 🛡️ | [`security-reviewer`](core/agents/security-reviewer.md) | Replaced by the `dev-reviewer` with the `secure-code-review` skill; kept installed until a later change retires it | 👁️ |
+| 🔌 | [`api-reviewer`](core/agents/api-reviewer.md) | Replaced by the `dev-reviewer` with the `api-review` skill; kept installed until a later change retires it | 👁️ |
+| 🔐 | [`privacy-reviewer`](core/agents/privacy-reviewer.md) | Replaced by the `dev-reviewer` with the `privacy-review` skill; kept installed until a later change retires it | 👁️ |
+| 🗄️ | [`db-reviewer`](core/agents/db-reviewer.md) | Replaced by the `dev-reviewer` with the `db-review` skill; kept installed until a later change retires it | 👁️ |
+| ⚡ | [`performance-reviewer`](core/agents/performance-reviewer.md) | Replaced by the `dev-reviewer` with the `performance-review` skill; kept installed until a later change retires it | 👁️ |
 | 🧪 | [`qa`](core/agents/qa.md) | Verifies against the criteria, writes acceptance tests | ✍️ test files only |
 
 Only the `dev` commits, pushes and opens the pull request, in a separate delivery invocation after review and QA, and follows the pull request's checks with trivial fixes only, as the [Git workflow](core/rules/git-workflow.md) and the [`delivery`](core/skills/delivery/SKILL.md) skill describe. No role deploys.
@@ -97,7 +99,7 @@ Only the `dev` commits, pushes and opens the pull request, in a separate deliver
 | [`process-metrics`](core/skills/process-metrics/SKILL.md) | Process records for the task's issue, in the mode each project chooses ([on, local or off](docs/process-metrics.md)) |
 | [`second-ai`](core/skills/second-ai/SKILL.md) | Second review of the change by another AI, where your [toolkit settings](docs/second-ai.md) and the project allow it |
 | [`delivery`](core/skills/delivery/SKILL.md) | The Dev's delivery invocation: commits, pull request and its checks (read by the `dev`, never invoked on its own) |
-| [`change-review`](core/skills/change-review/SKILL.md), [`secure-code-review`](core/skills/secure-code-review/SKILL.md), [`privacy-review`](core/skills/privacy-review/SKILL.md), [`db-review`](core/skills/db-review/SKILL.md), [`api-review`](core/skills/api-review/SKILL.md), [`performance-review`](core/skills/performance-review/SKILL.md), [`ux-review`](core/skills/ux-review/SKILL.md), [`architecture-review`](core/skills/architecture-review/SKILL.md), [`design-review`](core/skills/design-review/SKILL.md) | Review checklists, triggers and findings, read by the reviewer agents, never invoked on their own |
+| [`change-review`](core/skills/change-review/SKILL.md), [`secure-code-review`](core/skills/secure-code-review/SKILL.md), [`privacy-review`](core/skills/privacy-review/SKILL.md), [`db-review`](core/skills/db-review/SKILL.md), [`api-review`](core/skills/api-review/SKILL.md), [`performance-review`](core/skills/performance-review/SKILL.md), [`ux-review`](core/skills/ux-review/SKILL.md), [`architecture-review`](core/skills/architecture-review/SKILL.md), [`design-review`](core/skills/design-review/SKILL.md) | Review checklists, triggers and findings, read by the `dev-reviewer` (one run each), the `architect-reviewer` and the `ux-reviewer`, never invoked on their own |
 | [`product-metrics`](core/skills/product-metrics/SKILL.md), [`visual-identity`](core/skills/visual-identity/SKILL.md), [`devops`](core/skills/devops/SKILL.md), [`tech-writing`](core/skills/tech-writing/SKILL.md), [`debugging`](core/skills/debugging/SKILL.md) | Role knowledge read by the agents that cite it, never invoked on its own |
 | [`web-dev`](core/skills/web-dev/SKILL.md), [`flutter-dev`](core/skills/flutter-dev/SKILL.md), [`supabase-dev`](core/skills/supabase-dev/SKILL.md), [`java-spring-dev`](core/skills/java-spring-dev/SKILL.md) | Stack guidance, read only when a change touches that stack |
 

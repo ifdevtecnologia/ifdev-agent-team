@@ -121,7 +121,8 @@ class MainAgentTests(unittest.TestCase):
 
     def test_delivery_is_a_fresh_dev_invocation_after_review_and_qa(self) -> None:
         # AC4, AC9, AC12, AC14, AC16: authority stays in git-workflow, named here without repeating it.
-        self.assertIn("When QA adds tests, the Reviewer reviews those test files before the delivery.", self.text)
+        # Issue #144 (AC27): the `dev-reviewer` takes the Reviewer's place there.
+        self.assertIn("When QA adds tests, the `dev-reviewer` reviews those test files before the delivery.", self.text)
         # G: a pointer to the git-workflow rule, which holds the canonical statement, plus the board statuses.
         self.assertIn("7. **Delivery**: then a `dev` delivery invocation, as the `git-workflow` rule says.", self.text)
         self.assertNotIn("commits, pushes, opens the pull request", self.text)

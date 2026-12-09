@@ -33,7 +33,7 @@ The clone location is free: links point to wherever the repository lives, so kee
 | `claude` (Claude Code) | subagents of the same name | enforced (edit tools blocked) | `Stop`, `StopFailure` and `Notification` hooks | supported |
 | `codex` (OpenAI Codex CLI) | custom agents started with `spawn_agent` and `fork_turns: "none"` | by instruction only | opt-in `notify` adapter (turn completion only) | supported; custom agent registration still needs a manual check in a Codex session |
 
-The exact items of each target are listed in [development.md](development.md#layout): fifty-three links for `claude`, and for `codex` thirty links plus the nineteen agent copies (the Codex notify adapter and the `settings` and `second-ai` runtimes are shared by both).
+The exact items of each target are listed in [development.md](development.md#layout): fifty-five links for `claude`, and for `codex` thirty links plus the twenty-one agent copies (the Codex notify adapter and the `settings` and `second-ai` runtimes are shared by both).
 
 ## What the installer guarantees
 
@@ -115,7 +115,7 @@ The exit status is 0 when everything is `ok`, 1 when something needs attention (
 
 ## What the toolkit owns
 
-The repository owns only the linked items of the installed targets (fifty-three for `claude`, including the opt-in Codex notify adapter, and thirty for `codex`; three of them are shared), the Codex agent copies that still match their recorded checksum (nineteen), plus the three notification hook entries merged into `~/.claude/settings.json`. It does not version or manage the base Codex `config.toml`, the rest of `~/.claude/settings.json`, or other Claude or Codex permissions, authentication, caches, plugins, histories, built-in or third-party skills, or project trust configuration; those stay machine-local and untouched, except a skill or other item already at one of the managed paths, which is moved to the backups as described above (rename it and restore it from the backup if you want to keep it). Installing, uninstalling and every notification backend never change permissions, sandbox settings or command authority.
+The repository owns only the linked items of the installed targets (fifty-five for `claude`, including the opt-in Codex notify adapter, and thirty for `codex`; three of them are shared), the Codex agent copies that still match their recorded checksum (twenty-one), plus the three notification hook entries merged into `~/.claude/settings.json`. It does not version or manage the base Codex `config.toml`, the rest of `~/.claude/settings.json`, or other Claude or Codex permissions, authentication, caches, plugins, histories, built-in or third-party skills, or project trust configuration; those stay machine-local and untouched, except a skill or other item already at one of the managed paths, which is moved to the backups as described above (rename it and restore it from the backup if you want to keep it). Installing, uninstalling and every notification backend never change permissions, sandbox settings or command authority.
 
 ## Troubleshooting
 

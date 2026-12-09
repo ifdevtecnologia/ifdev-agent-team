@@ -45,7 +45,8 @@ CLAUDE_SKILL = ".claude/skills/process-metrics"
 CODEX_SKILL = ".agents/skills/process-metrics"
 SKILL_FILES = ("SKILL.md", "references/records-v1.md", "references/findings.md", "references/estimation.md")
 PACKAGE_ROLES = ("po", "analyst")
-# The estimators installed as agents: the records accept the paired reviewers before the toolkit generates them.
+# The twelve estimators of the estimation step (#78): the records accepted the paired reviewers before the toolkit
+# generated them (issue #144), and the `dev-reviewer` takes its pointer from the review part.
 AGENT_ESTIMATORS = ESTIMATORS - PAIRED_REVIEWERS
 POINTER_START = "When the prompt starts with `issue <repo>#<n> phase=estimate`"
 PACKAGE_START = "When the prompt starts with `issue <repo>#<n> phase=execute`, give each story"
@@ -90,12 +91,14 @@ def doing(at: str) -> str:
     return line(rec="transition", status="doing", at=at)
 
 
-def role_list_errors(listed: list[str]) -> list[str]:
-    """The guide's check of the Dev's no-PO role list, applied without rewriting it: `reviewer` must be present and
-    every name must be `reviewer`, `qa` or one of the six specialized reviewers. The records accept the paired
-    reviewers before the guide names them."""
-    errors = [] if "reviewer" in listed else ["reviewer is missing"]
-    askable = (REVIEWERS - PAIRED_REVIEWERS) | {"qa"}
+def role_list_errors(listed: list[str], ux_review: bool = False, reasons: dict[str, str] | None = None) -> list[str]:
+    """The guide's check of the Dev's no-PO role list, applied without rewriting it (issue #144, AC45): `dev-reviewer`
+    must be present, with one estimate for all its runs, and every name must be `dev-reviewer`, `qa` or the `ux-reviewer`,
+    which estimates until the `ux` pair, when the package lists `ux-review` (<ux_review>) or the list gives the
+    `ux-review` trigger as its reason (<reasons>, the reason the Dev gives for each role)."""
+    errors = [] if "dev-reviewer" in listed else ["dev-reviewer is missing"]
+    ux_trigger = "ux-review" in (reasons or {}).get("ux-reviewer", "")
+    askable = {"dev-reviewer", "qa", *(("ux-reviewer",) if ux_review or ux_trigger else ())}
 
     return errors + [f"{name} cannot be asked to estimate" for name in listed if name not in askable]
 
@@ -213,14 +216,26 @@ class EstimationFlowAcceptanceTest(unittest.TestCase):
         self.assertNotIn("estimate_blocked", "".join(block))
 
     def test_ac16_ac23_without_a_product_owner_the_dev_list_is_checked_without_rewriting(self) -> None:
-        self.assertEqual(role_list_errors(["reviewer", "privacy-reviewer", "qa"]), [])
+        self.assertEqual(role_list_errors(["dev-reviewer", "qa"]), [])
         # A documentation-only change: no qa estimate.
-        self.assertEqual(role_list_errors(["reviewer"]), [])
-        self.assertNotEqual(role_list_errors(["security-reviewer", "qa"]), [])
-        self.assertNotEqual(role_list_errors(["reviewer", "architect"]), [])
-        self.assertNotEqual(role_list_errors(["reviewer", "dev"]), [])
+        self.assertEqual(role_list_errors(["dev-reviewer"]), [])
+        # Issue #144: the reviewers the `dev-reviewer` replaces, one per review skill, are no longer asked, nor the
+        # `ux-reviewer` when the package does not list `ux-review`.
+        for listed in (["reviewer", "qa"], ["dev-reviewer", "privacy-reviewer", "qa"], ["qa"], ["dev-reviewer", "architect"],
+                       ["dev-reviewer", "architect-reviewer"], ["dev-reviewer", "dev"], ["dev-reviewer", "ux-reviewer"]):
+            with self.subTest(listed=listed):
+                self.assertNotEqual(role_list_errors(listed), [])
 
-        block = gate("dev", ["dev", "reviewer"], {"dev": report("dev"), "reviewer": report("reviewer")})
+        # The `ux-reviewer` keeps estimating until the `ux` pair, when the package lists `ux-review` (F5, F11) or, with
+        # no package listing it, when the Dev gives the `ux-review` trigger as its reason (F17).
+        self.assertEqual(role_list_errors(["dev-reviewer", "ux-reviewer", "qa"], ux_review=True), [])
+        self.assertNotEqual(role_list_errors(["ux-reviewer", "qa"], ux_review=True), [])
+        trigger = {"ux-reviewer": "ux-review: the change adds a settings screen"}
+        self.assertEqual(role_list_errors(["dev-reviewer", "ux-reviewer", "qa"], reasons=trigger), [])
+        self.assertNotEqual(role_list_errors(["dev-reviewer", "ux-reviewer"], reasons={"ux-reviewer": "it may help"}), [])
+        self.assertNotEqual(role_list_errors(["ux-reviewer", "qa"], reasons=trigger), [])
+
+        block = gate("dev", ["dev", "dev-reviewer"], {"dev": report("dev"), "dev-reviewer": report("dev-reviewer")})
         self.assertEqual(block_layout_errors(block), [])
         self.assertEqual(json.loads(block[0])["requested_by"], "dev")
 
@@ -474,7 +489,10 @@ class InstalledEstimationAcceptanceTest(InstallerTestCase):
     def test_ac15_ac17_installed_agents_carry_the_pointers_on_both_targets(self) -> None:
         self.install("--target", "all")
 
-        for role in sorted(AGENT_ESTIMATORS):
+        # Issue #144: the `dev-reviewer`, an estimator installed from this slice, included.
+        self.assertEqual(ESTIMATORS - AGENT_ESTIMATORS, {"dev-reviewer"})
+
+        for role in sorted(ESTIMATORS):
             with self.subTest(role=role):
                 self.assertIn(POINTER_START, (self.home / f".claude/agents/{role}.md").read_text())
                 self.assertIn(POINTER_START, (self.home / f".codex/agents/{role}.toml").read_text())

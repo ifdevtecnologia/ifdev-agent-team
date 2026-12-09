@@ -60,7 +60,7 @@ SOURCE_ROLES = (
 )
 # The reviewers generated from a paired source (one that sets `review_description` and `review_skill`)
 # and core/reviewers/review.md, with no source of their own. Kept equal to the paired sources.
-PAIRED_REVIEWERS: tuple[str, ...] = ()
+PAIRED_REVIEWERS: tuple[str, ...] = ("architect-reviewer", "dev-reviewer")
 # Every role with generated agents in dist/claude/agents/ and dist/codex/agents/, managed in both targets.
 GENERATED_ROLES = (*SOURCE_ROLES, *PAIRED_REVIEWERS)
 CORE_AGENTS_DIR = "core/agents"
@@ -81,6 +81,7 @@ REQUIRED_FILES = (
     "core/rules/testing.md",
     "core/rules/git-workflow.md",
     *(f"{CORE_AGENTS_DIR}/{role}.md" for role in SOURCE_ROLES),
+    build_targets.REVIEW_PART,
     "core/skills/work-session/SKILL.md",
     "core/skills/work-session/agents/openai.yaml",
     "core/skills/work-session/references/commit-proposal.md",
@@ -346,8 +347,11 @@ READ_ONLY_ROLES = (
     "debugger",
 )
 WRITE_TOOLS = ("Write", "Edit")
-# Tool permissions are target-specific: a neutral agent declares `read_only` and each target maps it.
-TOOL_SPECIFIC_AGENT_KEYS = ("tools", "disallowedTools", "readonly")
+# Tool permissions are target-specific: a neutral agent declares `read_only` and each target maps it. A permission mode,
+# hooks or MCP servers would widen what an agent may do, so no neutral agent sets them either.
+TOOL_SPECIFIC_AGENT_KEYS = ("tools", "disallowedTools", "readonly", "permissionMode", "hooks", "mcpServers")
+# The only frontmatter keys of a generated read-only Claude agent: nothing else can widen its tools.
+READ_ONLY_AGENT_KEYS = frozenset({"name", "description", "tools", "disallowedTools"})
 # A phase's model and effort come from the user's toolkit settings, passed by the main agent at each start of a role
 # (decision record 0009, amendment of issue #112): no agent file fixes them. The Codex agents hold only CODEX_AGENT_KEYS.
 PHASE_AGENT_KEYS = ("model", "effort")
@@ -684,7 +688,8 @@ def agent_source(role: str, pairs: dict[str, str]) -> str:
 
 
 def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
-    """Read-only roles, paired reviewers included, block the edit tools in the Claude target."""
+    """Read-only roles, paired reviewers included, block the edit tools in the Claude target and have no frontmatter key
+    beyond READ_ONLY_AGENT_KEYS."""
     pairs = paired_sources(texts)
     for role in READ_ONLY_ROLES:
         rel = f"{CORE_AGENTS_DIR}/{role}.md"
@@ -702,6 +707,10 @@ def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
         fields = quiet_frontmatter(rel, texts)
         if fields is None:
             continue
+        for key in sorted(str(key) for key in fields if str(key) not in READ_ONLY_AGENT_KEYS):
+            shown = f" '{key}'" if SAFE_YAML_KEY.match(key) else ""
+            report.add(rel, f"read-only agent must not have the frontmatter key{shown} (only name, description, tools and "
+                            "disallowedTools)")
         allowed = tool_names(fields.get("tools"))
         blocked = tool_names(fields.get("disallowedTools"))
         for tool in sorted(allowed - READ_ONLY_TOOLS - set(WRITE_TOOLS)):
@@ -896,28 +905,39 @@ def check_delegated_skills(root: Path, texts: dict[str, str], candidates: list[s
     """Each role another AI may run loads as a role run loads it (decision record 0011): the engine's own load, over
     the inventoried core/ files, reports a missing or untrusted skill, a leftover after neutralization, a file or total
     over the limits and a cited skill with an entry named references (whose other files a role run never sends). A skill named in
-    backticks anywhere else than in the form "the `<name>` skill" would silently not be sent."""
+    backticks anywhere else than in the form "the `<name>` skill" would silently not be sent. A generated reviewer is
+    composed from its role's source, which is reported, with each review skill a run may take."""
     roles = load_engine_roles()
     if roles is None:
         report.add("second-ai/sa_roles.py", "the roles another AI may run cannot be loaded")
         return
     skills = {match.group(1) for rel in candidates if (match := SKILL_PATH.match(rel))}
+    pairs = paired_sources(texts)
     for role in sorted(roles.ROLES):
-        rel = f"core/agents/{role}.md"
+        rel = agent_source(role, pairs)
         if rel not in texts:
             continue
-        with_references: list[str] = []
-        try:
-            definition = roles.load(role, core_reader(root, texts, candidates, with_references))
-        except roles.Unusable as error:
-            for name in with_references:
-                report.add(rel, f"a role another AI may run must not cite the '{name}' skill, which has references/")
-            if not with_references:
-                report.add(rel, f"a role another AI may run must have a definition a role run can use ({error})")
-            continue
-        uncited = roles.CITED_SKILL.sub("", definition.text)
-        for name in sorted(set(re.findall(r"`([a-z-]+)`", uncited)) & skills):
-            report.add(rel, f"a role another AI may run must name the '{name}' skill only as \"the `{name}` skill\"")
+        problems: dict[str, None] = {}
+        for skill in roles.review_skills(role):
+            with_references: list[str] = []
+            read = core_reader(root, texts, candidates, with_references)
+            problems.update(dict.fromkeys(delegated_role_problems(roles, role, skill, read, with_references, skills)))
+        for message in problems:
+            report.add(rel, message)
+
+
+def delegated_role_problems(roles, role: str, skill: str | None, read, with_references: list[str], skills: set[str]):
+    """The problems of one load of check_delegated_skills: <role>, with <skill> for a generated reviewer."""
+    try:
+        definition = roles.load(role, read, skill)
+    except roles.Unusable as error:
+        if not with_references:
+            run = f" with the '{skill}' skill" if skill else ""
+            return [f"a role another AI may run must have a definition a role run can use{run} ({error})"]
+        return [f"a role another AI may run must not cite the '{name}' skill, which has references/" for name in with_references]
+    uncited = roles.CITED_SKILL.sub("", definition.text)
+    return [f"a role another AI may run must name the '{name}' skill only as \"the `{name}` skill\""
+            for name in sorted(set(re.findall(r"`([a-z-]+)`", uncited)) & skills)]
 
 
 def core_reader(root: Path, texts: dict[str, str], candidates: list[str], with_references: list[str]):

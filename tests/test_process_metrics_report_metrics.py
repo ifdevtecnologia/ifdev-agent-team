@@ -533,7 +533,7 @@ class QualityTests(ReportTestCase):
                     for ordinal, resolution in enumerate(resolutions, start=1)]
         document = self.build(Extraction([issue(1), issue(2), issue(3)],
                                          [effort(1, "reviewer"), effort(2, "reviewer"), effort(3, "qa")], findings))
-        row = document.row("table_m6", origin="reviewer")
+        row = document.row("table_m6", origin="scope_reviewer_origin")
         self.assertEqual((row["col_n"].value, value(row["col_m6"]), value(row["col_m6_raised"])), (2, 2.0, 4.0))
         row = document.row("table_m6b", role="reviewer")
         self.assertAlmostEqual(value(row["col_m6b"]), 4 / 6)
@@ -546,7 +546,7 @@ class QualityTests(ReportTestCase):
                     finding(1, 2, "db-reviewer", "improvement", resolution="applied")]
         document = self.build(Extraction([issue(1)], [effort(1, "api-reviewer"), effort(1, "db-reviewer")], findings))
         self.assertEqual(value(document.row("table_m6", origin="scope_specialized")["col_m6"]), 2)
-        self.assertIsNone(value(document.row("table_m6", origin="reviewer")["col_m6"]))
+        self.assertIsNone(value(document.row("table_m6", origin="scope_reviewer_origin")["col_m6"]))
 
     def test_issue_148_ac44_the_dev_reviewer_counts_in_the_reviewer_origin_and_as_its_own_role(self) -> None:
         # Decision record 0011: the `dev-reviewer` replaces the `reviewer` and the specialized reviewers, so its findings
@@ -556,7 +556,7 @@ class QualityTests(ReportTestCase):
                     finding(2, 3, "reviewer", "improvement", resolution="applied")]
         document = self.build(Extraction([issue(1), issue(2)], [effort(1, "dev-reviewer"), effort(2, "reviewer")], findings))
 
-        row = document.row("table_m6", origin="reviewer")
+        row = document.row("table_m6", origin="scope_reviewer_origin")
         self.assertEqual((row["col_n"].value, value(row["col_m6"]), value(row["col_m6_raised"])), (2, 1.0, 1.0))
         self.assertIsNone(value(document.row("table_m6", origin="scope_specialized")["col_m6"]))
         self.assertEqual(value(document.row("table_m7", role="dev-reviewer")["col_m7_high"]), 0.5)
@@ -621,7 +621,7 @@ class QualityTests(ReportTestCase):
         findings = [finding(1, 1, resolution="applied", kind="improvement"), finding(1, 2), bug(1, 3), finding(2, 1)]
         document = self.build(Extraction([issue(1), issue(2)], [effort(1, "api-reviewer"), effort(2, "reviewer")], findings))
         self.assertEqual(document.counts("table_finding_counters")["findings_without_invocation"], 3)
-        self.assertEqual(value(document.row("table_m6", origin="reviewer")["col_m6"]), 0)
+        self.assertEqual(value(document.row("table_m6", origin="scope_reviewer_origin")["col_m6"]), 0)
         self.assertEqual(document.rows("table_escapes")[0]["col_n_m4"].value, 0)
 
     def test_ac46_gp3(self) -> None:
