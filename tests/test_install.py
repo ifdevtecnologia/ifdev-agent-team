@@ -29,6 +29,9 @@ MANAGED = {
     ".claude/agents/analyst.md": "dist/claude/agents/analyst.md",
     ".claude/agents/architect.md": "dist/claude/agents/architect.md",
     ".claude/agents/architecture-reviewer.md": "dist/claude/agents/architecture-reviewer.md",
+    # Issue #144: the reviewers generated from the `architect` and the `dev`.
+    ".claude/agents/architect-reviewer.md": "dist/claude/agents/architect-reviewer.md",
+    ".claude/agents/dev-reviewer.md": "dist/claude/agents/dev-reviewer.md",
     ".claude/agents/ux.md": "dist/claude/agents/ux.md",
     ".claude/agents/designer.md": "dist/claude/agents/designer.md",
     ".claude/agents/devops.md": "dist/claude/agents/devops.md",
@@ -80,7 +83,7 @@ ROLE_SKILLS = (
 )
 MANAGED.update({f".claude/skills/{skill}": f"core/skills/{skill}" for skill in ROLE_SKILLS})
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architecture-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai", *(f".claude/skills/{skill}" for skill in ROLE_SKILLS)}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architecture-reviewer.md", ".claude/agents/architect-reviewer.md", ".claude/agents/dev-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai", *(f".claude/skills/{skill}" for skill in ROLE_SKILLS)}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",

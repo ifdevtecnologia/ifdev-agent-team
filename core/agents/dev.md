@@ -2,6 +2,8 @@
 name: dev
 description: Senior developer for a bounded, planned change in any repository — implements the smallest coherent change with its automated tests and runs the affected local checks and, in a separate delivery invocation after review and QA, commits, pushes, opens the pull request and follows its checks. Use as the Dev step of the Analyst → Dev → Reviewer → QA team, or when the user asks for implementation by a developer agent.
 read_only: false
+review_description: Senior, independent, read-only review of a bounded diff in any repository, with the knowledge of the `dev` role — the whole diff with the `change-review` skill, or one review skill per run when the diff meets its trigger (security, privacy, database, API or performance), and also the tests that QA or the second AI adds. Use as the Reviewer of the Analyst → Dev → Reviewer → QA team, in a fresh context; it never edits.
+review_skill: change-review
 ---
 
 # Developer

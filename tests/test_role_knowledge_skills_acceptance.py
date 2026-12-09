@@ -106,11 +106,12 @@ class InstalledRoleSkillsTests(StatusTestCase):
                         self.assertTrue((self.home / SKILL_DIRS[target] / skill / "SKILL.md").is_file(), skill)
 
     def test_ac41_a_machine_installed_before_this_slice_is_upgraded_by_rerunning_the_installer(self) -> None:
-        # The Upgrade note: until the rerun, the 28 skills are missing and the 19 Codex agent copies outdated; the
-        # rerun without --target reinstalls the recorded targets, as the upgrade is documented.
+        # The Upgrade note: until the rerun, the 28 skills are missing and the 21 Codex agent copies (the generated
+        # reviewers of issue #144 included) outdated; the rerun without --target reinstalls the recorded targets, as
+        # the upgrade is documented.
         self.install(*ALL)
         copies = sorted((self.repo / "dist/codex/agents").glob("*.toml"))
-        self.assertEqual(len(copies), 19)
+        self.assertEqual(len(copies), 21)
 
         for destination in skill_destinations():
             (self.home / destination).unlink()
@@ -131,7 +132,7 @@ class InstalledRoleSkillsTests(StatusTestCase):
 
         self.assert_ok(upgrade)
         self.assertEqual(re.findall(r"done: (\d+) linked, (\d+) copied, (\d+) backed up", upgrade.stdout),
-                         [("28", "19", "0")])
+                         [("28", "21", "0")])
         self.assertEqual(self.status_unchanged().returncode, 0)
 
     def test_ac41_a_personal_skill_under_a_new_name_is_listed_by_dry_run_then_backed_up(self) -> None:

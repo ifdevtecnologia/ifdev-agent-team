@@ -341,7 +341,9 @@ class FrontmatterTests(ValidatorTestCase):
         texts, _ = validator.inventory(self.root, validator.Report())
         agents = sorted(rel for rel in texts if validator.CORE_AGENT_PATH.match(rel) or validator.CLAUDE_AGENT_PATH.match(rel))
 
-        self.assertEqual(len(agents), 2 * len(list((self.root / "core/agents").glob("*.md"))))
+        # Every source and every generated agent, the reviewers generated from a paired source included (issue #144).
+        sources = len(list((self.root / "core/agents").glob("*.md")))
+        self.assertEqual(len(agents), 2 * sources + len(validator.PAIRED_REVIEWERS))
 
         for rel in agents:
             with self.subTest(rel=rel):
@@ -1356,8 +1358,8 @@ class DelegatedSkillTests(ValidatorTestCase):
         self.assertEqual(sys.path, before)
 
 class ReviewPairValidatorTests(ValidatorTestCase):
-    """Decision record 0011, decision 5: the rules for review pairs, on a fixture that pairs the designer (no source of
-    the repository sets a pair yet)."""
+    """Decision record 0011, decision 5: the rules for review pairs, on a fixture that pairs the designer next to the
+    repository's own `dev` and `architect` pairs (issue #144)."""
 
     COMMON = "scripts/lib/common.sh"
     SOURCE = "core/agents/designer.md"
@@ -1379,7 +1381,8 @@ class ReviewPairValidatorTests(ValidatorTestCase):
                         f"`{self.TOKEN}` skill in place of your procedure and Output sections.\n\n")
         self.write(self.SOURCE, self.PAIRED)
         self.write(self.REVIEW, self.review_part())
-        self.replace("scripts/validate.py", "PAIRED_REVIEWERS: tuple[str, ...] = ()", 'PAIRED_REVIEWERS: tuple[str, ...] = ("designer-reviewer",)')
+        self.replace("scripts/validate.py", '("architect-reviewer", "dev-reviewer")',
+                     '("architect-reviewer", "designer-reviewer", "dev-reviewer")')
         for line in ('  "dist/claude/agents/designer.md|.claude/agents/designer.md|claude"\n',
                      '  "dist/codex/agents/designer.toml|.codex/agents/designer.toml|codex"\n'):
             reviewer = line.replace("designer.", "designer-reviewer.")
@@ -1395,12 +1398,13 @@ class ReviewPairValidatorTests(ValidatorTestCase):
         self.assertTrue((self.root / self.CLAUDE_REVIEWER).is_file())
         self.assert_passes()
 
-    def test_the_repository_validator_lists_no_pair_yet(self) -> None:
+    def test_the_repository_validator_lists_the_dev_and_architect_pairs(self) -> None:
+        # Issue #144 (AC22): exactly the reviewers generated from the repository's paired sources.
         validator = (REPO_ROOT / "scripts/validate.py").read_text(encoding="utf-8")
-        self.assertIn("PAIRED_REVIEWERS: tuple[str, ...] = ()\n", validator)
+        self.assertIn('PAIRED_REVIEWERS: tuple[str, ...] = ("architect-reviewer", "dev-reviewer")\n', validator)
 
     def test_a_paired_reviewer_must_be_listed_and_a_listed_one_must_be_paired(self) -> None:
-        self.replace("scripts/validate.py", '("designer-reviewer",)', '("analyst-reviewer",)')
+        self.replace("scripts/validate.py", '"designer-reviewer", "dev-reviewer")', '"analyst-reviewer", "dev-reviewer")')
 
         output = self.assert_fails_with()
 

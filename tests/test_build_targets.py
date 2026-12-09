@@ -31,6 +31,10 @@ def git_show(commit: str, rel: str) -> bytes | None:
     return result.stdout if result.returncode == 0 else None
 
 
+# The reviewers generated from the paired sources of the repository (issue #144).
+GENERATED_REVIEWERS = {"architect-reviewer", "dev-reviewer"}
+
+
 def frontmatter(text: str) -> str:
     """The frontmatter block of a Markdown definition, delimiters included."""
     lines = text.split("\n")
@@ -415,8 +419,9 @@ FRONTMATTER_WORDING = {
         ("tools: Read, Glob, Grep, Bash, Write, Edit\n", "tools: Read, Glob, Grep, Bash, Write, Edit, Monitor\n"),
     ),
 }
-# Agents created after decision record 0004, with no old file to compare: each is generated like the others.
-AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md"}
+# Agents created after decision record 0004, with no old file to compare: each is generated like the others, the
+# reviewers generated from the `dev` and the `architect` (issue #144) included.
+AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md", *(f"{name}.md" for name in sorted(GENERATED_REVIEWERS))}
 for _agent, (_pointer, _heading) in POINTERS.items():
     ONE_OFF_WORDING[f"agents/{_agent}.md"] = (
         *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
@@ -481,6 +486,8 @@ AGENTS_RESTRUCTURED_BY_ISSUE_143 = {
     "analyst.md", "api-reviewer.md", "architect.md", "architecture-reviewer.md", "db-reviewer.md", "debugger.md",
     "designer.md", "dev.md", "devops.md", "metrics-analyst.md", "performance-reviewer.md", "po.md",
     "privacy-reviewer.md", "qa.md", "reviewer.md", "security-reviewer.md", "tech-writer.md", "ux-reviewer.md", "ux.md",
+    # Issue #144: the generated reviewers have no old body either.
+    *(f"{name}.md" for name in sorted(GENERATED_REVIEWERS)),
 }
 # Issue #141: the roles that write files leave their delivery to a `dev` delivery invocation.
 for _agent in ("designer", "metrics-analyst", "po", "tech-writer", "ux"):
@@ -891,7 +898,8 @@ class CodexOutputTests(GeneratorTestCase):
 
         core = sorted(p.stem for p in (self.root / "core/agents").glob("*.md"))
         codex = sorted(p.stem for p in (self.root / "dist/codex/agents").glob("*.toml"))
-        self.assertEqual(codex, core)
+        # Issue #144: plus the reviewers generated from the paired sources.
+        self.assertEqual(codex, sorted([*core, *GENERATED_REVIEWERS]))
         (self.root / "core/agents/extra.md").unlink()
         self.assertEqual(self.run_cli().returncode, 0)
         self.assertFalse((self.root / "dist/codex/agents/extra.toml").exists())
@@ -967,7 +975,9 @@ class RoleAddendumTests(GeneratorTestCase):
         footer = (self.root / "targets/claude/agent-footer.md").read_text(encoding="utf-8")
         source = (self.root / "core/agents/dev.md").read_text(encoding="utf-8")
 
-        self.assertEqual(dev, build_targets.join_sections(build_targets.claude_agent("core/agents/dev.md", source, ""), footer))
+        # Issue #144: the `dev` source is paired, and the role's own output drops its review keys.
+        role = build_targets.without_review_keys("core/agents/dev.md", source)
+        self.assertEqual(dev, build_targets.join_sections(build_targets.claude_agent("core/agents/dev.md", role, ""), footer))
         agents = [p for target in ("claude", "codex") for p in (self.root / "dist" / target / "agents").iterdir()]
         self.assertNotIn("gh pr checks", "".join(p.read_text(encoding="utf-8") for p in agents))
 
@@ -1114,12 +1124,20 @@ class ReviewPairTests(GeneratorTestCase):
         self.assertIn(message, result.stderr)
         self.assertEqual(self.tree(), before)
 
-    def test_the_repository_has_no_pair_and_no_review_part_yet(self) -> None:
-        for path in sorted((REPO_ROOT / "core/agents").glob("*.md")):
-            with self.subTest(source=path.name):
-                self.assertNotIn("\nreview_", frontmatter(path.read_text(encoding="utf-8")))
-        self.assertFalse((REPO_ROOT / "core/reviewers").exists())
+    def test_the_repository_pairs_the_dev_and_the_architect(self) -> None:
+        # Issue #144 (AC22): only those two sources are paired, with the review part, and both reviewers are generated.
+        paired = {path.name for path in sorted((REPO_ROOT / "core/agents").glob("*.md"))
+                  if "\nreview_" in frontmatter(path.read_text(encoding="utf-8"))}
+
+        self.assertEqual(paired, {"dev.md", "architect.md"})
+        self.assertTrue((REPO_ROOT / build_targets.REVIEW_PART).is_file())
         self.assertEqual(build_targets.problems(REPO_ROOT), [])
+
+        for name in sorted(GENERATED_REVIEWERS):
+            with self.subTest(reviewer=name):
+                self.assertTrue((REPO_ROOT / f"dist/claude/agents/{name}.md").is_file())
+                self.assertTrue((REPO_ROOT / f"dist/codex/agents/{name}.toml").is_file())
+                self.assertFalse((REPO_ROOT / f"core/agents/{name}.md").exists())
 
     def test_the_claude_reviewer_is_composed_read_only_from_both_sources(self) -> None:
         self.pair_qa()
@@ -1221,6 +1239,8 @@ class ReviewPairTests(GeneratorTestCase):
         self.pair_qa()
         self.assertEqual(self.run_cli().returncode, 0)
         shutil.copy2(REPO_ROOT / "core/agents/qa.md", self.root / "core/agents/qa.md")
+        # The fixture replaced the real review part, which the `dev` and `architect` pairs also use (issue #144).
+        shutil.copy2(REPO_ROOT / build_targets.REVIEW_PART, self.root / build_targets.REVIEW_PART)
 
         self.assertEqual(self.run_cli().returncode, 0)
 

@@ -60,7 +60,7 @@ SOURCE_ROLES = (
 )
 # The reviewers generated from a paired source (one that sets `review_description` and `review_skill`)
 # and core/reviewers/review.md, with no source of their own. Kept equal to the paired sources.
-PAIRED_REVIEWERS: tuple[str, ...] = ()
+PAIRED_REVIEWERS: tuple[str, ...] = ("architect-reviewer", "dev-reviewer")
 # Every role with generated agents in dist/claude/agents/ and dist/codex/agents/, managed in both targets.
 GENERATED_ROLES = (*SOURCE_ROLES, *PAIRED_REVIEWERS)
 CORE_AGENTS_DIR = "core/agents"
@@ -81,6 +81,7 @@ REQUIRED_FILES = (
     "core/rules/testing.md",
     "core/rules/git-workflow.md",
     *(f"{CORE_AGENTS_DIR}/{role}.md" for role in SOURCE_ROLES),
+    build_targets.REVIEW_PART,
     "core/skills/work-session/SKILL.md",
     "core/skills/work-session/agents/openai.yaml",
     "core/skills/work-session/references/commit-proposal.md",
@@ -346,8 +347,11 @@ READ_ONLY_ROLES = (
     "debugger",
 )
 WRITE_TOOLS = ("Write", "Edit")
-# Tool permissions are target-specific: a neutral agent declares `read_only` and each target maps it.
-TOOL_SPECIFIC_AGENT_KEYS = ("tools", "disallowedTools", "readonly")
+# Tool permissions are target-specific: a neutral agent declares `read_only` and each target maps it. A permission mode,
+# hooks or MCP servers would widen what an agent may do, so no neutral agent sets them either.
+TOOL_SPECIFIC_AGENT_KEYS = ("tools", "disallowedTools", "readonly", "permissionMode", "hooks", "mcpServers")
+# The only frontmatter keys of a generated read-only Claude agent: nothing else can widen its tools.
+READ_ONLY_AGENT_KEYS = frozenset({"name", "description", "tools", "disallowedTools"})
 # A phase's model and effort come from the user's toolkit settings, passed by the main agent at each start of a role
 # (decision record 0009, amendment of issue #112): no agent file fixes them. The Codex agents hold only CODEX_AGENT_KEYS.
 PHASE_AGENT_KEYS = ("model", "effort")
@@ -684,7 +688,8 @@ def agent_source(role: str, pairs: dict[str, str]) -> str:
 
 
 def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
-    """Read-only roles, paired reviewers included, block the edit tools in the Claude target."""
+    """Read-only roles, paired reviewers included, block the edit tools in the Claude target and have no frontmatter key
+    beyond READ_ONLY_AGENT_KEYS."""
     pairs = paired_sources(texts)
     for role in READ_ONLY_ROLES:
         rel = f"{CORE_AGENTS_DIR}/{role}.md"
@@ -702,6 +707,10 @@ def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
         fields = quiet_frontmatter(rel, texts)
         if fields is None:
             continue
+        for key in sorted(str(key) for key in fields if str(key) not in READ_ONLY_AGENT_KEYS):
+            shown = f" '{key}'" if SAFE_YAML_KEY.match(key) else ""
+            report.add(rel, f"read-only agent must not have the frontmatter key{shown} (only name, description, tools and "
+                            "disallowedTools)")
         allowed = tool_names(fields.get("tools"))
         blocked = tool_names(fields.get("disallowedTools"))
         for tool in sorted(allowed - READ_ONLY_TOOLS - set(WRITE_TOOLS)):

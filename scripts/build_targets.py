@@ -25,8 +25,8 @@ A role addendum names a role that has a source in `core/agents/`; one for any ot
 
 Review pairs (decision record 0011): a source that sets `review_description` and `review_skill` also
 generates `<role>-reviewer` in both targets, composed from that source and `core/reviewers/review.md`:
-the role's frontmatter with `name: <role>-reviewer`, `description` from `review_description`,
-`read_only: true` and the `review_*` keys removed (`review_skill` is a skill name on its own line, plain
+a frontmatter of only `name: <role>-reviewer`, `description` from `review_description` and
+`read_only: true`, every other key of the role left out (`review_skill` is a skill name on its own line, plain
 or quoted, never a block scalar); the role's H1 + " reviewer"; the role's identity
 paragraph and `## Knowledge` byte for byte; then the review part's three sections, with
 `{review_skill}` replaced. The reviewer gets the read-only target mapping and no role addendum, its
@@ -346,16 +346,16 @@ def reviewer_source(root: Path, rel: str, text: str, review: str, reviewer: str)
     entries = frontmatter_entries(frontmatter)
     review_lines = next(lines for key, lines in entries if key == "review_description")
     description = ["description" + review_lines[0][len("review_description") :], *review_lines[1:]]
+    # Only the keys a reviewer needs, in the role's order: any other key of the role (a tool permission, a hook, a
+    # server) never reaches its read-only reviewer.
     head = []
-    for key, lines in entries:
+    for key, _ in entries:
         if key == "name":
             head.append(f"name: {reviewer}")
         elif key == "description":
             head.extend(description)
         elif key == "read_only":
             head.append("read_only: true")
-        elif key not in REVIEW_KEYS:
-            head.extend(lines)
     title, knowledge = paired_knowledge(rel, body)
     composed = [f"{title} reviewer", "", knowledge, "", review.replace(REVIEW_SKILL_PLACEHOLDER, skill), ""]
     return "\n".join(["---", *head, "---", "", *composed])
