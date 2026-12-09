@@ -7,7 +7,8 @@ of skills that opt out of implicit use, the skills cited by roles another AI may
 the generated dist/ files, the compatibility links, local Markdown links, references to installed global files, machine-specific
 paths, tool-specific paths and wording in core/, product/domain content, sensitive paths, credential patterns, unsafe prescriptions,
 obsolete delivery instructions, role addenda and extra tools, mentions of the process-metrics instrument
-outside its skill, commit convention consistency, managed, moved and retired items
+outside its skill, review pairs (paired sources, the review part and their generated reviewers),
+commit convention consistency, managed, moved and retired items
 and Bash syntax.
 
 This is a heuristic gate, not a comprehensive semantic or security review. Sensitive
@@ -35,9 +36,8 @@ try:
 except ModuleNotFoundError:  # Python < 3.11: the Codex agents are then checked by their header only.
     tomllib = None
 
-# Every team role: a neutral source in core/agents/ and its generated agents in dist/claude/agents/
-# and dist/codex/agents/.
-ROLES = (
+# Every role with a neutral source in core/agents/ (decision record 0011: source roles).
+SOURCE_ROLES = (
     "po",
     "analyst",
     "architect",
@@ -58,6 +58,11 @@ ROLES = (
     "metrics-analyst",
     "qa",
 )
+# The reviewers generated from a paired source (one that sets `review_description` and `review_skill`)
+# and core/reviewers/review.md, with no source of their own. Kept equal to the paired sources.
+PAIRED_REVIEWERS: tuple[str, ...] = ()
+# Every role with generated agents in dist/claude/agents/ and dist/codex/agents/, managed in both targets.
+GENERATED_ROLES = (*SOURCE_ROLES, *PAIRED_REVIEWERS)
 CORE_AGENTS_DIR = "core/agents"
 CLAUDE_AGENTS_DIR = "dist/claude/agents"
 CODEX_AGENTS_DIR = "dist/codex/agents"
@@ -75,7 +80,7 @@ REQUIRED_FILES = (
     "core/rules/engineering-principles.md",
     "core/rules/testing.md",
     "core/rules/git-workflow.md",
-    *(f"{CORE_AGENTS_DIR}/{role}.md" for role in ROLES),
+    *(f"{CORE_AGENTS_DIR}/{role}.md" for role in SOURCE_ROLES),
     "core/skills/work-session/SKILL.md",
     "core/skills/work-session/agents/openai.yaml",
     "core/skills/work-session/references/commit-proposal.md",
@@ -122,9 +127,9 @@ REQUIRED_FILES = (
     "targets/codex/agents/dev.md",
     "targets/codex/notify/agent-notify-codex.sh",
     "dist/claude/CLAUDE.md",
-    *(f"{CLAUDE_AGENTS_DIR}/{role}.md" for role in ROLES),
+    *(f"{CLAUDE_AGENTS_DIR}/{role}.md" for role in GENERATED_ROLES),
     "dist/codex/AGENTS.md",
-    *(f"{CODEX_AGENTS_DIR}/{role}.toml" for role in ROLES),
+    *(f"{CODEX_AGENTS_DIR}/{role}.toml" for role in GENERATED_ROLES),
     "scripts/install.sh",
     "scripts/uninstall.sh",
     "scripts/status.sh",
@@ -330,6 +335,13 @@ READ_ONLY_TOOLS = {"Read", "Glob", "Grep", "Bash"}
 # addendum, so the benchmark's isolation (benchmark/bench/isolate.py) finds every mention it removes.
 INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
 INSTRUMENT_SKILL_DIR = "core/skills/process-metrics/"
+# The review part names the instrument only in its estimation pointer, once (decision record 0011, decision 5), in the
+# form the benchmark's isolation removes (POINTER in benchmark/bench/isolate.py).
+REVIEW_POINTER = re.compile(
+    r"^When the prompt starts with `issue <repo>#<n> phase=[a-z]+`, (?:[^\n`]|`(?!process-metrics`))*`process-metrics` skill"
+    r"[^\n]*\n\n",
+    re.M,
+)
 
 
 SAFE_YAML_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
@@ -614,7 +626,25 @@ def quiet_frontmatter(rel: str, texts: dict[str, str]) -> dict | None:
     return parse_frontmatter(rel, texts[rel], Report()) if rel in texts else None
 
 
+def paired_sources(texts: dict[str, str]) -> dict[str, str]:
+    """{paired reviewer: its source role} for every core agent that sets a `review_*` key."""
+    pairs = {}
+    for rel in sorted(texts):
+        match = CORE_AGENT_PATH.match(rel)
+        fields = quiet_frontmatter(rel, texts) if match else None
+        if fields is not None and any(key in fields for key in build_targets.REVIEW_KEYS):
+            pairs[match.group(1) + build_targets.REVIEWER_SUFFIX] = match.group(1)
+    return pairs
+
+
+def agent_source(role: str, pairs: dict[str, str]) -> str:
+    """The core agent a generated role comes from: its own, or for a paired reviewer its role's."""
+    return f"{CORE_AGENTS_DIR}/{pairs.get(role, role)}.md"
+
+
 def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
+    """Read-only roles, paired reviewers included, block the edit tools in the Claude target."""
+    pairs = paired_sources(texts)
     for role in READ_ONLY_ROLES:
         rel = f"{CORE_AGENTS_DIR}/{role}.md"
         fields = quiet_frontmatter(rel, texts)
@@ -624,8 +654,9 @@ def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
         match = CLAUDE_AGENT_PATH.match(rel)
         if not match:
             continue
-        source = quiet_frontmatter(f"{CORE_AGENTS_DIR}/{match.group(1)}.md", texts) or {}
-        if match.group(1) not in READ_ONLY_ROLES and source.get("read_only") is not True:
+        role = match.group(1)
+        source = quiet_frontmatter(f"{CORE_AGENTS_DIR}/{role}.md", texts) or {}
+        if role not in READ_ONLY_ROLES and role not in pairs and source.get("read_only") is not True:
             continue
         fields = quiet_frontmatter(rel, texts)
         if fields is None:
@@ -642,19 +673,20 @@ def check_read_only_agents(texts: dict[str, str], report: Report) -> None:
 
 
 def is_writer_role(role: str) -> bool:
-    return role in ROLES and role not in READ_ONLY_ROLES and not role.endswith("-reviewer")
+    return role in SOURCE_ROLES and role not in READ_ONLY_ROLES and not role.endswith("-reviewer")
 
 
 def check_role_addenda(texts: dict[str, str], candidates: list[str], report: Report) -> None:
-    """A role addendum is `targets/<tool>/agents/<role>.md` for a writer role that is not a reviewer and
-    whose source does not set `read_only: true`, and only such a role gets extra Claude tools."""
+    """A role addendum is `targets/<tool>/agents/<role>.md` for a writer role that is not a reviewer (paired
+    reviewers included) and whose source does not set `read_only: true`, and only such a role gets extra Claude tools."""
+    pairs = paired_sources(texts)
     for rel in candidates:
         match = ROLE_ADDENDUM_PATH.match(rel)
         if not match:
             continue
         name = match.group(1)
         role = name[: -len(".md")] if name.endswith(".md") and "/" not in name else None
-        if role is None or role not in ROLES:
+        if role is None or (role not in GENERATED_ROLES and role not in pairs):
             report.add(rel, "role addendum must be targets/<tool>/agents/<role>.md for a team role")
         elif not is_writer_role(role) or (quiet_frontmatter(f"{CORE_AGENTS_DIR}/{role}.md", texts) or {}).get("read_only") is True:
             report.add(rel, f"role addendum is not allowed for the read-only or reviewer role '{role}'")
@@ -679,14 +711,18 @@ def check_instrument_mentions(texts: dict[str, str], report: Report) -> None:
 def check_codex_agents(texts: dict[str, str], report: Report) -> None:
     """A generated Codex agent starts with the generated-file comment and, when `tomllib` is
     available, holds exactly the string keys Codex reads, its role's name and, for a read-only
-    role, the read-only notice (Codex does not enforce read-only custom agents)."""
+    role, the read-only notice (Codex does not enforce read-only custom agents). A paired reviewer's
+    comment names both of its sources, its description is its role's `review_description` and it is
+    always read-only."""
+    pairs = paired_sources(texts)
     for rel in sorted(texts):
         match = CODEX_AGENT_PATH.match(rel)
         if not match:
             continue
         role = match.group(1)
-        source = f"{CORE_AGENTS_DIR}/{role}.md"
-        if not texts[rel].startswith(build_targets.CODEX_AGENT_HEADER.format(source=source)):
+        source = agent_source(role, pairs)
+        named = build_targets.CODEX_PAIR_SOURCE.format(source=source) if role in pairs else source
+        if not texts[rel].startswith(build_targets.CODEX_AGENT_HEADER.format(source=named)):
             report.add(rel, "Codex agent must start with the generated-file comment")
         if tomllib is None:
             continue
@@ -703,13 +739,67 @@ def check_codex_agents(texts: dict[str, str], report: Report) -> None:
         if fields.get("name") != role:
             report.add(rel, f"Codex agent name must be '{role}'")
         neutral = quiet_frontmatter(source, texts) or {}
-        description = neutral.get("description")
+        description = neutral.get("review_description" if role in pairs else "description")
         if isinstance(description, str) and fields.get("description") != description.strip():
             report.add(rel, f"Codex agent description must match {source}")
-        read_only = role in READ_ONLY_ROLES or neutral.get("read_only") is True
+        read_only = role in READ_ONLY_ROLES or role in pairs or neutral.get("read_only") is True
         instructions = fields.get("developer_instructions")
         if read_only and build_targets.CODEX_READ_ONLY_NOTICE not in (instructions if isinstance(instructions, str) else ""):
             report.add(rel, "read-only Codex agent must carry the read-only notice in developer_instructions")
+
+
+def check_review_pairs(root: Path, texts: dict[str, str], candidates: list[str], report: Report) -> None:
+    """Decision record 0011, decisions 4 and 5: a paired source sets both `review_*` keys, names an existing
+    `review_skill` and has the paired layout; its reviewer has no source of its own and is listed in
+    PAIRED_REVIEWERS; the review part is valid and names the instrument only in its estimation pointer, once; and no
+    generated agent keeps a `review_*` key."""
+    pairs = paired_sources(texts)
+    for reviewer, role in sorted(pairs.items()):
+        rel = f"{CORE_AGENTS_DIR}/{role}.md"
+        fields = quiet_frontmatter(rel, texts) or {}
+        for key in build_targets.REVIEW_KEYS:
+            if not isinstance(fields.get(key), str) or not fields[key].strip():
+                report.add(rel, f"a paired source must set '{key}' to a non-empty string")
+        skill = fields.get("review_skill")
+        if isinstance(skill, str) and f"core/skills/{skill}/SKILL.md" not in texts:
+            report.add(rel, f"'review_skill' names '{skill}', which is not a skill in core/skills")
+        try:
+            build_targets.paired_knowledge(rel, build_targets.split_agent(rel, texts[rel])[2])
+        except build_targets.BuildError as exc:
+            report.add(rel, str(exc).removeprefix(f"{rel}: "))
+        own = f"{CORE_AGENTS_DIR}/{reviewer}.md"
+        if own in candidates or os.path.lexists(root / own):
+            report.add(own, f"the paired reviewer of {rel} must not have a source of its own")
+        if reviewer not in PAIRED_REVIEWERS:
+            report.add("scripts/validate.py", f"paired reviewer '{reviewer}' must be listed in PAIRED_REVIEWERS")
+    for reviewer in PAIRED_REVIEWERS:
+        if reviewer not in pairs:
+            report.add("scripts/validate.py", f"PAIRED_REVIEWERS lists '{reviewer}', which no source in {CORE_AGENTS_DIR} pairs")
+    if pairs or build_targets.REVIEW_PART in candidates:
+        check_review_part(root, texts, report)
+    for rel in sorted(texts):
+        if not CLAUDE_AGENT_PATH.match(rel):
+            continue
+        for key in sorted(key for key in quiet_frontmatter(rel, texts) or {} if str(key).startswith("review_")):
+            report.add(rel, f"generated agent must not keep the '{key}' key")
+
+
+def check_review_part(root: Path, texts: dict[str, str], report: Report) -> None:
+    rel = build_targets.REVIEW_PART
+    try:
+        build_targets.review_part(root)
+    except build_targets.BuildError as exc:
+        report.add(rel, str(exc).removeprefix(f"{rel}: "))
+    if rel not in texts:
+        return
+    text = texts[rel]
+    pointers = list(REVIEW_POINTER.finditer(text))
+    if len(pointers) != 1:
+        report.add(rel, "the review part must hold the estimation pointer exactly once")
+    for match in INSTRUMENT_TOKEN.finditer(text):
+        if not any(pointer.start() <= match.start() < pointer.end() for pointer in pointers):
+            report.add(rel, f"'{match.group(0)}' is named in the review part only in its estimation pointer",
+                       line_of(text, match.start()))
 
 
 def check_skill_invocation_policy(texts: dict[str, str], candidates: list[str], report: Report) -> None:
@@ -965,8 +1055,15 @@ def check_retired_items(
 
     "Gone" means absent from the inventory: Git-ignored leftovers such as `__pycache__/` stay
     on disk after the tracked files are removed and are not toolkit content. Below a
-    compatibility link the inventory lists the link's target instead, so the path itself counts."""
+    compatibility link the inventory lists the link's target instead, so the path itself counts.
+
+    A destination may repeat with different old sources (install.sh groups them by destination),
+    but an identical entry would be planned twice."""
+    seen: set[tuple[str, ...]] = set()
     for source, destination in parse_item_array(texts, "RETIRED_ITEMS", report):
+        if (source, destination) in seen:
+            report.add(MANAGED_ITEMS_FILE, f"retired entry '{source}|{destination}' is listed more than once")
+        seen.add((source, destination))
         through_link = reached_through_compat_link(source) and os.path.lexists(root / source)
         if through_link or has_inventoried_content(source, candidates):
             report.add(MANAGED_ITEMS_FILE, f"retired source '{source}' still exists in the checkout")
@@ -1040,7 +1137,7 @@ def check_managed_items(root: Path, texts: dict[str, str], candidates: list[str]
 def check_managed_agents(managed: set[tuple[str, str, str]], report: Report) -> None:
     """A required or read-only role whose generated agent is outside MANAGED_ITEMS, for its target,
     would never be installed."""
-    for role in sorted({*ROLES, *READ_ONLY_ROLES}):
+    for role in sorted({*GENERATED_ROLES, *READ_ONLY_ROLES}):
         for rel, expected, target in (
             (f"{CLAUDE_AGENTS_DIR}/{role}.md", f".claude/agents/{role}.md", "claude"),
             (f"{CODEX_AGENTS_DIR}/{role}.toml", f".codex/agents/{role}.toml", "codex"),
@@ -1105,6 +1202,7 @@ def validate(root: Path) -> Report:
     check_read_only_agents(texts, report)
     check_codex_agents(texts, report)
     check_role_addenda(texts, candidates, report)
+    check_review_pairs(root, texts, candidates, report)
     check_instrument_mentions(texts, report)
     check_skill_invocation_policy(texts, candidates, report)
     check_delegated_skills(root, texts, candidates, report)
