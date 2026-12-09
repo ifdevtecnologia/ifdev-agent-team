@@ -1237,6 +1237,18 @@ class RoleAddendumAndInstrumentTests(ValidatorTestCase):
 
         self.assert_passes()
 
+    def test_issue_148_a_file_of_core_reviewers_without_a_pair_is_checked_too(self) -> None:
+        # Without a paired source the review part is not read, but core/reviewers is still covered.
+        self.write("core/reviewers/notes.md", "A neutral note.\n")
+        self.assert_passes()
+
+        self.append("core/reviewers/notes.md", f"\nRecord the {self.TOKEN} block.\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "core/reviewers/notes.md",
+                             f"'{self.TOKEN}' is named in core/reviewers only in the review part's estimation pointer")
+
 
 class DelegatedSkillTests(ValidatorTestCase):
     """Issue #146 (decision record 0011): a role another AI may run cites directly no skill with references/."""
@@ -1409,6 +1421,25 @@ class ReviewPairValidatorTests(ValidatorTestCase):
         output = self.assert_fails_with()
         self.assert_reported(output, self.SOURCE, "a paired source must set 'review_skill' to a non-empty string")
 
+    def test_issue_148_the_review_skill_is_a_name_on_its_own_line(self) -> None:
+        # Review F6: a YAML parser reads the block scalar as the same name, but the engine reads the plain or quoted line.
+        message = "'review_skill' must be a skill name on its own line, plain or quoted (not a block scalar)"
+        for label, value in (("plain", "safe-refactor"), ("single-quoted", "'safe-refactor'"), ("double-quoted", '"safe-refactor"')):
+            with self.subTest(label):
+                self.write(self.SOURCE, self.PAIRED.replace("review_skill: safe-refactor", f"review_skill: {value}"))
+                self.build()
+                self.assert_passes()
+
+        for label, value in (("folded block", ">-\n  safe-refactor"), ("literal block", "|\n  safe-refactor")):
+            with self.subTest(label):
+                self.write(self.SOURCE, self.PAIRED.replace("review_skill: safe-refactor", f"review_skill: {value}"))
+
+                output = self.assert_fails_with()
+
+                self.assert_reported(output, self.SOURCE, message)
+                self.assert_reported(output, "dist", f"cannot generate the target files: {self.SOURCE}: 'review_skill' must be "
+                                     "a skill name on its own line, plain or quoted")
+
     def test_the_paired_layout_is_required(self) -> None:
         self.replace(self.SOURCE, "## Knowledge\n", "Knowledge:\n")
 
@@ -1506,6 +1537,26 @@ class ReviewPairValidatorTests(ValidatorTestCase):
                 output = self.assert_fails_with()
 
                 self.assert_reported(output, self.REVIEW, message)
+
+    def test_issue_148_the_instrument_is_refused_in_any_other_file_of_core_reviewers(self) -> None:
+        # AC-S6.1 under decision 5 of decision record 0011: core/reviewers names the instrument only in the review part's
+        # pointer, so another file there may not hold it, not even in the pointer or bullet form the isolation removes.
+        forms = {
+            "core/reviewers/notes.md": self.pointer,
+            "core/reviewers/extra/list.md": f"- The `{self.TOKEN}` records.\n",
+            "core/reviewers/plain.txt": "The Process Metrics records.\n",
+        }
+        for rel, text in forms.items():
+            self.write(rel, text)
+
+        output = self.assert_fails_with()
+
+        for rel in forms:
+            with self.subTest(rel=rel):
+                self.assertRegex(output, rf"(?m)^ERROR {re.escape(rel)}:\d+: '(?i:process[- ]metrics)' is named in "
+                                 r"core/reviewers only in the review part's estimation pointer")
+
+        self.assertNotIn(f"ERROR {self.REVIEW}", output)
 
 
 if __name__ == "__main__":

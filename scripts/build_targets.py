@@ -26,7 +26,8 @@ A role addendum names a role that has a source in `core/agents/`; one for any ot
 Review pairs (decision record 0011): a source that sets `review_description` and `review_skill` also
 generates `<role>-reviewer` in both targets, composed from that source and `core/reviewers/review.md`:
 the role's frontmatter with `name: <role>-reviewer`, `description` from `review_description`,
-`read_only: true` and the `review_*` keys removed; the role's H1 + " reviewer"; the role's identity
+`read_only: true` and the `review_*` keys removed (`review_skill` is a skill name on its own line, plain
+or quoted, never a block scalar); the role's H1 + " reviewer"; the role's identity
 paragraph and `## Knowledge` byte for byte; then the review part's three sections, with
 `{review_skill}` replaced. The reviewer gets the read-only target mapping and no role addendum, its
 Codex header names both sources, and the role's own output drops the `review_*` keys.
@@ -78,6 +79,9 @@ REVIEW_SKILL_PLACEHOLDER = "{review_skill}"
 PAIRED_SECTIONS = ("Knowledge", "How to work", "Limits", "Output")
 REVIEW_PART_SECTIONS = ("How to work", "Limits", "Output")
 SKILL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# A paired source's `review_skill`: a skill name on its own frontmatter line, plain or quoted, never a block scalar,
+# so the second AI's engine, which reads it without a YAML library, finds the same name (decision record 0011).
+REVIEW_SKILL_LINE = re.compile(r"^review_skill:[ \t]*(['\"]?)([a-z0-9][a-z0-9-]*)\1[ \t]*$", re.M)
 FENCE = re.compile(r"^(?:```|~~~)")
 # The identity of a paired source, which its reviewer inherits byte for byte, is one paragraph without a mode: no
 # estimation pointer (it names the instrument and a `phase=`), which belongs in the role's `## How to work`.
@@ -331,6 +335,8 @@ def reviewer_source(root: Path, rel: str, text: str, review: str, reviewer: str)
     """The neutral definition of the reviewer paired with the source <rel> (see the module docstring)."""
     frontmatter, fields, body = split_agent(rel, text)
     skill = review_skill(rel, fields)
+    if len(REVIEW_SKILL_LINE.findall("\n".join(frontmatter))) != 1:
+        raise BuildError(f"{rel}: 'review_skill' must be a skill name on its own line, plain or quoted")
     for key in ("name", "description", "read_only"):
         if key not in fields:
             raise BuildError(f"{rel}: missing '{key}' key")

@@ -1203,6 +1203,10 @@ class ReviewPairTests(GeneratorTestCase):
                 "core/agents/qa.md: 'review_skill' names 'no-such-review', which has no core/skills/no-such-review/SKILL.md"),
             "a skill that is a path": (PAIRED_QA.replace("review_skill: safe-refactor", "review_skill: ../rules"), REVIEW_PART,
                                        "core/agents/qa.md: 'review_skill' must be a skill name"),
+            # Issue #148, review F6: the block scalar resolves to the same name, but not on its own line.
+            "a block-scalar skill": (PAIRED_QA.replace("review_skill: safe-refactor", "review_skill: >-\n  safe-refactor"),
+                                     REVIEW_PART, "core/agents/qa.md: 'review_skill' must be a skill name on its own line, "
+                                     "plain or quoted"),
             "a review part with a fourth section": (PAIRED_QA, REVIEW_PART + "\n## Knowledge\n\nNo.\n",
                                                     f"{review_sections} How to work, Limits, Output, in this order"),
             "a review part without Output": (PAIRED_QA, REVIEW_PART[: REVIEW_PART.index("## Output")], review_sections),
