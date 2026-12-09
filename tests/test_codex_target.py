@@ -856,6 +856,37 @@ class CodexRetiredCopyTests(CodexTestCase):
         self.assertEqual(after, before)
 
 
+class CodexRetiredCopyGroupingTests(CodexRetiredCopyTests):
+    """Decision record 0011, decision 11: the same retired copy listed under two old sources is settled once. Every
+    test of CodexRetiredCopyTests runs again with both entries; without the grouping the second entry would try to
+    remove the copy the first one already removed and stop."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        common = self.repo / "scripts/lib/common.sh"
+        content = common.read_text()
+        start = content.index("RETIRED_ITEMS=(") + len("RETIRED_ITEMS=(")
+        common.write_text(content[:start] + f'\n  "codex/agents/old-role.toml|{self.RETIRED_COPY}"' + content[start:])
+
+    def test_each_outcome_is_reported_once(self) -> None:
+        cases = {
+            f"removed retired copy: ~/{self.RETIRED_COPY}": self.CONTENT,
+            f"kept retired copy (modified since it was installed): ~/{self.RETIRED_COPY}": self.CONTENT + "# my own tweak\n",
+        }
+        for message, content in cases.items():
+            with self.subTest(message=message):
+                shutil.rmtree(self.home)
+                self.make_home()
+                self.leave_retired_copy(content)
+
+                result = self.run_script("install.sh")
+
+                self.assert_ok(result)
+                self.assertEqual(result.stdout.count(message), 1, result.stdout)
+                self.assertEqual(result.stdout.count(self.RETIRED_COPY), 1, result.stdout)
+                self.assertFalse(self.recorded())
+
+
 class CodexByNameReferenceTests(CodexTestCase):
     """Every rule, skill and role named in what Codex reads from the install resolves: a rule is a
     section of ~/.codex/AGENTS.md, a skill is ~/.agents/skills/<name>/SKILL.md and a role is the

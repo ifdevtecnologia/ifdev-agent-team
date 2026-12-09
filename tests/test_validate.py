@@ -621,6 +621,19 @@ class ManagedItemsTests(ValidatorTestCase):
         )
         self.assert_passes()
 
+    def test_a_repeated_retired_entry_fails_and_a_repeated_destination_passes(self) -> None:
+        # Decision record 0011, decision 11: install.sh groups a destination listed under several old sources.
+        dist_source = '"dist/claude/agents/senior-reviewer.md|.claude/agents/senior-reviewer.md"'
+        self.replace(self.COMMON, self.RETIRED_ITEM, self.RETIRED_ITEM + "\n  " + dist_source)
+        self.assert_passes()
+
+        self.replace(self.COMMON, dist_source, dist_source + "\n  " + self.RETIRED_ITEM)
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.COMMON, "retired entry 'claude/agents/senior-reviewer.md|.claude/agents/senior-reviewer.md' is listed more than once")
+        self.assertEqual(output.count("is listed more than once"), 1, output)
+
     def test_empty_retired_items_array_passes(self) -> None:
         content = (self.root / self.COMMON).read_text(encoding="utf-8")
         start = content.index("RETIRED_ITEMS=(")
@@ -1329,6 +1342,182 @@ class DelegatedSkillTests(ValidatorTestCase):
         report = self.validate_in_process(validator)
         self.assertEqual(report.errors, [])
         self.assertEqual(sys.path, before)
+
+class ReviewPairValidatorTests(ValidatorTestCase):
+    """Decision record 0011, decision 5: the rules for review pairs, on a fixture that pairs the designer (no source of
+    the repository sets a pair yet)."""
+
+    COMMON = "scripts/lib/common.sh"
+    SOURCE = "core/agents/designer.md"
+    REVIEW = "core/reviewers/review.md"
+    CLAUDE_REVIEWER = "dist/claude/agents/designer-reviewer.md"
+    CODEX_REVIEWER = "dist/codex/agents/designer-reviewer.toml"
+    # Assembled from fragments so this file never names the instrument in the forms under test literally.
+    TOKEN = "process" + "-metrics"
+    PAIRED = (
+        "---\nname: designer\ndescription: Synthetic designer role.\nread_only: false\n"
+        "review_description: Synthetic read-only review of a design.\nreview_skill: safe-refactor\n---\n\n"
+        "# Visual designer\n\nSynthetic identity paragraph.\n\n## Knowledge\n\n- Synthetic knowledge.\n\n"
+        "## How to work\n\n1. Synthetic procedure.\n\n## Limits\n\n- Synthetic limit.\n\n## Output\n\nSynthetic output.\n"
+    )
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.pointer = (f"When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the "
+                        f"`{self.TOKEN}` skill in place of your procedure and Output sections.\n\n")
+        self.write(self.SOURCE, self.PAIRED)
+        self.write(self.REVIEW, self.review_part())
+        self.replace("scripts/validate.py", "PAIRED_REVIEWERS: tuple[str, ...] = ()", 'PAIRED_REVIEWERS: tuple[str, ...] = ("designer-reviewer",)')
+        for line in ('  "dist/claude/agents/designer.md|.claude/agents/designer.md|claude"\n',
+                     '  "dist/codex/agents/designer.toml|.codex/agents/designer.toml|codex"\n'):
+            reviewer = line.replace("designer.", "designer-reviewer.")
+            self.replace(self.COMMON, line, line + reviewer)
+        self.build()
+
+    def review_part(self, pointer: str | None = None) -> str:
+        pointer = self.pointer if pointer is None else pointer
+        return (f"## How to work\n\n{pointer}Check the work against your Knowledge, using the `{{review_skill}}` skill.\n\n"
+                "## Limits\n\nRead only.\n\n## Output\n\nNumbered findings and the verdict.\n")
+
+    def test_a_valid_pair_passes(self) -> None:
+        self.assertTrue((self.root / self.CLAUDE_REVIEWER).is_file())
+        self.assert_passes()
+
+    def test_the_repository_validator_lists_no_pair_yet(self) -> None:
+        validator = (REPO_ROOT / "scripts/validate.py").read_text(encoding="utf-8")
+        self.assertIn("PAIRED_REVIEWERS: tuple[str, ...] = ()\n", validator)
+
+    def test_a_paired_reviewer_must_be_listed_and_a_listed_one_must_be_paired(self) -> None:
+        self.replace("scripts/validate.py", '("designer-reviewer",)', '("analyst-reviewer",)')
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "scripts/validate.py", "paired reviewer 'designer-reviewer' must be listed in PAIRED_REVIEWERS")
+        self.assert_reported(output, "scripts/validate.py", "PAIRED_REVIEWERS lists 'analyst-reviewer', which no source in core/agents pairs")
+        self.assert_reported(output, "dist/claude/agents/analyst-reviewer.md", "required file is missing or is not a regular file")
+
+    def test_a_paired_reviewer_must_be_managed_in_both_targets(self) -> None:
+        self.replace(self.COMMON, '  "dist/codex/agents/designer-reviewer.toml|.codex/agents/designer-reviewer.toml|codex"\n', "")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.COMMON, f"agent '{self.CODEX_REVIEWER}' must be managed as '.codex/agents/designer-reviewer.toml'")
+
+    def test_a_paired_reviewer_must_not_have_its_own_source(self) -> None:
+        self.write("core/agents/designer-reviewer.md",
+                   "---\nname: designer-reviewer\ndescription: Synthetic.\nread_only: true\n---\n\n# Designer reviewer\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "core/agents/designer-reviewer.md", f"the paired reviewer of {self.SOURCE} must not have a source of its own")
+
+    def test_the_review_skill_must_exist_and_both_keys_be_set(self) -> None:
+        self.replace(self.SOURCE, "review_skill: safe-refactor", "review_skill: no-such-review")
+        output = self.assert_fails_with()
+        self.assert_reported(output, self.SOURCE, "'review_skill' names 'no-such-review', which is not a skill in core/skills")
+
+        self.replace(self.SOURCE, "review_skill: no-such-review\n", "")
+        output = self.assert_fails_with()
+        self.assert_reported(output, self.SOURCE, "a paired source must set 'review_skill' to a non-empty string")
+
+    def test_the_paired_layout_is_required(self) -> None:
+        self.replace(self.SOURCE, "## Knowledge\n", "Knowledge:\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.SOURCE, "a paired source must have a '## Knowledge' section")
+
+    def test_the_identity_must_be_one_paragraph_without_a_mode(self) -> None:
+        cases = {
+            "two paragraphs": ("Synthetic identity paragraph.\n\nA second paragraph.\n",
+                               "the identity of a paired source must be a single paragraph"),
+            "the estimation pointer": ("Synthetic identity paragraph.\n" + self.pointer.rstrip("\n") + "\n",
+                                       "the identity paragraph of a paired source must not hold a mode or the estimation pointer"),
+            "a mode": ("Synthetic identity paragraph. In phase=execute, do more.\n",
+                       "the identity paragraph of a paired source must not hold a mode or the estimation pointer"),
+        }
+        for label, (identity, message) in cases.items():
+            with self.subTest(label):
+                self.write(self.SOURCE, self.PAIRED.replace("Synthetic identity paragraph.\n", identity))
+
+                output = self.assert_fails_with()
+
+                self.assert_reported(output, self.SOURCE, message)
+
+    def test_the_review_pointer_equals_the_benchmark_isolation_pointer(self) -> None:
+        validator = self.load_validator()
+        with mock.patch.object(sys, "path", [str(REPO_ROOT / "benchmark"), *sys.path]), mock.patch.dict(sys.modules):
+            for name in [name for name in sys.modules if name == "bench" or name.startswith("bench.")]:
+                sys.modules.pop(name)
+            from bench import isolate
+
+            self.assertEqual(validator.REVIEW_POINTER.pattern, isolate.POINTER.pattern)
+            self.assertEqual(validator.REVIEW_POINTER.flags, isolate.POINTER.flags)
+
+    def test_no_review_key_may_reach_dist(self) -> None:
+        self.replace("dist/claude/agents/designer.md", "name: designer\n", "name: designer\nreview_skill: safe-refactor\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "dist/claude/agents/designer.md", "generated agent must not keep the 'review_skill' key")
+
+    def test_the_claude_reviewer_must_be_read_only(self) -> None:
+        self.replace(self.CLAUDE_REVIEWER, "tools: Read, Glob, Grep, Bash\ndisallowedTools: Write, Edit\n",
+                     "tools: Read, Glob, Grep, Bash, Write, Edit\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.CLAUDE_REVIEWER, "read-only agent must not allow 'Write'")
+        self.assert_reported(output, self.CLAUDE_REVIEWER, "read-only agent must list 'Edit' in disallowedTools")
+
+    def test_the_codex_reviewer_header_names_both_sources(self) -> None:
+        self.replace(self.CODEX_REVIEWER, f"from {self.SOURCE} and {self.REVIEW};", f"from {self.SOURCE};")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.CODEX_REVIEWER, "Codex agent must start with the generated-file comment")
+
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib needs Python 3.11+")
+    def test_the_codex_reviewer_description_and_notice_are_checked_against_the_pair(self) -> None:
+        self.replace(self.CODEX_REVIEWER, 'description = "Synthetic read-only review of a design."', 'description = "Synthetic designer role."')
+        notice = (self.root / "scripts/build_targets.py").read_text(encoding="utf-8")
+        self.assertIn("This role is read-only, and Codex does not enforce it", notice)
+        self.replace(self.CODEX_REVIEWER, "This role is read-only, and Codex does not enforce it", "This role")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, self.CODEX_REVIEWER, f"Codex agent description must match {self.SOURCE}")
+        self.assert_reported(output, self.CODEX_REVIEWER, "read-only Codex agent must carry the read-only notice in developer_instructions")
+
+    def test_no_addendum_for_a_paired_reviewer(self) -> None:
+        self.write("targets/claude/agents/designer-reviewer.md", "Synthetic addendum.\n")
+
+        output = self.assert_fails_with()
+
+        self.assert_reported(output, "targets/claude/agents/designer-reviewer.md",
+                             "role addendum is not allowed for the read-only or reviewer role 'designer-reviewer'")
+        self.assert_reported(output, "dist", "cannot generate the target files: targets/claude/agents/designer-reviewer.md: "
+                             "addendum for the paired reviewer")
+
+    def test_the_review_part_is_validated(self) -> None:
+        cases = {
+            "no placeholder": (self.review_part().replace("{review_skill}", "code-review"),
+                               "the review part must contain {review_skill} exactly once"),
+            "a fourth section": (self.review_part() + "\n## Knowledge\n\nNo.\n",
+                                 "the review part must have exactly the sections How to work, Limits, Output, in this order"),
+            "no pointer": (self.review_part(pointer=""), "the review part must hold the estimation pointer exactly once"),
+            "two pointers": (self.review_part(pointer=self.pointer * 2), "the review part must hold the estimation pointer exactly once"),
+            "the instrument outside the pointer": (self.review_part() + f"Then record the {self.TOKEN} block.\n",
+                                                   f"'{self.TOKEN}' is named in the review part only in its estimation pointer"),
+        }
+        for label, (text, message) in cases.items():
+            with self.subTest(label):
+                self.write(self.REVIEW, text)
+
+                output = self.assert_fails_with()
+
+                self.assert_reported(output, self.REVIEW, message)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -157,7 +157,8 @@ MOVED_ITEMS=(
 
 # Formerly managed items, as "<old source>|<destination>". Their sources no longer exist; install.sh and
 # uninstall.sh remove a destination only when it is still an exact link to this checkout's
-# old source, and leave anything else at that path untouched.
+# old source, and leave anything else at that path untouched. A destination may be listed once per
+# old source (for example a legacy source and its later dist/ source); plan_retired groups them.
 RETIRED_ITEMS=(
   "claude/agents/senior-reviewer.md|.claude/agents/senior-reviewer.md"
   # Codex supervision, removed together with its opt-in profile. A directory link is removed
@@ -492,8 +493,8 @@ is_managed_link() {
 # Classifies every retired item into RETIRED_PLAN (remove, foreign, absent, and for a recorded
 # copy remove-copy, kept-copy or forget-copy) without touching the filesystem. A recorded copy is
 # left alone (absent) when no checksum tool was chosen, that is when codex is not selected, so its
-# record survives until a codex run can check it. Returns non-zero after reporting every unsafe
-# parent. Requires REPO_ROOT.
+# record survives until a codex run can check it. Entries that share a destination are then grouped
+# (group_retired_plan). Returns non-zero after reporting every unsafe parent. Requires REPO_ROOT.
 plan_retired() {
   local item destination_rel destination problem failed=0
   RETIRED_PLAN=()
@@ -525,7 +526,51 @@ plan_retired() {
       RETIRED_PLAN+=("absent")
     fi
   done
+  group_retired_plan
   return "$failed"
+}
+
+# Precedence of a RETIRED_PLAN action within its destination, highest first; 0 for an action that
+# changes and prints nothing (absent) or is reported for every entry (error).
+retired_action_rank() {
+  case "$1" in
+    remove) printf 1 ;;
+    remove-copy) printf 2 ;;
+    kept-copy) printf 3 ;;
+    forget-copy) printf 4 ;;
+    foreign) printf 5 ;;
+    *) printf 0 ;;
+  esac
+}
+
+# Keeps one acting entry per destination, the one with the lowest rank (the first listed on a tie),
+# and turns the other ranked entries of that destination into "silent". So a link removed through
+# one old source is not also reported as kept through another, a copy is settled once, and a path
+# that no entry owns is reported once. It only demotes: nothing becomes removable that its own
+# entry did not classify so, and an entry is silent only while another entry of its destination
+# removes, settles or reports that path. Bash 3.2: no associative arrays, and RETIRED_ITEMS is not
+# empty when plan_retired calls it.
+group_retired_plan() {
+  local -a destinations ranks
+  local item i j count rank
+  for item in "${RETIRED_ITEMS[@]}"; do
+    destinations+=("$(item_destination "$item")")
+  done
+  count=${#destinations[@]}
+  for ((i = 0; i < count; i++)); do
+    ranks+=("$(retired_action_rank "${RETIRED_PLAN[$i]}")")
+  done
+  for ((i = 0; i < count; i++)); do
+    rank=${ranks[$i]}
+    [[ "$rank" -gt 0 ]] || continue
+    for ((j = 0; j < count; j++)); do
+      [[ "$j" -ne "$i" && "${destinations[$j]}" == "${destinations[$i]}" && "${ranks[$j]}" -gt 0 ]] || continue
+      if [[ "${ranks[$j]}" -lt "$rank" ]] || [[ "${ranks[$j]}" -eq "$rank" && "$j" -lt "$i" ]]; then
+        RETIRED_PLAN[i]="silent"
+        break
+      fi
+    done
+  done
 }
 
 # True when applying RETIRED_PLAN changes something: a removal or a copy record to drop.
@@ -581,6 +626,8 @@ apply_retired() {
         ;;
       forget-copy) [[ "$dry_run" -eq 1 ]] || write_copy_record "$destination_rel" "" ;;
       foreign) log "kept retired path (not a link to this repository): ~/$destination_rel" ;;
+      # Another entry of the same destination removes, settles or reports this path.
+      silent) ;;
     esac
     i=$((i + 1))
   done

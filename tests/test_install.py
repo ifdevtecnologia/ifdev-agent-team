@@ -6,6 +6,7 @@ the real scripts in subprocesses with a temporary HOME. The developer's HOME is 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -690,6 +691,205 @@ class RetiredItemUninstallTests(InstallerTestCase):
         self.assertEqual(snapshot(self.home), before)
         self.assertIn("done: 0 removed, 0 retired removed", result.stdout)
         self.assertNotIn(RETIRED, result.stdout)
+
+
+class RetiredGroupingTests(InstallerTestCase):
+    """Decision record 0011, decision 11: a destination listed once per old source (a legacy source and its later
+    dist/ source) is planned as one path. One entry removes the link and the others stay silent, a path no entry owns
+    is reported once, and a symlinked parent is still reported for every entry."""
+
+    GROUPED = ".claude/agents/old-role.md"
+    SOURCES = ("claude/agents/old-role.md", "dist/claude/agents/old-role.md")
+    KEPT = f"kept retired path (not a link to this repository): ~/{GROUPED}"
+
+    def setUp(self) -> None:
+        super().setUp()
+        common = self.repo / "scripts/lib/common.sh"
+        content = common.read_text()
+        start = content.index("RETIRED_ITEMS=(") + len("RETIRED_ITEMS=(")
+        entries = "".join(f'\n  "{source}|{self.GROUPED}"' for source in self.SOURCES)
+        common.write_text(content[:start] + entries + content[start:])
+
+    def link_grouped(self, source: str) -> Path:
+        path = self.home / self.GROUPED
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(self.repo_real / source, path)
+        return path
+
+    def test_a_link_to_either_old_source_is_removed_once_without_a_kept_message(self) -> None:
+        for source in self.SOURCES:
+            for script in ("install.sh", "uninstall.sh"):
+                with self.subTest(source=source, script=script):
+                    shutil.rmtree(self.home)
+                    self.make_home()
+                    link = self.link_grouped(source)
+                    before = snapshot(self.home)
+
+                    dry = self.run_script(script, *self.target_args(script), "--dry-run")
+
+                    self.assert_ok(dry)
+                    self.assertEqual(dry.stdout.count(f"would remove retired link: ~/{self.GROUPED}"), 1, dry.stdout)
+                    self.assertNotIn(self.KEPT, dry.stdout)
+                    self.assertEqual(snapshot(self.home), before)
+
+                    result = self.run_script(script, *self.target_args(script))
+
+                    self.assert_ok(result)
+                    self.assert_absent(link)
+                    self.assertEqual(result.stdout.count(f"removed retired link: ~/{self.GROUPED}"), 1, result.stdout)
+                    self.assertNotIn(self.KEPT, result.stdout)
+                    self.assertIn("1 retired removed", result.stdout)
+
+    def test_a_path_that_no_entry_owns_is_kept_and_reported_once(self) -> None:
+        other_checkout = self.outside / self.SOURCES[1]
+        cases = {
+            "user file": lambda path: path.write_text("my own role\n"),
+            "link to another checkout": lambda path: os.symlink(other_checkout, path),
+            "relative link to this checkout": lambda path: os.symlink(os.path.relpath(self.repo_real / self.SOURCES[1], path.parent), path),
+        }
+        for label, create in cases.items():
+            for script in ("install.sh", "uninstall.sh"):
+                with self.subTest(label=label, script=script):
+                    shutil.rmtree(self.home)
+                    self.make_home()
+                    path = self.home / self.GROUPED
+                    path.parent.mkdir(parents=True)
+                    create(path)
+                    before = snapshot(self.home)
+
+                    result = self.run_script(script, *self.target_args(script))
+
+                    self.assert_ok(result)
+                    self.assertEqual(result.stdout.count(self.KEPT), 1, result.stdout)
+                    self.assertIn("0 retired removed", result.stdout)
+                    self.assertEqual({k: v for k, v in snapshot(self.home).items() if k.startswith(self.GROUPED)},
+                                     {k: v for k, v in before.items() if k.startswith(self.GROUPED)})
+
+    def test_an_absent_grouped_destination_is_silent(self) -> None:
+        for script in ("install.sh", "uninstall.sh"):
+            with self.subTest(script=script):
+                result = self.run_script(script, *self.target_args(script))
+
+                self.assert_ok(result)
+                self.assertNotIn(self.GROUPED, result.stdout)
+
+    def test_a_symlinked_parent_is_reported_for_every_entry(self) -> None:
+        (self.outside / "agents").mkdir()
+        os.symlink(self.repo_real / self.SOURCES[1], self.outside / "agents/old-role.md")
+        (self.home / ".claude").mkdir()
+        os.symlink(self.outside / "agents", self.home / ".claude/agents")
+        before_outside = snapshot(self.outside)
+
+        for script in ("install.sh", "uninstall.sh"):
+            with self.subTest(script=script):
+                result = self.run_script(script, *self.target_args(script))
+
+                self.assertNotEqual(result.returncode, 0)
+                # The two grouped entries and the senior-reviewer entry share the symlinked parent.
+                refused = f"refusing symlinked parent directory: {self.home / '.claude/agents'}"
+                self.assertGreaterEqual(result.stderr.count(refused), 3, result.stderr)
+                self.assertEqual(snapshot(self.outside), before_outside)
+
+
+class RetiredCopyGroupingTests(InstallerTestCase):
+    """Decision record 0011, decision 11, on a recorded Codex copy: a `.toml` destination listed under two old sources
+    is settled by one entry. The copy record lives in ~/.ifdev-ai-tools/copies, so every run selects codex."""
+
+    GROUPED = ".codex/agents/old-role.toml"
+    SOURCES = ("codex/agents/old-role.toml", "dist/codex/agents/old-role.toml")
+    CONTENT = 'name = "old-role"\n'
+    COPIES = ".ifdev-ai-tools/copies"
+    CODEX = ("--target", "codex")
+
+    def setUp(self) -> None:
+        super().setUp()
+        common = self.repo / "scripts/lib/common.sh"
+        content = common.read_text()
+        start = content.index("RETIRED_ITEMS=(") + len("RETIRED_ITEMS=(")
+        entries = "".join(f'\n  "{source}|{self.GROUPED}"' for source in self.SOURCES)
+        common.write_text(content[:start] + entries + content[start:])
+
+    def record_retired_copy(self) -> None:
+        """An install from before the role was retired recorded the copy's checksum."""
+        digest = hashlib.sha256(self.CONTENT.encode()).hexdigest()
+        with (self.home / self.COPIES).open("a") as state:
+            state.write(f"sha256:{digest} {self.GROUPED}\n")
+
+    def recorded(self) -> bool:
+        path = self.home / self.COPIES
+        return path.is_file() and self.GROUPED in path.read_text()
+
+    def run_codex(self, script: str, *args: str) -> subprocess.CompletedProcess:
+        return self.run_script(script, *(self.CODEX if script == "install.sh" else ()), *args)
+
+    def test_an_unmodified_copy_is_removed_once_and_its_record_dropped(self) -> None:
+        for script in ("install.sh", "uninstall.sh"):
+            with self.subTest(script=script):
+                shutil.rmtree(self.home)
+                self.make_home()
+                self.install(*self.CODEX)
+                self.write_home(self.GROUPED, self.CONTENT)
+                self.record_retired_copy()
+                before = snapshot(self.home)
+
+                dry = self.run_codex(script, "--dry-run")
+
+                self.assert_ok(dry)
+                self.assertEqual(dry.stdout.count(f"would remove retired copy: ~/{self.GROUPED}"), 1, dry.stdout)
+                self.assertEqual(dry.stdout.count(self.GROUPED), 1, dry.stdout)
+                self.assertEqual(snapshot(self.home), before)
+
+                result = self.run_codex(script)
+
+                self.assert_ok(result)
+                self.assert_absent(self.home / self.GROUPED)
+                self.assertEqual(result.stdout.count(f"removed retired copy: ~/{self.GROUPED}"), 1, result.stdout)
+                self.assertEqual(result.stdout.count(self.GROUPED), 1, result.stdout)
+                self.assertIn("1 retired removed", result.stdout)
+                self.assertFalse(self.recorded())
+
+    def test_a_link_removed_by_one_entry_silences_the_kept_copy_of_the_other(self) -> None:
+        # A link at a recorded copy's path: the entry of its source removes it; the other entry would classify the
+        # path as a modified copy (kept-copy) and is silent. Its record survives that run and the next run drops it
+        # (forget-copy, silent). forget-copy never meets remove: it needs the path absent, remove needs a link there.
+        for source in self.SOURCES:
+            for script in ("install.sh", "uninstall.sh"):
+                with self.subTest(source=source, script=script):
+                    shutil.rmtree(self.home)
+                    self.make_home()
+                    self.install(*self.CODEX)
+                    link = self.home / self.GROUPED
+                    os.symlink(self.repo_real / source, link)
+                    self.record_retired_copy()
+                    before = snapshot(self.home)
+
+                    dry = self.run_codex(script, "--dry-run")
+
+                    self.assert_ok(dry)
+                    self.assertEqual(dry.stdout.count(self.GROUPED), 1, dry.stdout)
+                    self.assertIn(f"would remove retired link: ~/{self.GROUPED}", dry.stdout)
+                    self.assertEqual(snapshot(self.home), before)
+
+                    result = self.run_codex(script)
+
+                    self.assert_ok(result)
+                    self.assert_absent(link)
+                    self.assertEqual(result.stdout.count(self.GROUPED), 1, result.stdout)
+                    self.assertIn(f"removed retired link: ~/{self.GROUPED}", result.stdout)
+                    self.assertNotIn("kept retired copy", result.stdout)
+                    self.assertIn("1 retired removed", result.stdout)
+                    self.assertTrue(self.recorded(), "the silenced entry leaves the record for the next run")
+
+                    if script == "install.sh":
+                        follow_up = self.run_codex(script)
+                    else:
+                        # Uninstall forgot the codex target; the next codex run is an install.
+                        follow_up = self.run_codex("install.sh")
+
+                    self.assert_ok(follow_up)
+                    self.assertNotIn(self.GROUPED, follow_up.stdout)
+                    self.assertIn("0 retired removed", follow_up.stdout)
+                    self.assertFalse(self.recorded())
 
 
 class RetiredSupervisionTests(InstallerTestCase):
