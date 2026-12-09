@@ -41,7 +41,9 @@ from test_second_ai_engine import _alive, _default_signals, _git_wrapper
 from test_toolkit_settings import HEAD, CommandTestCase
 
 sys.path.insert(0, str(REPO_ROOT / "benchmark"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import build_targets  # noqa: E402
 import sa_adapters  # noqa: E402
 import sa_answer  # noqa: E402
 import sa_phases  # noqa: E402
@@ -50,9 +52,10 @@ import ts_schema  # noqa: E402
 from bench import isolate  # noqa: E402
 from ts_schema import AIReference  # noqa: E402
 
-REVIEW_ROLES = ("reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer", "db-reviewer",
-                "performance-reviewer")
-ARCHITECTURE_ROLES = ("architect", "architecture-reviewer")
+# Issue #144: the `dev-reviewer` and the `architect-reviewer` join their phases; the roles they replace stay until S7b.
+REVIEW_ROLES = ("dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
+                "db-reviewer", "performance-reviewer")
+ARCHITECTURE_ROLES = ("architect", "architect-reviewer", "architecture-reviewer")
 REVIEW_LINE = f"- Review: Codex, model `{MODEL}`, effort `auto`"
 ARCHITECTURE_LINE = "- Architecture: Codex, effort `high`"
 AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "high", 5: "high", 8: "xhigh", 13: "xhigh"}
@@ -101,6 +104,13 @@ def architecture_answer(**fields: Any) -> str:
 
 def read(rel: str) -> str:
     return (REPO_ROOT / rel).read_text(encoding="utf-8")
+
+
+def generated_reviewer(role: str) -> str:
+    """The neutral definition of a reviewer generated from a role's source, as scripts/build_targets.py composes it."""
+    agents = {path.name: path.read_text(encoding="utf-8") for path in sorted((REPO_ROOT / "core/agents").glob("*.md"))}
+
+    return build_targets.paired_reviewers(REPO_ROOT, agents)[f"{role}.md"][1]
 
 
 def definition_file(directory: str, name: str) -> str:
@@ -219,7 +229,7 @@ class PhaseStateTests(unittest.TestCase):
                                           **{role: "Review" for role in REVIEW_ROLES}})
         self.assertEqual({role: sa_roles.family(role) for role in sa_roles.ROLES},
                          {"architect": "architect", "architecture-reviewer": "architecture-reviewer",
-                          **{role: "review" for role in REVIEW_ROLES}})
+                          "architect-reviewer": "architecture-reviewer", **{role: "review" for role in REVIEW_ROLES}})
 
         for role in ("qa", "dev", "analyst", "", "Reviewer"):
             self.assertIsNone(sa_roles.family(role), role)
@@ -235,7 +245,8 @@ class RoleDefinitionTests(unittest.TestCase):
     def test_each_role_definition_is_sent_neutralized_with_its_output(self) -> None:
         for role in sa_roles.ROLES:
             with self.subTest(role=role):
-                source = read(f"core/agents/{role}.md")
+                # Issue #144: a generated reviewer's source is the neutral definition the generator composes.
+                source = generated_reviewer(role) if role in sa_roles.PAIRED_REVIEWERS else read(f"core/agents/{role}.md")
                 definition = sa_roles.load(role, self.reader())
 
                 self.assertEqual("phase=estimate" in source, role in isolate.POINTER_AGENTS)
@@ -248,7 +259,7 @@ class RoleDefinitionTests(unittest.TestCase):
                 # Only what the patterns cut is missing.
                 self.assertEqual(isolate.POINTER.sub("", source.split("---\n", 2)[2]).strip() + "\n", definition.text)
                 self.assertEqual([name for name, _ in definition.rules],
-                                 list(dict.fromkeys(re.findall(r"the `([a-z-]+)` rule", source))))
+                                 list(dict.fromkeys(re.findall(r"[Tt]he `([a-z-]+)` rule", source))))
                 self.assertEqual([name for name, _ in definition.skills],
                                  list(dict.fromkeys(sa_roles.CITED_SKILL.findall(definition.text))))
 
@@ -851,11 +862,12 @@ class ConsentTests(PhaseRunTestCase):
         text = self.plan()["project"]["consent_text"]
 
         for part in ("When a Review or Architecture phase line of your settings names Codex, Codex runs the roles of that "
-                     "phase", "the role's definition, the rules and the skills it cites", "the test evidence",
+                     "phase", "the role's definition and the rules and skills it cites, the run's review skill included",
+                     "the test evidence",
                      # F11
                      "the role's earlier findings, raised by Codex or by the main AI, with the main agent's decision on "
                      "each", "the path of the confirmed design",
-                     "the architecture-reviewer's accepted findings and the earlier proposal",
+                     "its reviewer's accepted findings and the earlier proposal",
                      # F13
                      "The architect's proposal is then written by Codex, may repeat what it read, and may be recorded in "
                      "the project's decision records",
@@ -938,12 +950,123 @@ class RoleRunTests(PhaseRunTestCase):
 
                 self.assertEqual(self.role(role)["status"], "done")
                 prompt = self.records()[0]["prompt"]
-                title = read(f"core/agents/{role}.md").split("\n# ", 1)[1].split("\n", 1)[0]
+                source = generated_reviewer(role) if role in sa_roles.PAIRED_REVIEWERS else read(f"core/agents/{role}.md")
+                title = source.split("\n# ", 1)[1].split("\n", 1)[0]
 
                 self.assertIn(f"You run the role {role} of a team", prompt)
                 self.assertIn(f"Definition of the role {role}", prompt)
                 self.assertIn(f"\n# {title}\n", prompt)
                 self.assertNotIn(f"name: {role}", prompt)
+
+    def test_a_dev_reviewer_run_sends_its_composed_definition_with_the_review_skill_neutralized(self) -> None:
+        # Issue #144 (AC43): the role's knowledge, the review part with the run's review skill (its own by default) and
+        # that skill's text, without the estimation pointer of the review part or the Dev's role addendum.
+        for skill in (None, "secure-code-review", "db-review"):
+            with self.subTest(skill=skill):
+                for report in self.reports.iterdir():
+                    report.unlink()
+
+                result = self.role("dev-reviewer", *(("--skill", skill) if skill else ()))
+                prompt = self.records()[0]["prompt"]
+                sent = skill or "change-review"
+
+                self.assertEqual((result["status"], result["role"], result["phase"]), ("done", "dev-reviewer", "Review"))
+                # F12: the result names the review skill of the run.
+                self.assertEqual(result["skill"], sent)
+                self.assertIn("\n# Developer reviewer\n", prompt)
+                self.assertIn("- The `safe-refactor` skill when the task is a refactoring.", prompt)
+                self.assertIn(f"using the `{sent}` skill or the review skill your prompt names", prompt)
+                self.assertIn(f"The toolkit's {sent} skill (the toolkit's instructions):", prompt)
+                # Both rules of the Dev's Knowledge, the first cited at the start of its line.
+                self.assertIn("The toolkit's testing rule (the toolkit's instructions):", prompt)
+                self.assertIn("The toolkit's engineering-principles rule (the toolkit's instructions):", prompt)
+
+                for other in sorted(set(sa_roles.DIFF_REVIEW_SKILLS) - {sent}):
+                    self.assertNotIn(f"The toolkit's {other} skill (the toolkit's instructions):", prompt)
+
+                self.assertIsNone(isolate.INSTRUMENT_TOKEN.search(prompt.replace("process instrument", "")))
+                self.assertNotIn("phase=", prompt)
+                self.assertNotIn("estimation mode", prompt)
+                self.assertNotIn("gh pr checks", prompt)
+                self.assertNotIn("name: dev-reviewer", prompt)
+
+    def test_only_a_dev_reviewer_result_names_a_review_skill_also_when_it_does_not_run(self) -> None:
+        # F12: additive, in `v: 1`; a role without review skills has no `skill` key.
+        self.assertNotIn("skill", self.role("reviewer"))
+        self.assertNotIn("skill", self.role("ux-reviewer"))
+        self.write_phases(ARCHITECTURE_LINE)
+
+        for skill, expected in ((None, "change-review"), ("api-review", "api-review")):
+            with self.subTest(skill=skill):
+                result = self.role("dev-reviewer", *(("--skill", skill) if skill else ()))
+
+                self.assertEqual((result["status"], result["reason"], result["skill"]),
+                                 ("not_run", "phase_not_assigned", expected))
+
+    def test_each_review_skill_run_gets_only_its_own_earlier_findings(self) -> None:
+        # F10: the main agent gives each `dev-reviewer` run the earlier findings of its own review skill.
+        db = self.file("db.json", json.dumps({"findings": [{"id": "F4", **role_finding(title="Synthetic db finding"),
+                                                            "resolution": "applied"}]}))
+        api = self.file("api.json", json.dumps({"findings": [{"id": "F7", **role_finding(title="Synthetic api finding"),
+                                                             "resolution": "open"}]}))
+        prompts = {}
+
+        for skill, previous in (("db-review", db), ("api-review", api)):
+            for report in self.reports.iterdir():
+                report.unlink()
+
+            self.set_mode(answer=role_answer(findings=[], confirmations=[]), model=MODEL)
+            self.assertEqual(self.role("dev-reviewer", "--skill", skill, "--previous", str(previous))["status"], "done")
+            prompts[skill] = self.records()[0]["prompt"]
+
+        self.assertIn("Synthetic db finding", prompts["db-review"])
+        self.assertNotIn("Synthetic api finding", prompts["db-review"])
+        self.assertIn("Synthetic api finding", prompts["api-review"])
+        self.assertNotIn("Synthetic db finding", prompts["api-review"])
+
+    def test_the_architect_reviewer_reviews_with_its_own_skill_like_the_architecture_reviewer(self) -> None:
+        # Issue #144 (AC43): in the family of the architecture-reviewer, always with the `architecture-review` skill.
+        self.set_mode(answer=architecture_answer(), model=MODEL)
+        result = self.role("architect-reviewer", "--proposal", str(self.file("p.md", PROPOSAL)), base=False)
+        prompt = self.records()[0]["prompt"]
+
+        self.assertEqual((result["status"], result["role"], result["phase"], result["result"]["verdict"]),
+                         ("done", "architect-reviewer", "Architecture", "approved_with_reservations"))
+        self.assertNotIn("skill", result)
+        self.assertIn("\n# Architect reviewer\n", prompt)
+        self.assertIn("using the `architecture-review` skill or the review skill your prompt names", prompt)
+        self.assertIn("The toolkit's architecture-review skill (the toolkit's instructions):", prompt)
+        self.assertIn("Architecture proposal to review", prompt)
+        self.assertNotIn("phase=", prompt)
+
+    def test_only_the_dev_reviewer_takes_a_review_skill_of_the_closed_list(self) -> None:
+        # Issue #144 (AC43): `--skill` belongs to the `dev-reviewer`, with the review skills of a diff only; the value is
+        # never repeated, and nothing starts.
+        proposal = str(self.file("p.md", PROPOSAL))
+        closed = ("error: --skill must be change-review, secure-code-review, privacy-review, db-review, api-review or "
+                  "performance-review")
+        foreign = "error: --skill is not an option of this role"
+        cases = {
+            "the ux-review skill, still the ux-reviewer's": ("dev-reviewer", "ux-review", closed),
+            "the architecture review": ("dev-reviewer", "architecture-review", closed),
+            "an unknown skill": ("dev-reviewer", "nosuch-skill", closed),
+            "a path": ("dev-reviewer", "../rules", closed),
+            "a former reviewer": ("reviewer", "change-review", foreign),
+            "a specialized reviewer": ("security-reviewer", "secure-code-review", foreign),
+            "the ux-reviewer": ("ux-reviewer", "ux-review", foreign),
+        }
+
+        for name, (role, skill, message) in cases.items():
+            with self.subTest(case=name):
+                errors = self.role(role, "--skill", skill, status=2)["errors"]
+
+                # The fixed first line never repeats the value given.
+                self.assertEqual(errors.split("\n", 1)[0], message)
+
+        errors = self.role("architect-reviewer", "--proposal", proposal, "--skill", "architecture-review", base=False,
+                           status=2)["errors"]
+        self.assertEqual(errors.split("\n", 1)[0], foreign)
+        self.assert_nothing_started()
 
     def test_the_prompt_has_the_definition_the_rules_the_hand_off_and_the_current_rules(self) -> None:
         # AC8, AC26
@@ -1467,7 +1590,7 @@ class InstructionTests(unittest.TestCase):
             # F31
             "Give the owner that file to read raw too, because the destinations and titles of its links do not show",
             # F22
-            "except that the architect's revision brief adds the accepted findings of the `architecture-reviewer`",
+            "except that the architect's revision brief adds the accepted findings of the `architect-reviewer`",
             # F6
             "With `proposal_altered` `true`, tell the owner that the engine escaped or removed something in it",
         ):
@@ -1537,13 +1660,18 @@ class InstructionTests(unittest.TestCase):
 
         # AC20, AC21, R4
         self.assertIn("`same_ai`, `phase_ai`, `no_adapter`", self.skill)
-        self.assertIn("or, for a role run, in `core/agents` or `core/rules`, compared with its default branch", self.skill)
+        self.assertIn("or, for a role run, in `core/agents`, `core/reviewers`, `core/rules` or `core/skills`, compared with its "
+                      "default branch", self.skill)
 
     def test_the_phase_runs_cover_every_step(self) -> None:
         for phrase in (
             # AC14
-            "start on the phase's AI the `reviewer` and each specialized reviewer that the team's criteria call for, instead "
-            "of their subagents",
+            # Issue #144 (AC43): the `dev-reviewer` once per review skill, with `--skill`.
+            "start on the phase's AI the `dev-reviewer` once per review skill that the team's criteria call for, "
+            "`change-review` always included, instead of its subagents: `--role dev-reviewer --skill <review skill> --base "
+            "<default branch>`",
+            "When the criteria call for the `ux-reviewer`, it runs the same way with `--role ux-reviewer` and without "
+            "`--skill`",
             "the test evidence (the checks run and their results), the confirmed architecture decision or the path of its "
             "decision record when the Architect ran, and the path of the confirmed design",
             "holds secrets or real personal data", "Do not change the working tree until every run of the cycle has returned",
@@ -1554,9 +1682,10 @@ class InstructionTests(unittest.TestCase):
             "to the Dev (or back to the architect) as that role's findings",
             "a result without findings, or an empty list, is never an approval",
             # AC16, A1, A2, A6
-            "A role whose `done` result has no findings, or only refused ones, does not pass yet: run the same role on the "
-            "main AI, as its usual subagent, on the same tree and without the line's model and effort",
-            "only when every applicable role passed that way and the main AI's runs left no material finding",
+            "A run whose `done` result has no findings, or only refused ones, does not pass yet: run the same role, with the "
+            "same review skill, on the main AI, as its usual subagent, on the same tree and without the line's model and "
+            "effort",
+            "only when every applicable run passed that way and the main AI's runs left no material finding",
             # AC17, AC19, F2, A7
             "any run without a JSON result (a usage error with exit status 2, an internal error with 70, or an interruption "
             "with 130, 143 or 129)",
@@ -1572,16 +1701,18 @@ class InstructionTests(unittest.TestCase):
             "Save its result's `proposal` unchanged in a file", "without the requester's opinion",
             "Accepted material findings go back to the `architect` on the phase's AI, with a revision brief that adds them and "
             "`--proposal` with its earlier proposal",
-            "run the main AI's `architecture-reviewer` on the same proposal", "only after the owner's decision",
+            "run the main AI's `architect-reviewer` on the same proposal", "only after the owner's decision",
+            "`--role architect-reviewer --proposal <that file>`",
             "With `completed` `false`, report to the owner what its summary says is missing",
             # AC20
             "the second validation does not run (`phase_ai`, reported as its reason); the Testing second validation and the "
             "`qa` agent are unchanged",
             # AC21, R4
-            "The ask-before-run rule of the skill applies to every role run, also for changes in the checkout's `core/agents` "
-            "or `core/rules`",
+            "The ask-before-run rule of the skill applies to every role run, also for changes in the checkout's `core/agents`, "
+            "`core/reviewers`, `core/rules` or `core/skills`",
             # AC22
-            "the phase, the role, the AI, the model (`not confirmed` when the AI does not report it), the effort and, for "
+            "the phase, the role and its review skill, the AI, the model (`not confirmed` when the AI does not report it), "
+            "the effort and, for "
             "`auto`, its basis, the findings raised, accepted and refused, or \"not run\" with its reason and the user's "
             "answer to the question, and whether the main AI's role ran and its result",
             "a pull request body gives only the counts",

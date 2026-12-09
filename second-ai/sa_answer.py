@@ -93,10 +93,16 @@ OPTIONAL_TEXT = (str, type(None))
 TOP = {"completed": bool, "summary": str, "findings": list}
 FINDING = {"kind": str, "severity": str, "file": OPTIONAL_TEXT, "line": (int, type(None)), "title": str,
            "explanation": str, "suggestion": str}
-# The verdicts and severities of the architecture-reviewer role, and the specialized reviewers it may point to.
+# The verdicts and severities of the architecture-reviewer role, and what it may point to in "specialized_reviewers":
+# the review skills of the diff, and the specialized reviewers they replace (decision record 0011, decision 9), kept in
+# `v: 1`.
 VERDICTS = ("approved", "approved_with_reservations", "redo")
-SPECIALIZED = ("security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer", "performance-reviewer",
-               "ux-reviewer")
+REVIEW_SKILLS = ("secure-code-review", "privacy-review", "db-review", "api-review", "performance-review", "ux-review")
+FORMER_REVIEWERS = ("security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer", "performance-reviewer",
+                    "ux-reviewer")
+SPECIALIZED = (*FORMER_REVIEWERS, *REVIEW_SKILLS)
+# A former reviewer and its review skill are one name: an answer that lists both repeats it.
+SAME_REVIEW = dict(zip(FORMER_REVIEWERS, REVIEW_SKILLS))
 ARCHITECTURE_TOP = {"completed": bool, "summary": str, "verdict": str, "findings": list,
                     "specialized_reviewers": list, "open_questions": list}
 ARCHITECTURE_FINDING = {"severity": str, "excerpt": OPTIONAL_TEXT, "file": OPTIONAL_TEXT, "title": str,
@@ -475,10 +481,10 @@ def sections_in_order(proposal: str) -> bool:
 
 
 def _reviewers(items: list[Any], schema: Schema) -> list[dict[str, Any]]:
-    """The specialized reviewers, each named once."""
+    """The review skills or specialized reviewers, each named once, a former reviewer counting as its review skill."""
     reviewers = _listed(items, REVIEWER, MAX_REVIEWERS, schema)
 
-    if len({reviewer["name"] for reviewer in reviewers}) != len(reviewers):
+    if len({SAME_REVIEW.get(reviewer["name"], reviewer["name"]) for reviewer in reviewers}) != len(reviewers):
         raise BadAnswer()
 
     return reviewers

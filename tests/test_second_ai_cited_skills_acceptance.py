@@ -14,13 +14,13 @@ LARGE_SKILL = "# Large\n\n" + ("x" * 1023 + "\n") * 255
 
 
 class CopiedCoreTestCase(PhaseRunTestCase):
-    """The engine reads core/ from a copy of the checkout's core/agents, core/rules and core/skills."""
+    """The engine reads core/ from a copy of the checkout's core/agents, core/reviewers, core/rules and core/skills."""
 
     def setUp(self) -> None:
         super().setUp()
         self.core = self.tmp / "core"
 
-        for name in ("agents", "rules", "skills"):
+        for name in ("agents", "reviewers", "rules", "skills"):
             shutil.copytree(REPO_ROOT / "core" / name, self.core / name)
 
     def patches(self) -> tuple:

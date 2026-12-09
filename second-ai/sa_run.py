@@ -82,6 +82,8 @@ class Request(NamedTuple):
     role: str | None = None
     # The task's story points, for the effort `auto` of a role run.
     story_points: int | None = None
+    # The review skill of a `dev-reviewer` run (one of sa_roles.review_skills), None for its own.
+    skill: str | None = None
 
 
 class ApplyRequest(NamedTuple):
@@ -105,8 +107,8 @@ class Options(NamedTuple):
     writable_refused: tuple[str, ...] | None = None
     # None for sys.platform.
     platform: str | None = None
-    # Reads a file of core/agents, core/rules or core/skills of the checkout for a role definition (sa_roles.load),
-    # raising OSError; None makes every role definition unusable.
+    # Reads a file of core/agents, core/rules, core/reviewers or core/skills of the checkout for a role definition
+    # (sa_roles.load), raising OSError; None makes every role definition unusable.
     read_definition: sa_roles.Reader | None = None
 
 
@@ -167,10 +169,17 @@ def run(request: Request, options: Options) -> dict[str, Any]:
 
 
 def _named(request: Request) -> dict[str, Any]:
+    """What names a role run in every result: its role and phase and, for a `dev-reviewer` run, the review skill it
+    takes (its own, `change-review`, by default)."""
     if request.kind != ROLE:
         return {}
 
-    return {"role": request.role, "phase": sa_roles.ROLES[request.role], "effort_basis": None}
+    named = {"role": request.role, "phase": sa_roles.ROLES[request.role], "effort_basis": None}
+
+    if request.role == sa_roles.DEV_REVIEWER:
+        named["skill"] = request.skill or sa_roles.DIFF_REVIEW_SKILLS[0]
+
+    return named
 
 
 def _run_role(request: Request, loaded: sa_gate.Loaded, options: Options, named: dict[str, Any]) -> dict[str, Any]:
@@ -212,7 +221,7 @@ def _execute(request: Request, loaded: sa_gate.Loaded, reference: AIReference, d
     described.update(read_scope=adapter.READ_SCOPE, sandbox=sandbox)
 
     try:
-        definition = sa_roles.load(request.role, _definitions(options)) if kind == ROLE else None
+        definition = sa_roles.load(request.role, _definitions(options), request.skill) if kind == ROLE else None
     except sa_roles.Unusable:
         return _result(kind, "role_definition_unusable", **described)
 
@@ -653,10 +662,12 @@ def _readiness(settings: Settings, reference: AIReference, wanted: str,
 
 
 def _unusable(roles: list[str] | tuple[str, ...], options: Options) -> str | None:
-    """role_definition_unusable when the definition of one of <roles>, or a rule or skill it cites, cannot be used."""
+    """role_definition_unusable when the definition of one of <roles>, or a rule or skill it cites, cannot be used: the
+    `dev-reviewer` composed with each review skill a run may take."""
     try:
         for role in roles:
-            sa_roles.load(role, _definitions(options))
+            for skill in sa_roles.review_skills(role):
+                sa_roles.load(role, _definitions(options), skill)
     except sa_roles.Unusable:
         return "role_definition_unusable"
 

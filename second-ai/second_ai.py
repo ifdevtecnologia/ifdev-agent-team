@@ -182,11 +182,12 @@ Usage: second_ai.py check
        second_ai.py run --kind testing --conductor <ai> --repo <directory> --base <commit> --brief <file>
                         --criteria <file>
        second_ai.py run --kind role --role <reviewer role> --conductor <ai> --repo <directory> --base <commit>
-                        --brief <file> [--previous <findings>] [--story-points <n>]
+                        --brief <file> [--skill <review skill>] [--previous <findings>] [--story-points <n>]
        second_ai.py run --kind role --role architect --conductor <ai> --repo <directory> --brief <file>
                         [--proposal <file>] [--story-points <n>]
-       second_ai.py run --kind role --role architecture-reviewer --conductor <ai> --repo <directory>
-                        --brief <file> --proposal <file> [--previous <findings>] [--story-points <n>]
+       second_ai.py run --kind role --role architect-reviewer|architecture-reviewer --conductor <ai>
+                        --repo <directory> --brief <file> --proposal <file> [--previous <findings>]
+                        [--story-points <n>]
        second_ai.py apply --conductor <ai> --repo <directory> --staged <directory> --accept <file>
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
@@ -205,11 +206,12 @@ holds the acceptance criteria of testing, a JSON list of 1 to 50 objects with ex
 256 KiB. <findings> is a JSON file, at most 2 MiB (3 MiB for architecture, 4 MiB for a role), with the findings of the
 second AI's earlier answer of the same kind, each with an "id" S1, S2..., or for a role the role's findings of the
 earlier cycle, each with its "id" F1, F2..., a "resolution" (applied, deferred, rejected or open) and, only with
-rejected, a "reason": the answer then confirms each one. A <reviewer role> is reviewer, ux-reviewer,
-security-reviewer, api-reviewer, privacy-reviewer, db-reviewer or performance-reviewer; --story-points gives the
-effort auto of the phase line, as for plan. The --staged <directory> is the one a testing result printed, and the
---accept <file> is a JSON object, at most 64 KiB, {"manifest": "sha256:...", "paths": [...]}, with the manifest it
-printed and 1 to 10 of its paths.
+rejected, a "reason": the answer then confirms each one. A <reviewer role> is dev-reviewer, reviewer, ux-reviewer,
+security-reviewer, api-reviewer, privacy-reviewer, db-reviewer or performance-reviewer; --skill, only for
+dev-reviewer, is the <review skill> of the run: change-review (the default), secure-code-review, privacy-review,
+db-review, api-review or performance-review; --story-points gives the effort auto of the phase line, as for plan.
+The --staged <directory> is the one a testing result printed, and the --accept <file> is a JSON object, at most
+64 KiB, {"manifest": "sha256:...", "paths": [...]}, with the manifest it printed and 1 to 10 of its paths.
 Run it with the system's python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without
 problems, any plan, any run result (also "not_run") and any apply result (also "refused"), 1 problems of the file
 (check), 2 usage or output error, or a refused interpreter or installation (plan, run and apply), 70 unexpected
@@ -229,6 +231,8 @@ OWNERS = {"--base": ("review", "testing"), "--proposal": ("architecture",), "--c
           "--previous": ("review", "architecture")}
 ROLE_KIND = "role"
 ROLE_COMMON = ("--kind", "--role", "--conductor", "--repo", "--brief")
+# The review skill of a `dev-reviewer` run, its only option beyond its family's (sa_roles.review_skills).
+SKILL = "--skill"
 # The options of a role run, required and optional, by the family of its role (sa_roles.FAMILIES).
 ROLE_OPTIONS = {
     "review": (("--base",), ("--previous", STORY_POINTS)),
@@ -376,16 +380,22 @@ def _role_options(arguments: "list[str]", pairs: "dict[str, str]") -> "dict[str,
     may run."""
     import sa_roles
 
-    family = sa_roles.family(pairs.get("--role", ""))
+    role = pairs.get("--role", "")
+    family = sa_roles.family(role)
 
     if family is None:
         raise _Usage("--role must be a role of a Review or Architecture phase that another AI may run")
 
     required, optional = ROLE_OPTIONS[family]
+    skills = tuple(skill for skill in sa_roles.review_skills(role) if skill is not None)
+    optional = (*optional, SKILL) if skills else optional
 
-    for name in ("--base", "--proposal", "--previous", "--criteria"):
+    for name in ("--base", "--proposal", "--previous", "--criteria", SKILL):
         if name in pairs and name not in (*required, *optional):
             raise _Usage(f"{name} is not an option of this role")
+
+    if SKILL in pairs and pairs[SKILL] not in skills:
+        raise _Usage(f"--skill must be {', '.join(skills[:-1])} or {skills[-1]}")
 
     return _options(arguments, (*ROLE_COMMON, *required), optional)
 
@@ -545,7 +555,8 @@ def _engine(command: str, rest: "list[str]", home: "str | None", adapter_directo
             request = sa_run.Request(kind, values["--conductor"], values["--repo"], _text(values["--brief"], "brief", MAX_BRIEF),
                                      base=values.get("--base"), proposal=_proposal(values.get("--proposal"), role is not None),
                                      previous=_previous(values.get("--previous"), schema, role is not None),
-                                     criteria=_criteria(values.get("--criteria")), role=role, story_points=story_points)
+                                     criteria=_criteria(values.get("--criteria")), role=role, story_points=story_points,
+                                     skill=values.get(SKILL))
             _print(sa_run.run(request, options))
     except (_Usage, sa_run.UsageProblem) as error:
         print(f"error: {error}\n{USAGE}", end="", file=sys.stderr)

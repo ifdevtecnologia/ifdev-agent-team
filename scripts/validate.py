@@ -905,28 +905,39 @@ def check_delegated_skills(root: Path, texts: dict[str, str], candidates: list[s
     """Each role another AI may run loads as a role run loads it (decision record 0011): the engine's own load, over
     the inventoried core/ files, reports a missing or untrusted skill, a leftover after neutralization, a file or total
     over the limits and a cited skill with an entry named references (whose other files a role run never sends). A skill named in
-    backticks anywhere else than in the form "the `<name>` skill" would silently not be sent."""
+    backticks anywhere else than in the form "the `<name>` skill" would silently not be sent. A generated reviewer is
+    composed from its role's source, which is reported, with each review skill a run may take."""
     roles = load_engine_roles()
     if roles is None:
         report.add("second-ai/sa_roles.py", "the roles another AI may run cannot be loaded")
         return
     skills = {match.group(1) for rel in candidates if (match := SKILL_PATH.match(rel))}
+    pairs = paired_sources(texts)
     for role in sorted(roles.ROLES):
-        rel = f"core/agents/{role}.md"
+        rel = agent_source(role, pairs)
         if rel not in texts:
             continue
-        with_references: list[str] = []
-        try:
-            definition = roles.load(role, core_reader(root, texts, candidates, with_references))
-        except roles.Unusable as error:
-            for name in with_references:
-                report.add(rel, f"a role another AI may run must not cite the '{name}' skill, which has references/")
-            if not with_references:
-                report.add(rel, f"a role another AI may run must have a definition a role run can use ({error})")
-            continue
-        uncited = roles.CITED_SKILL.sub("", definition.text)
-        for name in sorted(set(re.findall(r"`([a-z-]+)`", uncited)) & skills):
-            report.add(rel, f"a role another AI may run must name the '{name}' skill only as \"the `{name}` skill\"")
+        problems: dict[str, None] = {}
+        for skill in roles.review_skills(role):
+            with_references: list[str] = []
+            read = core_reader(root, texts, candidates, with_references)
+            problems.update(dict.fromkeys(delegated_role_problems(roles, role, skill, read, with_references, skills)))
+        for message in problems:
+            report.add(rel, message)
+
+
+def delegated_role_problems(roles, role: str, skill: str | None, read, with_references: list[str], skills: set[str]):
+    """The problems of one load of check_delegated_skills: <role>, with <skill> for a generated reviewer."""
+    try:
+        definition = roles.load(role, read, skill)
+    except roles.Unusable as error:
+        if not with_references:
+            run = f" with the '{skill}' skill" if skill else ""
+            return [f"a role another AI may run must have a definition a role run can use{run} ({error})"]
+        return [f"a role another AI may run must not cite the '{name}' skill, which has references/" for name in with_references]
+    uncited = roles.CITED_SKILL.sub("", definition.text)
+    return [f"a role another AI may run must name the '{name}' skill only as \"the `{name}` skill\""
+            for name in sorted(set(re.findall(r"`([a-z-]+)`", uncited)) & skills)]
 
 
 def core_reader(root: Path, texts: dict[str, str], candidates: list[str], with_references: list[str]):

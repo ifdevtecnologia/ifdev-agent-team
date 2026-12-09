@@ -174,6 +174,8 @@ class UnusableSkillGateTests(PhaseRunTestCase):
         shutil.copytree(REPO_ROOT / "core" / "agents", self.core / "agents")
         shutil.copytree(REPO_ROOT / "core" / "rules", self.core / "rules")
         shutil.copytree(REPO_ROOT / "core" / "skills", self.core / "skills")
+        # Issue #144: the review part of the generated reviewers.
+        shutil.copytree(REPO_ROOT / "core" / "reviewers", self.core / "reviewers")
         self.ux = self.core / "agents/ux-reviewer.md"
 
     def patches(self) -> tuple:
@@ -294,16 +296,18 @@ class DelegableRolesTests(PhaseRunTestCase):
     def test_every_delegable_role_is_usable_with_the_checkout(self) -> None:
         self.assertEqual(set(sa_roles.ROLES), {"reviewer", "ux-reviewer", "security-reviewer", "api-reviewer",
                                                "privacy-reviewer", "db-reviewer", "performance-reviewer", "architect",
-                                               "architecture-reviewer"})
+                                               "architecture-reviewer", "architect-reviewer", "dev-reviewer"})
 
         with engine() as command:
             roles = module("sa_roles")
 
             for role in roles.ROLES:
-                with self.subTest(role=role):
-                    definition = roles.load(role, command.read_definition)
+                # Issue #144: the `dev-reviewer` with each review skill a run may take.
+                for skill in roles.review_skills(role):
+                    with self.subTest(role=role, skill=skill):
+                        definition = roles.load(role, command.read_definition, skill)
 
-                    self.assertIn("\n## Output\n", definition.text)
+                        self.assertIn("\n## Output\n", definition.text)
 
             self.assertIsNone(module("sa_run")._unusable(tuple(roles.ROLES), mock.Mock(read_definition=command.read_definition)))
 

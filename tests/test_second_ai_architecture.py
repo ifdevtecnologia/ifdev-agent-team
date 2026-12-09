@@ -35,7 +35,10 @@ PROPOSAL = "## Decision\nSynthetic proposal 3e9a: split the synthetic module in 
 ARCHITECTURE_LINE = f"- [x] Architecture: Codex, model `{MODEL}`, effort `high`"
 REVIEW_LINE = f"- [x] Review: Codex, model `{MODEL}`, effort `medium`"
 LABELS = ("Options", "Coherence", "Boundaries and contracts", "Risks, reversibility and migration", "Cost and performance",
-          "Slicing", "Specialized reviewers")
+          "Slicing", "Review skills")
+# The specialized reviewers the review skills replace (issue #144): the answer still accepts them, in `v: 1`.
+FORMER_REVIEWERS = ("security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer", "performance-reviewer",
+                    "ux-reviewer")
 WIDE = "\U0001d538"
 
 
@@ -237,6 +240,30 @@ class AnswerTests(ArchitectureTestCase):
         self.assertEqual((result["findings"][1]["excerpt"], result["findings"][1]["file"]), (None, None))
         self.assertEqual(result["open_questions"], [{"question": "Who owns [redacted]?", "reason": "r"}])
         self.assertEqual(result["specialized_reviewers"], [{"name": "security-reviewer", "reason": "The proposal sends data out."}])
+
+    def test_the_review_skills_and_the_former_reviewers_are_both_accepted(self) -> None:
+        # Issue #144 (AC43): the review skill names come additively, in `v: 1`, and the former names stay valid.
+        for names in (("secure-code-review", "privacy-review", "db-review", "api-review", "performance-review", "ux-review"),
+                      ("security-reviewer", "db-review"), ("ux-reviewer",)):
+            with self.subTest(names=names):
+                reviewers = [{"name": name, "reason": "r"} for name in names]
+                self.set_mode(answer=architecture_answer(specialized_reviewers=reviewers), model=MODEL)
+                result = self.run_architecture()
+
+                self.assertEqual((result["v"], result["status"]), (1, "done"))
+                self.assertEqual(result["result"]["specialized_reviewers"], reviewers)
+
+        for name in ("change-review", "architecture-review", "dev-reviewer", "design-review"):
+            with self.subTest(refused=name):
+                self.set_mode(answer=architecture_answer(specialized_reviewers=[{"name": name, "reason": "r"}]), model=MODEL)
+                self.assertEqual(self.run_architecture()["reason"], "bad_output")
+
+        # F15: a former reviewer and its review skill are one name, so listing both repeats it.
+        for former, skill in (("security-reviewer", "secure-code-review"), ("ux-reviewer", "ux-review")):
+            with self.subTest(repeated=former):
+                reviewers = [{"name": former, "reason": "r"}, {"name": skill, "reason": "r"}]
+                self.set_mode(answer=architecture_answer(specialized_reviewers=reviewers), model=MODEL)
+                self.assertEqual(self.run_architecture()["reason"], "bad_output")
 
     def test_an_empty_list_is_accepted_only_for_a_completed_review_with_a_summary(self) -> None:
         # AC8, AC9, AC21: an empty list with "approved" is still only data.
@@ -722,7 +749,7 @@ class RoleDriftTests(unittest.TestCase):
     def test_the_verdicts_severities_and_reviewers_are_those_of_the_role(self) -> None:
         verdicts = re.findall(r"\*([a-z][a-z ]*)\*", self.item("Output", 4))
         severities = re.search(r"\(([a-z, ]+)\)", self.item("Output", 1))[1].split(", ")
-        reviewers = re.findall(r"`([a-z-]+-reviewer)`", self.item("What to evaluate", 7))
+        skills = re.findall(r"`([a-z-]+-review)`", self.item("What to evaluate", 7))
 
         with engine():
             answers = module("sa_answer")
@@ -731,11 +758,18 @@ class RoleDriftTests(unittest.TestCase):
 
         self.assertEqual(tuple(verdict.replace(" ", "_") for verdict in verdicts), answers.VERDICTS)
         self.assertEqual(tuple(severities), schema.choices["severity"])
-        self.assertEqual(set(reviewers), set(answers.SPECIALIZED))
-        self.assertEqual(len(reviewers), len(answers.SPECIALIZED))
+        # Issue #144 (AC43): the skill and the prompt name the review skills; the answer also keeps the specialized
+        # reviewers they replace, additively.
+        self.assertEqual(tuple(skills), answers.REVIEW_SKILLS)
+        self.assertEqual(answers.SPECIALIZED, (*FORMER_REVIEWERS, *answers.REVIEW_SKILLS))
+        self.assertEqual(answers.SAME_REVIEW, dict(zip(FORMER_REVIEWERS, answers.REVIEW_SKILLS)))
+        self.assertEqual(schema.choices["name"], answers.SPECIALIZED)
 
-        for value in (*answers.VERDICTS, *answers.SPECIALIZED):
+        for value in (*answers.VERDICTS, *answers.REVIEW_SKILLS):
             self.assertIn(value, role)
+
+        for value in FORMER_REVIEWERS:
+            self.assertNotIn(value, role)
 
 
 class DocumentationTests(unittest.TestCase):
@@ -749,19 +783,19 @@ class DocumentationTests(unittest.TestCase):
         skill = self.read("core/skills/second-ai/SKILL.md")
         description = skill.split("\n", 3)[2]
 
-        self.assertIn("each architecture proposal beside the `architecture-reviewer`", description)
+        self.assertIn("each architecture proposal beside the `architect-reviewer`", description)
 
-        for part in ("## Each architecture review", "One run per cycle of the `architecture-reviewer`, started in the background at the "
+        for part in ("## Each architecture review", "One run per cycle of the `architect-reviewer`, started in the background at the "
                      "same time and never instead of it", "the decision to make and the scope", "exactly as given to the "
-                     "`architecture-reviewer`", "preference among the options", "(mode 0700)", "run --kind architecture",
+                     "`architect-reviewer`", "preference among the options", "(mode 0700)", "run --kind architecture",
                      "without `--base`", "no branch is created and no decision record is written meanwhile",
                      "Remove the brief, the proposal file, the findings file and their directory once the run returns",
                      "Remove the brief, the findings file and their directory once the run returns",
                      "neither holds secrets or real personal data: when the proposal contains any, replace them with synthetic "
-                     "values in both copies, the one given to the `architecture-reviewer` and the file, or do not run and report "
+                     "values in both copies, the one given to the `architect-reviewer` and the file, or do not run and report "
                      "the reason", "6. Architecture, Review or Testing `not_run` with the reason `no_consent`",
                      "one text and one line cover every kind", "both verdicts side by side",
-                     "marked as the `architecture-reviewer`'s, the second AI's or both", "a divergences section",
+                     "marked as the `architect-reviewer`'s, the second AI's or both", "a divergences section",
                      "your decision on each finding that only the second AI raised, with its reason",
                      "go back to the `architect` before the owner", "is not an approval, and only the owner decides",
                      '"architecture second validation did not run: <reason>"', "it never blocks", "ask the user before each run, of any kind",
@@ -793,7 +827,7 @@ class DocumentationTests(unittest.TestCase):
                      "at most 2 MiB for a review and 3 MiB for an architecture review", "`--proposal` (architecture only, required)",
                      "| Codex | yes | Architecture, Review, Testing |", "the same line covers every kind",
                      "refused by a toolkit older than this one", "whichever AI the Architecture line names",
-                     "replaces them with synthetic values in both copies, the one the `architecture-reviewer` gets and the file, "
+                     "replaces them with synthetic values in both copies, the one the `architect-reviewer` gets and the file, "
                      "or does not run", "the main agent removes that directory once the run returns",
                      "it asks you before each run of any kind"):
             self.assertIn(part, guide)

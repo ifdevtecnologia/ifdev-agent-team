@@ -764,8 +764,7 @@ class DocumentationTests(unittest.TestCase):
         skill = self.read("core/skills/second-ai/SKILL.md")
         section = skill.split("\n## Each Testing cycle\n", 1)[1].split("\n## ", 1)[0]
 
-        for part in ("only when the `qa` agent runs", "after the `reviewer` and the specialized reviewers have no material "
-                     "findings left", "before the `qa` agent starts", "only the objective", "--criteria <file>",
+        for part in ("only when the `qa` agent runs", "after the Reviewer's runs have no material findings left", "before the `qa` agent starts", "only the objective", "--criteria <file>",
                      "run --kind testing", "--base <default branch>", "without `--previous`",
                      "Do not change the working tree until it returns", "(mode 0700)", "writes no test",
                      "never replaces a result or a check of the `qa` agent", "per criterion",
@@ -784,8 +783,8 @@ class DocumentationTests(unittest.TestCase):
         self.assertNotIn("foreground", skill)
         # F22: merging with a reviewer's findings is for a review or an architecture review.
         using = skill.split("\n## Using the result\n", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("For a review or an architecture review, merge them with the `reviewer`'s or the "
-                      "`architecture-reviewer`'s", using)
+        self.assertIn("For a review or an architecture review, merge them with the Reviewer's or the "
+                      "`architect-reviewer`'s", using)
         self.assertIn("a Testing cycle follows its own section", using)
         self.assertNotRegex(skill, r"(?i)process[- ]metrics")
 
