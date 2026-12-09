@@ -79,6 +79,18 @@ def git_out(args: list[str], cwd: Path) -> str:
     return subprocess.run(["git", *args], cwd=cwd, env=isolated_git_env(cwd), capture_output=True, text=True, check=True).stdout
 
 
+def pointer_agents_of(agents: set[str]) -> list[str]:
+    """The agents of POINTER_AGENTS among <agents>, in its order: the isolation counts only the agent files installed."""
+    return [name for name in isolate.POINTER_AGENTS if name in agents]
+
+
+def head_agents() -> set[str]:
+    """The agents the committed toolkit generates for Claude Code."""
+    listing = git_out(["ls-tree", "--name-only", "HEAD", "dist/claude/agents/"], REPO_ROOT)
+
+    return {Path(rel).stem for rel in listing.split()}
+
+
 def commit_exists(revision: str) -> bool:
     result = subprocess.run(["git", "-C", str(REPO_ROOT), "cat-file", "-e", f"{revision}^{{commit}}"],
                             env=isolated_git_env(REPO_ROOT), capture_output=True, check=False)
@@ -251,9 +263,14 @@ class ToolkitTests(BenchTestCase):
         links = [p for p in claude.rglob("*") if p.is_symlink()]
         self.assertTrue(links)
         self.assertFalse([p for p in links if "/benchmark/" in os.path.realpath(p)])
-        # The instrument is gone from what the agent loads, and only removals were made.
+        # The instrument is gone from what the agent loads, and only removals were made. Issue #148 (AC-S6.1): over an
+        # export of HEAD, the pointer of every installed agent is counted once, and an agent of POINTER_AGENTS that HEAD
+        # does not install (a paired reviewer before the switch) is not counted.
+        counted = pointer_agents_of(head_agents())
         self.assertEqual(treatment["instrument"], "removed")
-        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1] * (3 + len(isolate.POINTER_AGENTS)))
+        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1] * (3 + len(counted)))
+        self.assertEqual([entry["path"] for entry in treatment["removed"][3:]], [f".claude/agents/{name}.md" for name in counted])
+        self.assertTrue(counted)
         self.assertFalse(os.path.lexists(claude / "skills" / "process-metrics"))
         self.assertFalse((run_root / "toolkit" / "core" / "skills" / "process-metrics").exists())
         self.assertEqual(mentions(claude), [])
@@ -266,7 +283,7 @@ class ToolkitTests(BenchTestCase):
                 self.assertTrue(only_removals(installed, treated))
 
         # Each agent loses its pointer paragraph and nothing else.
-        for name in isolate.POINTER_AGENTS:
+        for name in counted:
             with self.subTest(agent=name):
                 installed = git_out(["show", f"HEAD:dist/claude/agents/{name}.md"], REPO_ROOT)
                 treated = (claude / "agents" / f"{name}.md").read_text(encoding="utf-8")
@@ -296,8 +313,9 @@ class ToolkitTests(BenchTestCase):
         treatment = isolate.remove_instrument(run_root)
 
         claude = run_root / "home" / ".claude"
+        generated = {path.stem for path in (REPO_ROOT / "dist/claude/agents").glob("*.md")}
         self.assertEqual(treatment["instrument"], "removed")
-        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1] * (3 + len(isolate.POINTER_AGENTS)))
+        self.assertEqual([entry["count"] for entry in treatment["removed"]], [1] * (3 + len(pointer_agents_of(generated))))
         self.assertTrue((claude / "skills" / "delivery" / "SKILL.md").is_file())
         self.assertIn("Monitor tool", (claude / "agents" / "dev.md").read_text(encoding="utf-8"))
         self.assertEqual(mentions(claude), [])
@@ -387,8 +405,7 @@ class InstrumentTests(BenchTestCase):
             (".claude/CLAUDE.md", "paragraph", 1),
             (".claude/CLAUDE.md", "skill_list_item", 1),
             (".claude/rules/git-workflow.md", "bullet", 1),
-            # A toolkit before the estimation step: no agent points to it.
-            *((path, rule, 0) for path, rule in POINTER_ENTRIES),
+            # This toolkit installs no agent, so no pointer is counted.
         ])
         self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", e["removed_sha256"]) for e in treatment["removed"][:3]))
         self.assertEqual(sorted(treatment["loaded_sha256"]), ["CLAUDE.md", "rules/git-workflow.md", "skills/other/SKILL.md"])
@@ -401,7 +418,7 @@ class InstrumentTests(BenchTestCase):
 
         claude = run_root / "home" / ".claude"
         self.assertEqual(treatment["instrument"], "absent")
-        self.assertEqual([e["count"] for e in treatment["removed"]], [0] * (3 + len(isolate.POINTER_AGENTS)))
+        self.assertEqual([e["count"] for e in treatment["removed"]], [0] * 3)
         self.assertEqual({e["removed_sha256"] for e in treatment["removed"]}, {None})
         self.assertEqual((claude / "CLAUDE.md").read_bytes(), CLAUDE_BEFORE.encode())
         self.assertEqual((claude / "rules" / "git-workflow.md").read_bytes(), WORKFLOW_BEFORE.encode())
@@ -424,7 +441,7 @@ class InstrumentTests(BenchTestCase):
             "fragments installed without the skill": ({"skill": False}, "unexpected process-metrics layout"),
             "a duplicated fragment with the skill installed": (
                 {"claude": CLAUDE_WITH_INSTRUMENT.replace("## Reporting", "**Process metrics.** Again.\n\n## Reporting")},
-                r"unexpected process-metrics layout: skill installed, fragment counts \[2, 1, 1, 0, ",
+                r"unexpected process-metrics layout: skill installed, fragment counts \[2, 1, 1\]",
             ),
             "a file at the skill's path": (
                 {"skill": False, "extra_install": 'echo skill > "$config/skills/process-metrics"\n'},
@@ -462,6 +479,69 @@ class InstrumentTests(BenchTestCase):
                 self.assertEqual((claude / "agents" / f"{name}.md").read_bytes(), AGENT_BEFORE.encode())
 
         self.assertEqual(mentions(claude), [])
+
+    def test_issue_148_ac46_only_the_installed_agents_are_counted(self) -> None:
+        # Decision record 0011: before the switch the generated reviewers are not installed; after it, the reviewer
+        # family they replace is not. Either way every installed agent loses its pointer and no other agent is counted.
+        paired = ("architect-reviewer", "dev-reviewer")
+        retired = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer",
+                   "api-reviewer")
+        self.assertLessEqual(set(paired) | set(retired), set(isolate.POINTER_AGENTS))
+
+        for label, missing in (("before the switch", paired), ("after the switch", retired)):
+            with self.subTest(label):
+                installed = tuple(name for name in isolate.POINTER_AGENTS if name not in missing)
+                repo, sha = self.toolkit(extra_files=self.pointer_agents(names=installed))
+
+                run_root, _, treatment = self.prepare(repo, sha)
+
+                claude = run_root / "home" / ".claude"
+                self.assertEqual(treatment["instrument"], "removed")
+                self.assertEqual([(e["path"], e["rule"], e["count"]) for e in treatment["removed"][3:]],
+                                 [(f".claude/agents/{name}.md", "estimation_pointer", 1) for name in installed])
+
+                for name in installed:
+                    self.assertEqual((claude / "agents" / f"{name}.md").read_bytes(), AGENT_BEFORE.encode())
+
+                for name in missing:
+                    self.assertFalse(os.path.lexists(claude / "agents" / f"{name}.md"))
+
+                self.assertEqual(mentions(claude), [])
+
+    def test_issue_148_ac46_an_installed_agent_without_its_pointer_still_fails_closed(self) -> None:
+        # A missing agent is not a zero, but an installed one is counted even when it cannot be read as text.
+        some = tuple(name for name in isolate.POINTER_AGENTS if name != "dev-reviewer")
+        cases = {
+            "an installed generated reviewer without the pointer": (
+                self.pointer_agents(names=some) | {"agents/dev-reviewer.md": AGENT_BEFORE}, ""),
+            "a dangling link in place of a generated reviewer": (
+                self.pointer_agents(names=some), 'ln -s "$toolkit/agents/none.md" "$config/agents/dev-reviewer.md"\n'),
+        }
+
+        for name, (agents, install) in cases.items():
+            with self.subTest(name=name):
+                repo, sha = self.toolkit(extra_files=agents, extra_install=install)
+
+                with self.assertRaisesRegex(isolate.IsolationError, r"unexpected process-metrics layout: skill installed, "
+                                            r"fragment counts \[1, 1, 1, (1, )*0, "):
+                    self.prepare(repo, sha)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can search any directory")
+    def test_issue_148_an_agent_that_cannot_be_looked_up_fails_closed(self) -> None:
+        # Review F1: only a missing agent is skipped; one behind a directory that cannot be searched is not absent.
+        repo, sha = self.toolkit(extra_files=self.pointer_agents(), extra_install='chmod 000 "$config/agents"\n')
+        self.addCleanup(self.restore_searchable)
+
+        with self.assertRaisesRegex(isolate.IsolationError, r"\.claude/agents/analyst\.md cannot be looked up"):
+            self.prepare(repo, sha)
+
+    def restore_searchable(self) -> None:
+        """Lets the cleanup remove the run directories after a test that made one of them unsearchable."""
+        for run_root in self.runs_dir.iterdir():
+            agents = run_root / "home" / ".claude" / "agents"
+
+            if agents.is_dir():
+                agents.chmod(0o700)
 
     def test_a_toolkit_before_the_architect_pointer_is_accepted(self) -> None:
         # #112: the architect's pointer came after the estimation step, so a toolkit in between has the others only.

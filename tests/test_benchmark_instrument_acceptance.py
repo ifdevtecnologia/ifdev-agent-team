@@ -156,7 +156,9 @@ class InstrumentAcceptanceTests(BenchTestCase):
                     (".claude/CLAUDE.md", "paragraph", 1),
                     (".claude/CLAUDE.md", "skill_list_item", 1),
                     (".claude/rules/git-workflow.md", "bullet", 1),
-                    *((f".claude/agents/{name}.md", "estimation_pointer", 1) for name in POINTER_AGENTS),
+                    # Only the agents the toolkit installs are counted (issue #148).
+                    *((f".claude/agents/{name}.md", "estimation_pointer", 1) for name in POINTER_AGENTS
+                      if (REPO_ROOT / f"dist/claude/agents/{name}.md").is_file()),
                 ])
                 self.assertIn("CLAUDE.md", treatment["loaded_sha256"])
                 self.assertNotIn("skills/process-metrics/SKILL.md", treatment["loaded_sha256"])

@@ -44,13 +44,17 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 INSTRUMENT_SKILL = Path(".claude/skills/process-metrics")
 INSTRUMENT_TOKEN = re.compile(r"process[- ]metrics", re.IGNORECASE)
 # Agents whose definition points to the instrument's estimation step (#78, #79): one paragraph each, absent from
-# toolkits before that step.
+# toolkits before that step. The reviewers generated from a role's source (decision record 0011) are listed before a
+# toolkit installs them, and retired agents stay for the toolkits that still install them: only the agent files a
+# toolkit installs are counted.
 POINTER_AGENTS = (
     "analyst",
     "api-reviewer",
     "architect",
+    "architect-reviewer",
     "db-reviewer",
     "dev",
+    "dev-reviewer",
     "devops",
     "performance-reviewer",
     "po",
@@ -322,13 +326,31 @@ def _remove_instrument_skill(run_root: Path, home: Path) -> bool:
     raise IsolationError(f"{INSTRUMENT_SKILL} is neither a link into the toolkit export nor a directory")
 
 
+def _is_installed(path: Path, rel: str) -> bool:
+    """Whether <path> exists, a dangling link included. Only a missing entry is False: any other error of the
+    lookup (a directory that cannot be searched, a name too long) raises IsolationError, so an unreadable agent is
+    never taken for an absent one."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise IsolationError(f"{rel} cannot be looked up: {error.strerror}") from error
+
+    return True
+
+
 def _remove_instrument_text(run_root: Path, home: Path) -> list[dict[str, object]]:
     """Removes the instrument's fragments from the loaded files, editing the resolved file only
-    inside the run root and only when it is a regular file with a single link. Missing files count
-    as zero removals."""
+    inside the run root and only when it is a regular file with a single link. A missing instruction
+    file counts as zero removals; a missing agent file is not counted at all, since each toolkit
+    installs only some of POINTER_AGENTS. An agent file that cannot be looked up fails closed."""
     removed = []
 
     for rel, rule, fragment in INSTRUMENT_EDITS:
+        if rule == POINTER_RULE and not _is_installed(home / rel, rel):
+            continue
+
         target = (home / rel).resolve()
 
         if not _inside(target, run_root):
@@ -388,9 +410,9 @@ def _loaded_files(run_root: Path, config: Path) -> dict[str, Path]:
 
 
 def _unexpected_counts(removed: list[dict[str, object]], skill_removed: bool) -> bool:
-    """With the skill installed each instruction fragment is found exactly once and the agent pointers either all
-    once (a toolkit with the estimation step) or all never (an older one); a later pointer may also be missing from a
-    toolkit with the others. Without the skill nothing is found."""
+    """With the skill installed each instruction fragment is found exactly once and the pointers of the installed agents
+    either all once (a toolkit with the estimation step) or all never (an older one); a later pointer may also be
+    missing from a toolkit with the others. Without the skill nothing is found."""
     expected = 1 if skill_removed else 0
     fragments = [entry["count"] for entry in removed if entry["rule"] != POINTER_RULE]
     later_paths = {f".claude/agents/{name}.md" for name in LATER_POINTER_AGENTS}
