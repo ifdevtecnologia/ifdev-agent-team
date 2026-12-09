@@ -238,8 +238,24 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   validator refuse an addendum for a read-only role or a reviewer, the validator also an extra tool
   for one, and any mention of the
   process-metrics instrument in another skill or an addendum.
+- Fourteen hidden skills that hold each role's knowledge, installed for Claude Code
+  (`~/.claude/skills/<name>`) and Codex (`~/.agents/skills/<name>`), never invoked on their own: the
+  review skills `change-review`, `secure-code-review`, `privacy-review`, `db-review`, `api-review`,
+  `performance-review` and `ux-review` (each with its trigger, the sources, what to evaluate and the
+  findings to report), `architecture-review` and `design-review` (findings and a verdict), and
+  `product-metrics`, `visual-identity`, `devops`, `tech-writing` and `debugging`. A role run by
+  another AI sends the skill its role cites.
+- `scripts/context_budget.py` also reports the bytes of the `name` and `description` of every
+  installed skill, listed and hidden apart, and the baseline in `docs/development.md` has that table.
 
 ### Changed
+- The `reviewer`, the specialized reviewers and the `architecture-reviewer`, `designer`,
+  `metrics-analyst`, `devops`, `tech-writer` and `debugger` agents are shorter: their checklists, procedures and report contents
+  moved, unchanged, to the matching skill, which each one follows. The `po`, `analyst`, `architect`,
+  `ux`, `dev` and `qa` definitions gain a Knowledge section (the skills, rules and criteria of the
+  role) before their procedure; the `architect` and `ux` criteria moved out of their steps into it.
+  The global instructions keep one compact line per specialized review, with the same conditions,
+  naming its reviewer and its skill.
 - The main agent only orchestrates: it no longer implements, fixes or delivers. It runs the second
   AI's plan, starts each role with its hand-off, takes blocking questions to you, keeps the issue
   and the board, publishes the process records, verifies each role's claims with read-only evidence
@@ -407,6 +423,12 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     refresh the Codex copies of the `dev`, `devops` and `qa` agents. Until you do, the `dev` cannot
     read the skill its delivery invocation names. If your project's instructions expect the main
     agent to implement or deliver, a delivery invocation of the `dev` now does it.
+12. Rerun `./scripts/install.sh` to link the fourteen new role skills for each installed target and to
+    refresh the Codex copies of every agent. Until you do, an agent cites a skill that is not installed
+    and works without its checklist. A personal skill already installed under one of the new names (for
+    example `~/.claude/skills/devops`) is moved to the backup directory on reinstall; `--dry-run` lists it
+    as a backup first, so rename it and restore it from the backup. The agents read the installed global
+    copy by path; rename a project skill with the same name to avoid confusion.
 
 ## 0.2.0 - 2026-11-12
 

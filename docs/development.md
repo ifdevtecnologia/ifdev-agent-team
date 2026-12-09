@@ -17,7 +17,7 @@ Sources are tool-neutral and live in `core/`; files that only one tool needs liv
 
 The text in `core/` refers to rules, skills and roles by name ("the `testing` rule", "the `web-dev` skill", "the `reviewer` role"); each target's adapter and agent footer say where that tool finds them (for Claude Code, `~/.claude/rules/<name>.md` and `~/.claude/skills/<name>/SKILL.md`). Agents in `core/agents/` declare `read_only: true` or `false` instead of tool lists; each target maps it to its own permissions.
 
-Installed paths for the `claude` target (thirty-nine links):
+Installed paths for the `claude` target (fifty-three links):
 
 ```
 core/
@@ -37,6 +37,11 @@ core/
   skills/process-metrics/            -> ~/.claude/skills/process-metrics (with references/; process records on the issue)
   skills/second-ai/                  -> ~/.claude/skills/second-ai (flow of the second validation by another AI)
   skills/delivery/                   -> ~/.claude/skills/delivery (the Dev's delivery invocation; hidden, agents/openai.yaml)
+  skills/<role skill>/               -> ~/.claude/skills/<role skill> (the fourteen hidden skills of the roles' knowledge,
+                                        each with agents/openai.yaml and no references/: change-review, secure-code-review,
+                                        privacy-review, db-review, api-review, performance-review, ux-review,
+                                        architecture-review, design-review, product-metrics, visual-identity, devops,
+                                        tech-writing, debugging)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (reads and checks the toolkit settings file,
                                         decision record 0009; shared with codex; see docs/second-ai.md)
 second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (runtime of the second validation: check, which is
@@ -68,7 +73,7 @@ scripts/
   lib/seed_settings.py               creates ~/.config/ifdev-agent-team/config.md from config.example.md, only when absent
   agent-notify.sh                    -> ~/.claude/hooks/agent-notify.sh (shared cross-agent notifier)
   validate.sh, validate.py           static repository validation
-  context_budget.py                  estimate of the context loaded in every session (needs the dev dependency)
+  context_budget.py                  estimate of the context loaded in every session and of the skills' name + description bytes (needs the dev dependency)
 benchmark/                           benchmark harness of ADR 0001 (not installed; see benchmark/README.md)
 process-metrics/                     extractor of process-metrics v1 records and local transcripts into CSV files, and the monthly report
                                      of those files in English and Portuguese (not installed; imports the shared modules of ADR 0007
@@ -81,13 +86,13 @@ sonar-project.properties             SonarQube Cloud analysis settings
 .github/workflows/validate.yml       CI: lint, syntax, validator, tests with coverage and SonarQube Cloud
 ```
 
-Installed paths for the `codex` target (sixteen links and nineteen copies; the notify adapter and the `settings` and `second-ai` runtimes are shared with `claude`):
+Installed paths for the `codex` target (thirty links and nineteen copies; the notify adapter and the `settings` and `second-ai` runtimes are shared with `claude`):
 
 ```
 dist/codex/AGENTS.md                 -> ~/.codex/AGENTS.md (Codex adapter + core/instructions.md + the three rules)
 dist/codex/agents/<role>.toml        => ~/.codex/agents/<role>.toml (copied, not linked: Codex does not load a
                                         symlinked agent; one per role, nineteen; checksums in ~/.ifdev-ai-tools/copies)
-core/skills/<name>/                  -> ~/.agents/skills/<name> (the eleven skills; work-session and delivery have agents/openai.yaml)
+core/skills/<name>/                  -> ~/.agents/skills/<name> (the twenty-five skills; work-session, delivery and the fourteen role skills have agents/openai.yaml)
 scripts/agent-notify.sh              -> ~/.codex/notify/agent-notify.sh (shared notifier)
 targets/codex/notify/agent-notify-codex.sh -> ~/.codex/notify/agent-notify-codex.sh (shared with claude)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (shared with claude)
@@ -194,28 +199,38 @@ Moving skill procedures to `references/` shortened the skill entrypoints; no byt
 
 ### Always-loaded context baseline
 
-`python3 scripts/context_budget.py` (needs the pinned dev dependency) lists, per target, the files loaded in every session: for `claude`, the generated `dist/claude/CLAUDE.md` and each Markdown file under `core/rules/` (searched recursively) without a non-empty `paths` frontmatter key (rules with `paths` patterns are listed as on demand and not counted); for `codex`, the whole generated `dist/codex/AGENTS.md`, which already holds the rules. Tokens are **estimated** as `ceil(bytes / 4)`, a rough average for English Markdown, not a tokenizer count; the real number depends on the model's tokenizer.
+`python3 scripts/context_budget.py` (needs the pinned dev dependency) lists, per target, the files loaded in every session: for `claude`, the generated `dist/claude/CLAUDE.md` and each Markdown file under `core/rules/` (searched recursively) without a non-empty `paths` frontmatter key (rules with `paths` patterns are listed as on demand and not counted); for `codex`, the whole generated `dist/codex/AGENTS.md`, which already holds the rules; then the skills' `name` + `description` bytes, listed and hidden. Tokens are **estimated** as `ceil(bytes / 4)`, a rough average for English Markdown, not a tokenizer count; the real number depends on the model's tokenizer.
 
-Baseline at commit `2f555cc` (estimate):
+Baseline at commit `73d91ac` (estimate), on main, before the role skills of #143:
 
 `claude` target:
 
 | File | Bytes | ~Tokens |
 | --- | ---: | ---: |
-| `dist/claude/CLAUDE.md` | 15100 | 3775 |
-| `core/rules/engineering-principles.md` | 6717 | 1680 |
-| `core/rules/git-workflow.md` | 7500 | 1875 |
-| `core/rules/testing.md` | 7495 | 1874 |
-| **Total** | **36812** | **9203** |
+| `dist/claude/CLAUDE.md` | 17197 | 4300 |
+| `core/rules/engineering-principles.md` | 7263 | 1816 |
+| `core/rules/git-workflow.md` | 10832 | 2708 |
+| `core/rules/testing.md` | 7494 | 1874 |
+| **Total** | **42786** | **10697** |
 
 `codex` target:
 
 | File | Bytes | ~Tokens |
 | --- | ---: | ---: |
-| `dist/codex/AGENTS.md` | 37049 | 9263 |
-| **Total** | **37049** | **9263** |
+| `dist/codex/AGENTS.md` | 42778 | 10695 |
+| **Total** | **42778** | **10695** |
 
-No rule is on demand yet. Compare against this baseline before claiming a context saving. The baseline is checked by `tests/test_context_budget_acceptance.py`: adding a rule, giving one `paths` or adding a target changes the always-loaded files and needs a new baseline here.
+Installed skills, `name` + `description` (both targets):
+
+| Skills | Bytes | ~Tokens |
+| --- | ---: | ---: |
+| listed (9) | 4300 | 1075 |
+| hidden (2) | 465 | 117 |
+| **total (11)** | **4765** | **1192** |
+
+The script also sums the `name` and `description` of every skill in `core/skills/`, which both targets install: a listed skill's pair is what a tool shows the model in every session, while a hidden skill (`disable-model-invocation: true`) is not listed and its role reads it by path. Hidden role skills therefore add to the total but not to the listed bytes.
+
+No rule is on demand yet. Compare against this baseline before claiming a context saving. The baseline is checked by `tests/test_context_budget_acceptance.py`: adding a rule, giving one `paths` or adding a target changes the always-loaded files and needs a new baseline here, and the skills table is compared with the script at the same commit.
 
 ### Scoped project rules
 

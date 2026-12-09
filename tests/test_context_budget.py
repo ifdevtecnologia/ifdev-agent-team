@@ -105,6 +105,37 @@ class ContextBudgetTest(unittest.TestCase):
         self.assertRegex(claude, r"\n\s+8\s+2\s+total\n")
         self.assertRegex(codex, r"\n\s+12\s+3\s+dist/codex/AGENTS.md\n\s+12\s+3\s+total\n")
 
+    def write_skill(self, name: str, frontmatter: str) -> None:
+        (self.root / "core/skills" / name).mkdir(parents=True)
+        self.write(f"core/skills/{name}/SKILL.md", f"---\n{frontmatter}\n---\n\n# Body not counted\n")
+
+    def test_skills_count_name_and_description_bytes_and_split_hidden_ones(self) -> None:
+        # Issue #143, AC35: the name + description of each skill, hidden ones apart.
+        self.write_skill("listed", "name: listed\ndescription: Synthetic é.")
+        self.write_skill("hidden", "name: hidden\ndescription: Read by a role.\ndisable-model-invocation: true")
+        self.write_skill("broken", "name: [unclosed")
+        self.write_skill("no-description", "name: no-description")
+
+        skills = context_budget.skill_descriptions(self.root)
+
+        self.assertEqual(
+            skills,
+            [("broken", 0, False), ("hidden", 6 + 15, True), ("listed", 6 + 13, False), ("no-description", 14, False)],
+        )
+        output = context_budget.render_skills(skills)
+        self.assertRegex(output, r"\n\s+33\s+9\s+listed \(3\)\n\s+21\s+6\s+hidden \(1\)\n\s+54\s+14\s+total \(4\)$")
+
+    def test_report_adds_the_skills_only_when_the_skills_directory_exists(self) -> None:
+        self.write("dist/claude/CLAUDE.md", "x" * 8)
+
+        self.assertNotIn("Skills:", context_budget.report(self.root))
+
+        self.write_skill("one", "name: one\ndescription: Abc.")
+        report = context_budget.report(self.root)
+
+        self.assertTrue(report.startswith("Target: claude\n"))
+        self.assertRegex(report, r"\n\nSkills: [^\n]+\n[^\n]+\n\s+7\s+2\s+listed \(1\)\n\s+0\s+0\s+hidden \(0\)\n\s+7\s+2\s+total \(1\)$")
+
     def test_report_without_any_generated_target_says_so(self) -> None:
         self.assertIn("No generated entry point found", context_budget.report(self.root))
 

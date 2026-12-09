@@ -74,7 +74,7 @@ Template: [`.claude/agents/domain-reviewer.md`](templates/project/.claude/agents
 
 A Claude Code project skill is a directory `.claude/skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`. Use one for a repeatable project procedure (for example generating API clients or a release checklist), and keep phase-specific detail in `references/` files linked from `SKILL.md`, like the global skills do.
 
-When a project skill and a global skill share a name, Claude Code runs the **global** one. Do not try to override `verify-changes`, `delivery` or a stack skill by copying it into the project, and do not reuse a global skill's name (`verify-changes`, `work-session`, `safe-refactor`, `e2e-testing`, `process-metrics`, `second-ai`, `delivery` and the stack skills). Give your skill a new name, or put the project-specific part in a rule that the global skill already reads.
+When a project skill and a global skill share a name, Claude Code runs the **global** one. Do not try to override `verify-changes`, `delivery` or a stack skill by copying it into the project, and do not reuse a global skill's name (`verify-changes`, `work-session`, `safe-refactor`, `e2e-testing`, `process-metrics`, `second-ai`, `delivery`, the stack skills and the role skills `change-review`, `secure-code-review`, `privacy-review`, `db-review`, `api-review`, `performance-review`, `ux-review`, `architecture-review`, `design-review`, `product-metrics`, `visual-identity`, `devops`, `tech-writing` and `debugging`). Give your skill a new name, or put the project-specific part in a rule that the global skill already reads.
 
 ## Overriding or switching off a global default
 

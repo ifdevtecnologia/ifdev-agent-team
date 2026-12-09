@@ -10,6 +10,10 @@ Reported per target whose generated entry point exists:
 - codex: the generated `dist/codex/AGENTS.md`, which already holds the rules (Codex has no rules
   directory or on-demand rules).
 
+Also reported, when `core/skills/` exists: the bytes of the `name` plus the `description` of every skill, which both
+targets install. A listed skill's pair is what a tool shows the model in every session; a hidden skill
+(`disable-model-invocation: true`) is not listed, and its role reads it by path.
+
 Estimation method: tokens = ceil(bytes / BYTES_PER_TOKEN), with 4 bytes per token as a rough
 average for English Markdown. This is an estimate, not a tokenizer count; the real number depends
 on the model's tokenizer and the text.
@@ -27,6 +31,8 @@ BYTES_PER_TOKEN = 4
 ENTRY_POINT = "dist/claude/CLAUDE.md"
 CODEX_ENTRY_POINT = "dist/codex/AGENTS.md"
 RULES_DIR = "core/rules"
+SKILLS_DIR = "core/skills"
+HIDDEN_KEY = "disable-model-invocation"
 
 
 def estimate_tokens(size: int) -> int:
@@ -58,14 +64,46 @@ def classify_codex(root: Path) -> tuple[list[tuple[str, int]], list[tuple[str, i
 TARGETS = (("claude", ENTRY_POINT, classify), ("codex", CODEX_ENTRY_POINT, classify_codex))
 
 
+def skill_descriptions(root: Path) -> list[tuple[str, int, bool]]:
+    """(skill directory, bytes of its `name` plus its `description`, hidden) for each `core/skills/<name>/SKILL.md`.
+    A value that is missing or not a string counts as empty."""
+    skills = []
+    for path in sorted((root / SKILLS_DIR).glob("*/SKILL.md")):
+        text = path.read_text(encoding="utf-8")
+        fields = (parse_frontmatter("", text, Report()) if text.startswith("---") else None) or {}
+        size = sum(len(value.encode("utf-8")) for value in (fields.get("name"), fields.get("description")) if isinstance(value, str))
+        skills.append((path.parent.name, size, fields.get(HIDDEN_KEY) is True))
+    return skills
+
+
+def render_skills(skills: list[tuple[str, int, bool]]) -> str:
+    groups = (
+        ("listed", [size for _, size, hidden in skills if not hidden]),
+        ("hidden", [size for _, size, hidden in skills if hidden]),
+        ("total", [size for _, size, _ in skills]),
+    )
+    lines = [
+        "Skills: `name` + `description` of each installed skill (both targets; hidden skills are not listed)",
+        f"{'bytes':>8} {'~tokens':>8}  skills",
+    ]
+    lines += [f"{sum(sizes):>8} {estimate_tokens(sum(sizes)):>8}  {label} ({len(sizes)})" for label, sizes in groups]
+    return "\n".join(lines)
+
+
 def report(root: Path) -> str:
-    """The render of every target whose generated entry point exists, each under a `Target:` line."""
+    """The render of every target whose generated entry point exists, each under a `Target:` line, then the skills."""
     sections = [
         f"Target: {name}\n{render(*classify_target(root))}"
         for name, entry_point, classify_target in TARGETS
         if (root / entry_point).is_file()
     ]
-    return "\n\n".join(sections) or "No generated entry point found; run python3 scripts/build_targets.py"
+    if not sections:
+        return "No generated entry point found; run python3 scripts/build_targets.py"
+
+    if (root / SKILLS_DIR).is_dir():
+        sections.append(render_skills(skill_descriptions(root)))
+
+    return "\n\n".join(sections)
 
 
 def render(always: list[tuple[str, int]], on_demand: list[tuple[str, int]]) -> str:

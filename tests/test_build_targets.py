@@ -422,7 +422,66 @@ for _agent, (_pointer, _heading) in POINTERS.items():
         *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
         (f"\n\n## {_heading}\n", f"\n\n{_pointer}\n\n## {_heading}\n"),
     )
-ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS)
+# Issue #143: one compact trigger line per review skill replaces the specialized reviewer criteria, whose full text
+# moved to the skills; the hidden role skills stay out of the global skills list.
+ISSUE_143_INSTRUCTIONS = (
+    (
+        (
+            "5. **Reviewer**: the `reviewer` agent reviews the actual diff, read-only, including its conformance to the "
+            "confirmed architecture decision when the Architect ran. Specialized reviewers run alongside it, each in its "
+            "own fresh context, only when the diff meets their criterion (state which ran, or why none did, in the "
+            "report):\n"
+            "   - `ux-reviewer` when the diff changes a user interface: screens, components, layout, styles, user-facing "
+            "text or navigation in any client; it also checks the implementation against the confirmed design when the "
+            "UX designer ran.\n"
+            "   - `security-reviewer` when the diff touches authentication or sessions, authorization or data-access "
+            "rules (server checks, database policies or grants), secrets or tokens, native or platform permissions, "
+            "backup or transfer configuration, or adds or upgrades a dependency.\n"
+            "   - `api-reviewer` when the diff adds or changes a contract consumed outside its deployable unit or "
+            "published (cross-service endpoints and events, webhooks, public interfaces of libraries or SDKs) or an "
+            "integration with an external provider; internal contracts between modules stay with the Reviewer.\n"
+            "   - `privacy-reviewer` when the diff collects, stores, displays, shares, exports or deletes personal data, "
+            "or changes consent, retention, analytics or third-party data flows.\n"
+            "   - `db-reviewer` when the diff alters the schema, migrations, database functions, triggers, access "
+            "policies or grants, or adds queries over large or growing tables.\n"
+            "   - `performance-reviewer` when the diff touches a hot path, handles large or growing data, adds network "
+            "or database calls in loops or per item, changes caching or concurrency, adds heavy client dependencies, "
+            "or the acceptance criteria set a performance target.\n"
+        ),
+        (
+            "5. **Reviewer**: the `reviewer` agent reviews the actual diff, read-only, with the `change-review` skill, "
+            "including its conformance to the confirmed architecture decision when the Architect ran. Specialized "
+            "reviewers run alongside it, each in its own fresh context with its review skill, only when the diff meets "
+            "its trigger (state which ran, or why none did, in the report):\n"
+            "   - `ux-reviewer` (`ux-review`): a user interface in any client (screens, components, layout, styles, "
+            "user-facing text, navigation), checked against the confirmed design when the UX designer ran.\n"
+            "   - `security-reviewer` (`secure-code-review`): authentication, sessions, authorization or data-access rules "
+            "(server checks, database policies, grants), secrets, tokens, native or platform permissions, backup or "
+            "transfer configuration, a new or upgraded dependency.\n"
+            "   - `api-reviewer` (`api-review`): an added or changed contract consumed outside its deployable unit or "
+            "published (cross-service endpoints and events, webhooks, public library or SDK interfaces) or external "
+            "provider integration; internal module contracts stay with the Reviewer.\n"
+            "   - `privacy-reviewer` (`privacy-review`): collecting, storing, displaying, sharing, exporting or deleting "
+            "personal data; consent, retention, analytics or third-party data flows.\n"
+            "   - `db-reviewer` (`db-review`): schema changes, migrations, database functions, triggers, access "
+            "policies or grants, or added queries over large or growing tables.\n"
+            "   - `performance-reviewer` (`performance-review`): a hot path, large or growing data, network or database "
+            "calls in loops or per item, changed caching or concurrency, added heavy client dependencies, or a "
+            "performance target in the acceptance criteria.\n"
+        ),
+    ),
+)
+ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS, *ISSUE_143_INSTRUCTIONS)
+# Issue #143: these agents became lean or gained a Knowledge section, so their bodies are no longer compared with the
+# files before decision record 0004: tests/test_role_knowledge_skills.py checks that every line of each agent before
+# that slice is still in the agent or in the skill it follows, and `build_targets.py --check` (FreshnessTest) that
+# dist/ is generated from core/. Their listed edits must still apply to the old files once each. The
+# architecture-reviewer, added after 0004, never had an old body to compare; it is listed for the same reason.
+AGENTS_RESTRUCTURED_BY_ISSUE_143 = {
+    "analyst.md", "api-reviewer.md", "architect.md", "architecture-reviewer.md", "db-reviewer.md", "debugger.md",
+    "designer.md", "dev.md", "devops.md", "metrics-analyst.md", "performance-reviewer.md", "po.md",
+    "privacy-reviewer.md", "qa.md", "reviewer.md", "security-reviewer.md", "tech-writer.md", "ux-reviewer.md", "ux.md",
+}
 # Issue #141: the roles that write files leave their delivery to a `dev` delivery invocation.
 for _agent in ("designer", "metrics-analyst", "po", "tech-writer", "ux"):
     ISSUE_141_AGENTS[f"agents/{_agent}.md"] = (
@@ -505,6 +564,8 @@ class GoldenTest(unittest.TestCase):
 
     def test_bodies_differ_from_the_old_files_only_by_the_listed_wording_edits(self) -> None:
         names = ["CLAUDE.md", *(f"agents/{name}" for name in self.old_agents)]
+        # Issue #143: every generated agent is excluded explicitly; only CLAUDE.md keeps the body comparison.
+        self.assertEqual(AGENTS_RESTRUCTURED_BY_ISSUE_143, {p.name for p in (REPO_ROOT / "dist/claude/agents").iterdir()})
         unused = {pattern for pattern, _ in NEUTRAL_WORDING}
         for rel in names:
             with self.subTest(file=rel):
@@ -516,6 +577,8 @@ class GoldenTest(unittest.TestCase):
                     body, count = re.subn(pattern, replacement, body)
                     if count:
                         unused.discard(pattern)
+                if Path(rel).name in AGENTS_RESTRUCTURED_BY_ISSUE_143:
+                    continue
                 self.assertEqual(self.generated_body(rel), edited_frontmatter(rel, head) + body)
         self.assertEqual(unused, set(), "wording edits that no file needs")
         self.assertEqual(set(ONE_OFF_WORDING) - set(names), set(), "one-off edits for files that are not generated")

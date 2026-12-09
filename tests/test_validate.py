@@ -562,6 +562,17 @@ class ManagedItemsTests(ValidatorTestCase):
         self.assert_reported(output, self.COMMON, "malformed MANAGED_ITEMS entry")
         self.assertEqual(output.count("malformed MANAGED_ITEMS entry"), 2, output)
 
+    def test_a_managed_skill_named_after_a_claude_code_built_in_fails(self) -> None:
+        # Issue #143: a personal skill named like a built-in command replaces it in Claude Code.
+        for name, destination in (("code-review", ".claude/skills"), ("security-review", ".agents/skills")):
+            with self.subTest(name=name):
+                original = (self.root / self.COMMON).read_text(encoding="utf-8")
+                self.replace(self.COMMON, f"|{destination}/delivery|", f"|{destination}/{name}|")
+                try:
+                    self.assert_fails_with(f"managed skill '{name}' would replace a Claude Code built-in command")
+                finally:
+                    (self.root / self.COMMON).write_text(original, encoding="utf-8")
+
     def test_missing_managed_items_array_fails(self) -> None:
         self.replace(self.COMMON, "MANAGED_ITEMS=(", "OTHER_ITEMS=(")
         self.assert_fails_with("MANAGED_ITEMS array not found")
