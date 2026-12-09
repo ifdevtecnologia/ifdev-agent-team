@@ -60,8 +60,26 @@ MANAGED = {
     ".local/share/ifdev-agent-team/settings": "settings",
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
+# Issue #143: the hidden skills that hold each role's knowledge (decision record 0011, decision 2).
+ROLE_SKILLS = (
+    "change-review",
+    "secure-code-review",
+    "privacy-review",
+    "db-review",
+    "api-review",
+    "performance-review",
+    "ux-review",
+    "architecture-review",
+    "design-review",
+    "product-metrics",
+    "visual-identity",
+    "devops",
+    "tech-writing",
+    "debugging",
+)
+MANAGED.update({f".claude/skills/{skill}": f"core/skills/{skill}" for skill in ROLE_SKILLS})
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architecture-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai"}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architecture-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai", *(f".claude/skills/{skill}" for skill in ROLE_SKILLS)}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",

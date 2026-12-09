@@ -696,10 +696,11 @@ class CodexArchitectureTests(CodexTestCase):
 
 
 class RoleDriftTests(unittest.TestCase):
-    """The role summary of the engine stays equal to the architecture-reviewer's own file (option (b)A of the
+    """The role summary of the engine stays equal to the architecture-reviewer's review skill (option (b)A of the
     decision)."""
 
-    AGENT = (REPO_ROOT / "core/agents/architecture-reviewer.md").read_text(encoding="utf-8")
+    # Issue #143: the checks, verdicts and findings of the role moved to the review skill its agent follows.
+    AGENT = (REPO_ROOT / "core/skills/architecture-review/SKILL.md").read_text(encoding="utf-8")
 
     def section(self, title: str) -> str:
         return self.AGENT.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0]

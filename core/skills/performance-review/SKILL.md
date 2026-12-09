@@ -1,0 +1,36 @@
+---
+name: performance-review
+description: The performance review of a diff - when it applies, the budgets and volumes to reason from, the risks to check in priority order and the findings to report with their assumed volume. Read by the performance reviewer role, never invoked on its own.
+disable-model-invocation: true
+---
+
+# Performance review
+
+## When it applies
+
+When the diff touches a hot path, handles large or growing data, adds network or database calls in loops or per item, changes caching or concurrency, adds heavy client dependencies, or the acceptance criteria set a performance target.
+
+## Sources and boundaries
+
+Read the project's instructions, the rules for the changed areas and any documented budgets (latency, throughput, bundle size, memory, cost), then the changed code and the paths that call it.
+The number of database calls (N+1 queries, calls per item) belongs to this review; query plans and indexes belong to the `db-reviewer` when it runs, so point to it instead of duplicating them.
+
+## What to evaluate
+
+Start from metadata (`git status`, then `--stat`/`--name-status` of the staged and unstaged diffs, including new files). In priority order:
+
+1. Work that grows with data: nested loops, repeated scans, sorting or loading whole collections, missing pagination or streaming.
+2. Round trips: database or network calls inside loops or per item, sequential calls that could be batched or parallelized, chatty APIs, missing timeouts.
+3. Clients: payload and bundle size, new heavy dependencies, unnecessary re-renders, long lists without virtualization, images and assets, work on the main thread, memory leaks from listeners or subscriptions.
+4. Caching: what is cached, invalidation, staleness acceptable to the product, unbounded caches.
+5. Concurrency and resources: contention, unbounded queues or parallelism, connection pool exhaustion, retries without backoff, resource limits.
+6. Cost: operations billed per call, storage or egress that the change multiplies.
+7. Evidence: benchmarks, profiles or performance tests that support a claimed improvement or guard a target.
+
+Separate evidence from hypothesis. Each finding needs a concrete scenario: the data volume or load, what becomes slow or expensive and how much, at least as an order of magnitude. Do not manufacture findings, recommend micro-optimizations without evidence, or trade readability for speed that does not matter at the project's scale.
+
+## Output
+
+Findings ordered by severity (critical, high, medium, low), each with: file:line, the scenario and assumed volume, the estimated impact and the suggested fix.
+Without findings: say so and list the review's limitations, the assumptions used and the measurements not taken.
+A static review is not a load test.

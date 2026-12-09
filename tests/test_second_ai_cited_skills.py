@@ -137,10 +137,11 @@ class CitedSkillTests(PhaseRunTestCase):
         self.assertLess(prompt.index("Definition of the role ux-reviewer"), prompt.index("The toolkit's web-dev skill"))
 
     def test_the_stack_skills_of_the_reviewers_are_sent(self) -> None:
-        # The reviewers cite their stack skills one by one, the only form a role run sends.
-        stacks = {"reviewer": ("flutter-dev", "web-dev", "supabase-dev", "java-spring-dev"),
-                  "security-reviewer": ("flutter-dev", "web-dev", "supabase-dev", "java-spring-dev"),
-                  "db-reviewer": ("supabase-dev", "java-spring-dev")}
+        # The reviewers cite their stack skills one by one, the only form a role run sends, and their review skill
+        # (issue #143).
+        stacks = {"reviewer": ("change-review", "flutter-dev", "web-dev", "supabase-dev", "java-spring-dev"),
+                  "security-reviewer": ("flutter-dev", "web-dev", "supabase-dev", "java-spring-dev", "secure-code-review"),
+                  "db-reviewer": ("supabase-dev", "java-spring-dev", "db-review")}
 
         for role, skills in stacks.items():
             with self.subTest(role=role):
@@ -155,10 +156,13 @@ class CitedSkillTests(PhaseRunTestCase):
                 for skill in skills:
                     self.assertIn(f"The toolkit's {skill} skill (the toolkit's instructions):", prompt)
 
-    def test_a_role_without_cited_skills_has_no_skill_in_its_prompt(self) -> None:
+    def test_a_role_sends_only_the_skills_it_cites(self) -> None:
+        # Issue #143: the privacy-reviewer cites only its review skill.
         self.assertEqual(self.role("privacy-reviewer")["status"], "done")
+        prompt = self.records()[0]["prompt"]
 
-        self.assertNotIn("<<<SKILL-", self.records()[0]["prompt"])
+        self.assertEqual(prompt.count("<<<SKILL-"), 1)
+        self.assertIn("The toolkit's privacy-review skill (the toolkit's instructions):", prompt)
 
 
 class UnusableSkillGateTests(PhaseRunTestCase):
@@ -196,7 +200,7 @@ class UnusableSkillGateTests(PhaseRunTestCase):
 
                 self.assertEqual((review["readiness"], review["reason"]), ("not_run", "role_definition_unusable"))
                 self.assert_not_run(self.role("ux-reviewer", patches=self.patches()), "role_definition_unusable")
-                # A role that cites no skill still runs.
+                # A role that does not cite the web-dev skill still runs.
                 self.assertEqual(self.role("privacy-reviewer", patches=self.patches())["status"], "done")
                 self.assertEqual(len(self.records()), 1)
 

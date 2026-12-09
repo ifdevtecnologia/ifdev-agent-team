@@ -28,6 +28,8 @@ except ModuleNotFoundError:  # Python < 3.11
 
 ROLE = "architecture-reviewer"
 CORE = REPO_ROOT / f"core/agents/{ROLE}.md"
+# Issue #143: the checks, findings and verdicts moved to the review skill the agent follows.
+SKILL = REPO_ROOT / "core/skills/architecture-review/SKILL.md"
 CLAUDE = REPO_ROOT / f"dist/claude/agents/{ROLE}.md"
 CODEX = REPO_ROOT / f"dist/codex/agents/{ROLE}.toml"
 INSTRUCTIONS = REPO_ROOT / "core/instructions.md"
@@ -73,6 +75,7 @@ class DefinitionTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.text = read(CORE)
+        self.skill = read(SKILL)
 
     def test_ac1_is_a_read_only_agent_named_after_its_file(self) -> None:
         frontmatter = self.text.split("---\n")[1]
@@ -82,14 +85,14 @@ class DefinitionTests(unittest.TestCase):
         self.assertIn("Read-only review.", section(self.text, "## Limits"))
 
     def test_ac1_reviews_the_proposal_without_the_requesters_opinion(self) -> None:
-        intro = flat(self.text[: self.text.index("## What to evaluate")])
+        intro = flat(self.text[: self.text.index("## How to work")])
 
         self.assertIn("Receive the `architect`'s proposal", intro)
         self.assertIn("the prompt should not carry the requester's or the owner's preference among the options", intro)
         self.assertIn("set it aside, say so in the report and judge only the proposal, the sources and the code", intro)
 
     def test_ac1_checks_every_area_of_the_criterion(self) -> None:
-        checks = flat(section(self.text, "## What to evaluate"))
+        checks = flat(section(self.skill, "## What to evaluate"))
 
         for phrase in (
             "the options compared are viable",
@@ -111,14 +114,14 @@ class DefinitionTests(unittest.TestCase):
                 self.assertIn(f"`{reviewer}`", checks)
 
     def test_ac2_findings_are_numbered_with_severity_excerpt_and_fix(self) -> None:
-        output = flat(section(self.text, "## Output"))
+        output = flat(section(self.skill, "## Output"))
 
         self.assertIn("numbered (F1, F2, ...) and ordered by severity (critical, high, medium, low)", output)
         self.assertIn("the excerpt of the proposal it concerns, quoted", output)
         self.assertIn("the suggested fix", output)
 
     def test_ac2_verdict_is_one_of_three(self) -> None:
-        verdict = flat(section(self.text, "## Output").split("**Verdict:**")[1])
+        verdict = flat(section(self.skill, "## Output").split("**Verdict:**")[1])
 
         self.assertIn("one of *approved*", verdict)
         self.assertIn("*approved with reservations*", verdict)
