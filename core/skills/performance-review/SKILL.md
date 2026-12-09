@@ -1,6 +1,6 @@
 ---
 name: performance-review
-description: The performance review of a diff - when it applies, the budgets and volumes to reason from, the risks to check in priority order and the findings to report with their assumed volume. Read by the performance reviewer role, never invoked on its own.
+description: The performance review of a diff - when it applies, the budgets and volumes to reason from, the risks to check in priority order and the findings to report with their assumed volume. Read by the Reviewer in a run of its own, never invoked on its own.
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ When the diff touches a hot path, handles large or growing data, adds network or
 ## Sources and boundaries
 
 Read the project's instructions, the rules for the changed areas and any documented budgets (latency, throughput, bundle size, memory, cost), then the changed code and the paths that call it.
-The number of database calls (N+1 queries, calls per item) belongs to this review; query plans and indexes belong to the `db-reviewer` when it runs, so point to it instead of duplicating them.
+The number of database calls (N+1 queries, calls per item) belongs to this review; query plans and indexes belong to the `db-review` skill when it runs, so point to it instead of duplicating them.
 
 ## What to evaluate
 
@@ -28,6 +28,10 @@ Start from metadata (`git status`, then `--stat`/`--name-status` of the staged a
 7. Evidence: benchmarks, profiles or performance tests that support a claimed improvement or guard a target.
 
 Separate evidence from hypothesis. Each finding needs a concrete scenario: the data volume or load, what becomes slow or expensive and how much, at least as an order of magnitude. Do not manufacture findings, recommend micro-optimizations without evidence, or trade readability for speed that does not matter at the project's scale.
+
+## Limits
+
+Do not run benchmarks, load tests or builds. If a measurement is needed, ask the main agent and describe the benchmark or profile and what it would prove. When the volumes are unknown, state the assumption you used.
 
 ## Output
 

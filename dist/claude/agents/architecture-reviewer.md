@@ -27,6 +27,6 @@ Review the proposal as the `architecture-review` skill describes, with the `engi
 
 ## Output
 
-The findings, specialized reviewers, open questions and verdict the `architecture-review` skill defines.
+The findings, review skills, open questions and verdict the `architecture-review` skill defines.
 
 In Claude Code, a named rule is `~/.claude/rules/<name>.md`, the global instructions are `~/.claude/CLAUDE.md`, the project's instructions are its `AGENTS.md` plus its `CLAUDE.md` and `.claude/` directory, and a named skill is used by reading `~/.claude/skills/<name>/SKILL.md`.

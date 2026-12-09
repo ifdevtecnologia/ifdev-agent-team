@@ -34,10 +34,13 @@ CLAUDE = REPO_ROOT / f"dist/claude/agents/{ROLE}.md"
 CODEX = REPO_ROOT / f"dist/codex/agents/{ROLE}.toml"
 INSTRUCTIONS = REPO_ROOT / "core/instructions.md"
 GENERATED_INSTRUCTIONS = (REPO_ROOT / "dist/claude/CLAUDE.md", REPO_ROOT / "dist/codex/AGENTS.md")
+# Issue #144 (AC29): the `architect-reviewer`, generated from the `architect`, takes this step with the skill.
+PAIR = "architect-reviewer"
 PLACEMENT = (
-    "Whenever it runs, the `architecture-reviewer` agent then reviews the proposal, read-only, given the proposal and"
-    " its context but not the requester's opinion, and returns numbered findings with a verdict (approved, approved"
-    " with reservations or redo); material findings go back to the `architect` before the decision goes to the owner."
+    "Whenever it runs, the `architect-reviewer` agent then reviews the proposal, read-only, with the `architecture-review`"
+    " skill, given the proposal and its context but not the requester's opinion, and returns numbered findings with a"
+    " verdict (approved, approved with reservations or redo); material findings go back to the `architect` before the"
+    " decision goes to the owner."
 )
 
 
@@ -103,15 +106,15 @@ class DefinitionTests(unittest.TestCase):
             "Risks, reversibility and migration",
             "Cost and performance",
             "Slicing: each step is small, independently verifiable",
-            "Specialized reviewers:",
+            "Review skills:",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, checks)
 
-        for reviewer in ("security-reviewer", "privacy-reviewer", "db-reviewer", "api-reviewer",
-                         "performance-reviewer", "ux-reviewer"):
-            with self.subTest(reviewer=reviewer):
-                self.assertIn(f"`{reviewer}`", checks)
+        # Issue #144: the review skills of the diff take the place of the specialized reviewers.
+        for skill in ("secure-code-review", "privacy-review", "db-review", "api-review", "performance-review", "ux-review"):
+            with self.subTest(skill=skill):
+                self.assertIn(f"`{skill}`", checks)
 
     def test_ac2_findings_are_numbered_with_severity_excerpt_and_fix(self) -> None:
         output = flat(section(self.skill, "## Output"))
@@ -172,6 +175,7 @@ class PlacementTests(unittest.TestCase):
         for name, step in steps.items():
             if name != "Architect":
                 with self.subTest(step=name):
+                    self.assertNotIn(PAIR, step)
                     self.assertNotIn(ROLE, step)
 
     def test_ac3_runs_in_a_fresh_context_and_is_a_global_agent(self) -> None:
@@ -179,7 +183,7 @@ class PlacementTests(unittest.TestCase):
 
         # Issue #141: every role runs in a fresh context, and the agent list keeps the names only.
         self.assertIn("Every role runs in its own fresh context.", instructions)
-        self.assertRegex(instructions, rf"- Global skills: [^\n]*Global agents: [^\n]*`architect`, `{ROLE}`, ")
+        self.assertRegex(instructions, rf"- Global skills: [^\n]*Global agents: [^\n]*`architect`, `{PAIR}`, ")
 
     def test_ac3_ac4_generated_instructions_carry_the_placement(self) -> None:
         for path in GENERATED_INSTRUCTIONS:

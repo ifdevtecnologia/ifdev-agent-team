@@ -476,7 +476,42 @@ ISSUE_143_INSTRUCTIONS = (
         ),
     ),
 )
-ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS, *ISSUE_143_INSTRUCTIONS)
+# Issue #144: the `dev-reviewer` and the `architect-reviewer` take the review and architecture review steps, the review
+# skills lose the agent names in their trigger lines, and the agent list names the two generated reviewers.
+ISSUE_144_INSTRUCTIONS = (
+    ("Every role runs in its own fresh context. The main agent only orchestrates (see **Main agent**).",
+     "Every role runs in its own fresh context. A reviewer gets neither the implementer's history nor the requester's "
+     "opinion, and no one approves their own work. The main agent only orchestrates (see **Main agent**)."),
+    ("its flagged items go to the `privacy-reviewer`.", "its flagged items go to the privacy review."),
+    ("Whenever it runs, the `architecture-reviewer` agent then reviews the proposal, read-only,",
+     "Whenever it runs, the `architect-reviewer` agent then reviews the proposal, read-only, with the "
+     "`architecture-review` skill,"),
+    ("5. **Reviewer**: the `reviewer` agent reviews the actual diff, read-only, with the `change-review` skill, including "
+     "its conformance to the confirmed architecture decision when the Architect ran. Specialized reviewers run alongside "
+     "it, each in its own fresh context with its review skill, only when the diff meets its trigger (state which ran, or "
+     "why none did, in the report):",
+     "5. **Reviewer**: the `dev-reviewer` agent reviews the actual diff, read-only, with the `change-review` skill, "
+     "including its conformance to the confirmed architecture decision when the Architect ran, then once per review "
+     "skill below whose trigger the diff meets, each in a fresh run (state which ran, or why none did, in the report):"),
+    ("   - `security-reviewer` (`secure-code-review`): ", "   - `secure-code-review`: "),
+    ("   - `api-reviewer` (`api-review`): ", "   - `api-review`: "),
+    ("   - `privacy-reviewer` (`privacy-review`): ", "   - `privacy-review`: "),
+    ("   - `db-reviewer` (`db-review`): ", "   - `db-review`: "),
+    ("   - `performance-reviewer` (`performance-review`): ", "   - `performance-review`: "),
+    ("When QA adds tests, the Reviewer reviews those test files before the delivery.",
+     "When QA adds tests, the `dev-reviewer` reviews those test files before the delivery."),
+    ("need at least the Reviewer and do not trigger the specialized reviewers (a typo fix",
+     "need at least the Reviewer and no other review skill (a typo fix"),
+    ("   - `ux-reviewer` (`ux-review`): a user interface", "   - `ux-review`, run by the `ux-reviewer` agent: a user interface"),
+    ("when the fix is not trivial, the role that raised the finding confirms it.",
+     "when the fix is not trivial, the role that raised the finding confirms it (for the `dev-reviewer`, with the same "
+     "review skill)."),
+    ("`analyst`, `architect`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, `devops`,",
+     "`analyst`, `architect`, `architect-reviewer`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, "
+     "`dev-reviewer`, `devops`,"),
+)
+ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS, *ISSUE_143_INSTRUCTIONS,
+                             *ISSUE_144_INSTRUCTIONS)
 # Issue #143: these agents became lean or gained a Knowledge section, so their bodies are no longer compared with the
 # files before decision record 0004: tests/test_role_knowledge_skills.py checks that every line of each agent before
 # that slice is still in the agent or in the skill it follows, and `build_targets.py --check` (FreshnessTest) that

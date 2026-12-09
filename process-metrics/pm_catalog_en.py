@@ -134,6 +134,7 @@ CATALOG = {
     "amount_invocations_transcript": "Measured invocations",
     "scope_all": "all roles",
     "scope_specialized": "specialized reviewers",
+    "scope_reviewer_origin": "reviewer and dev-reviewer",
     "table_eff_issue": "Efficiency per issue: actual over estimate, 1 = as estimated",
     "table_eff_role": "Efficiency per role: actual over estimate, 1 = as estimated",
     "table_eff_by_main": "Dev work by the main agent (declared time), outside the rows above",

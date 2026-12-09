@@ -53,6 +53,8 @@ EXTRACT = EXTRACTOR_DIR / "pm_extract.py"
 REPORT = EXTRACTOR_DIR / "pm_report.py"
 LANGUAGES = ("en", "pt-BR")
 GENERATED = ("dev-reviewer", "architect-reviewer")
+# The label of the M6 origin that holds the `reviewer` and the `dev-reviewer` (issue #144).
+REVIEWER_ORIGIN = "reviewer and dev-reviewer"
 M6 = "M6: improvements per reviewed issue"
 M7 = "M7: defects raised by reviewers"
 GP4 = "G-P4: findings of reviewers rejected as wrong"
@@ -173,16 +175,17 @@ class RecordsPipelineTests(ExtractorTestCase):
 
         report = self.run_report("report-mixed")
 
-        # Old data alone shows no generated reviewer anywhere in the report.
+        # Old data alone shows no generated reviewer anywhere in the report, apart from the label of the M6 origin that
+        # holds the `dev-reviewer` (issue #144).
         for name in GENERATED:
-            self.assertNotIn(name, report_alone.text)
+            self.assertNotIn(name, report_alone.text.replace(REVIEWER_ORIGIN, ""))
 
         # The `dev-reviewer` findings are of the `reviewer` origin; the specialized origin keeps the former reviewers'.
         few = " [n/a (N < 5)]"
         origins = {row["Origin"]: (row["N"], row["M6: applied per issue [95%]"]) for row in report.all(M6)[0]}
-        self.assertEqual((origins["reviewer"], origins["specialized reviewers"]), (("2", f"1.00{few}"), ("2", f"0{few}")))
+        self.assertEqual((origins[REVIEWER_ORIGIN], origins["specialized reviewers"]), (("2", f"1.00{few}"), ("2", f"0{few}")))
         alone_origins = {row["Origin"]: (row["N"], row["M6: applied per issue [95%]"]) for row in report_alone.all(M6)[0]}
-        self.assertEqual((alone_origins["reviewer"], alone_origins["specialized reviewers"]), (("1", "1.00"), ("1", "0")))
+        self.assertEqual((alone_origins[REVIEWER_ORIGIN], alone_origins["specialized reviewers"]), (("1", "1.00"), ("1", "0")))
         # The `dev-reviewer` is a reviewer role of its own in M7, M6b and G-P4; the `architect-reviewer` is in none.
         m7 = {row["Role"]: row["M7 high [95%]"] for row in report.all(M7)[0]}
         self.assertEqual((m7["dev-reviewer"], m7["security-reviewer"], m7["reviewer"]), (f"0.50{few}", f"0.50{few}", f"0{few}"))

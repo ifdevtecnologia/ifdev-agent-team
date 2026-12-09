@@ -25,7 +25,7 @@ The AIs, models and efforts you prefer, and your notification and directory sett
 | --- | --- |
 | Lifecycle, team roles and when each role runs ([`core/instructions.md`](../core/instructions.md)) | Stack, architecture and module layout |
 | Engineering principles, testing and Git rules ([`core/rules/`](../core/rules/)) | Build, lint, test and validation commands |
-| The nineteen team roles ([`core/agents/`](../core/agents/)) | Domain and business rules, glossary |
+| The twenty-one team agents ([`core/agents/`](../core/agents/) and the reviewers generated from them) | Domain and business rules, glossary |
 | General-purpose and stack skills ([`core/skills/`](../core/skills/)) | Rules for one area of the code |
 | Changelog convention, safety and delivery limits | Project reviewers and procedures |
 
@@ -66,8 +66,8 @@ Keep one file per area, each with a verification section for that area's command
 
 Template: [`.claude/agents/domain-reviewer.md`](templates/project/.claude/agents/domain-reviewer.md). Project agents use the same frontmatter as the generated global Claude agents: `name` (lowercase kebab-case, matching the file name), `description` (what it reviews and when to use it), `tools` and, for a read-only reviewer, `disallowedTools: Write, Edit`. The global agents do not set `model`; add it only if you have a reason.
 
-- **They complement the global reviewers and do not replace them.** The global Reviewer and the specialized reviewers still run on their own criteria; your reviewer adds domain checks (for example access rules for your data model). When the diff touches its domain, the global Reviewer recommends it in its report instead of invoking it. List each project reviewer and its criterion in `AGENTS.md` so the main agent knows when to run it.
-- **Give it a unique name.** A project agent with the same `name` as a global one (for example `reviewer`) takes priority over it and replaces it in that project, which breaks the team flow. Use names such as `access-reviewer` or `billing-rules-reviewer`; the reserved names are listed in [team.md](team.md#project-reviewers-and-name-clashes).
+- **They complement the global reviewers and do not replace them.** The global Reviewer still runs with each review skill whose trigger the diff meets; your reviewer adds domain checks (for example access rules for your data model). When the diff touches its domain, the global Reviewer recommends it in its report instead of invoking it. List each project reviewer and its criterion in `AGENTS.md` so the main agent knows when to run it.
+- **Give it a unique name.** A project agent with the same `name` as a global one (for example `dev-reviewer`) takes priority over it and replaces it in that project, which breaks the team flow. Use names such as `access-reviewer` or `billing-rules-reviewer`; the reserved names are listed in [team.md](team.md#project-reviewers-and-name-clashes).
 - **Read-only means read-only:** the blocked tools do not stop writes through Bash, so the agent body must say it does not write.
 
 ## Project skills

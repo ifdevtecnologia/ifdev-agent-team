@@ -168,7 +168,8 @@ class PackageTest(unittest.TestCase):
     def test_package_lists_every_part_and_no_estimate(self) -> None:
         text = section(self.guide, "## Estimation package")
 
-        for part in ("**Story:**", "**Acceptance criteria:**", "**Specialized reviewers:**", "**QA:**",
+        # Issue #144 (AC45): the review skills take the place of the specialized reviewers.
+        for part in ("**Story:**", "**Acceptance criteria:**", "**Review skills:**", "**QA:**",
                      "**Dependencies.**", "**Out of scope.**", "`AC<n> [P|A|E]: <criterion>`", "exactly one mark"):
             with self.subTest(part=part):
                 self.assertIn(part, text)
@@ -179,7 +180,7 @@ class PackageTest(unittest.TestCase):
 
     def test_example_package_marks_each_criterion_once_and_holds_no_number(self) -> None:
         self.assertEqual(package_marks(self.package), {"AC1": "main", "AC2": "alternative", "AC3": "exception"})
-        self.assertRegex(self.package, r"(?m)^Specialized reviewers: security-reviewer \(.+\)\.$")
+        self.assertRegex(self.package, r"(?m)^Review skills: secure-code-review \(.+\)\.$")
         self.assertRegex(self.package, r"(?m)^QA: applies\.$")
         self.assertNotRegex(self.package, r"\d+ ?(?:min|minutes|USD|tokens)|estimate")
 
@@ -251,9 +252,10 @@ class EstimationModeTest(unittest.TestCase):
                 self.assertIn(phrase, self.mode)
 
     def test_dev_without_a_product_owner_lists_the_roles_to_estimate(self) -> None:
-        for phrase in ("`reviewer` always", "each specialized reviewer whose criterion the planned change meets, with "
-                       "the reason (or the analyst package's list)", "`qa` unless the change is documentation-only or "
-                       "trivial", "implements only from a later prompt starting with `issue <repo>#<n> phase=execute`"):
+        for phrase in ("`dev-reviewer` always, with one estimate for all its runs", "one per review skill the planned "
+                       "change meets, with the reason, or the analyst package's list", "the `ux-reviewer` when the "
+                       "planned change meets the `ux-review` trigger", "`qa` unless the change is "
+                       "documentation-only or trivial", "implements only from a later prompt starting with `issue <repo>#<n> phase=execute`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.mode)
 
@@ -268,16 +270,17 @@ class StepTest(unittest.TestCase):
 
     def test_step_order_paths_and_fresh_contexts(self) -> None:
         for phrase in (
-            "after the `po`, `analyst`, `architect`, `architecture-reviewer`, `ux` and `debugger` (those that run) and before any "
+            "after the `po`, `analyst`, `architect`, `architect-reviewer`, `ux` and `debugger` (those that run) and before any "
             "implementation.",
             "each in a fresh context, with the first line `issue <repo>#<n> phase=estimate`, the package and whether a "
             "product owner ran, never another role's estimate",
             "`requested_by` is `po` whenever the product owner's package fed the step, and `dev` otherwise",
             "A role list returned on this path is ignored",
-            "**with a product owner** (`requested_by` `po`): in parallel, the holder of the Dev role, `reviewer`, the "
-            "package's specialized reviewers and `qa` when it applies",
+            "**with a product owner** (`requested_by` `po`): in parallel, the holder of the Dev role, `dev-reviewer`, the "
+            "`ux-reviewer` when the package lists `ux-review`, and `qa` when it applies",
             "**without one** (`requested_by` `dev`, including when only the `analyst` ran)",
-            "send it back when `reviewer` is missing",
+            "send it back when `dev-reviewer` is missing or a name is not `dev-reviewer`, `qa` or, when the package "
+            "lists `ux-review` or the list gives the `ux-review` trigger as its reason, `ux-reviewer`",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.step)
@@ -343,13 +346,14 @@ class StepTest(unittest.TestCase):
 
     def test_after_doing_no_new_estimate_and_scope_change_needs_the_user(self) -> None:
         for phrase in (
-            "runs normally without a retroactive estimate (readers see it as `unplanned`)",
+            "runs normally in one more `dev-reviewer` run, covered by its estimate",
+            "a role that was not estimated runs without a retroactive estimate (readers see it as `unplanned`)",
             "Never add an estimate after the planning block is recorded",
             "Cycles 2 and later get no new estimate or planning block",
             "an acceptance criterion added, removed or rewritten with another meaning after the item entered Doing",
             "apply it only after the user's explicit agreement in the session",
             "The estimates are never rewritten",
-            "Rewording with the same meaning, or a change in the list of specialized reviewers, is not a scope change",
+            "Rewording with the same meaning, or a change in the list of review skills, is not a scope change",
             "The label is visible on the issue in any mode; with `local`, say so when proposing it",
             "create it only with the user's explicit agreement for that operation",
             "Readers honour the label only when a trusted posting login applied it",

@@ -42,7 +42,7 @@ Not a test bug:
 
 | Situation | Record |
 | --- | --- |
-| A finding of `reviewer` or a specialized reviewer | A `finding` with `test_bug` `false`, counted apart |
+| A finding of `dev-reviewer`, of `reviewer` or of a specialized reviewer | A `finding` with `test_bug` `false`, counted apart |
 | A failure that already happens on the base branch | No `finding`: report it as preexisting |
 | A BLOCKED check | No `finding`: it is already counted in `checks_blocked` |
 | A coverage gap without wrong behavior ("a test for X is missing") | A `finding` with `test_bug` `false`: `improvement`, or `defect` when the `testing` rule makes the test mandatory |

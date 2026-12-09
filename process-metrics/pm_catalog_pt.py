@@ -135,6 +135,7 @@ CATALOG = {
     "amount_invocations_transcript": "Invocações medidas",
     "scope_all": "todos os papéis",
     "scope_specialized": "revisores especializados",
+    "scope_reviewer_origin": "reviewer e dev-reviewer",
     "table_eff_issue": "Eficiência por issue: realizado sobre estimado, 1 = como estimado",
     "table_eff_role": "Eficiência por papel: realizado sobre estimado, 1 = como estimado",
     "table_eff_by_main": "Dev pelo agente principal (tempo declarado), fora das linhas acima",

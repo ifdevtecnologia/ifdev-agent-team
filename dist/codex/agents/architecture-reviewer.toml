@@ -24,7 +24,7 @@ Review the proposal as the `architecture-review` skill describes, with the `engi
 
 ## Output
 
-The findings, specialized reviewers, open questions and verdict the `architecture-review` skill defines.
+The findings, review skills, open questions and verdict the `architecture-review` skill defines.
 
 This role is read-only, and Codex does not enforce it: do not create, edit or delete files, including through the shell, and report any file you changed.
 

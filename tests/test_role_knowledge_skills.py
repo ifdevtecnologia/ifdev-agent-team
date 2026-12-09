@@ -103,6 +103,73 @@ REWRITTEN = {
             "For a Supabase or Spring project, also use the `supabase-dev` skill or the `java-spring-dev` skill as a"
             " checklist.",
         ),
+        # Issue #144: the review skills take the place of the specialized reviewers they point to.
+        "Whether an access rule lets the wrong person reach data is shared with the `security-reviewer`": (
+            "Whether an access rule lets the wrong person reach data is shared with the `secure-code-review` skill",
+            "review that the rule is correct and testable, and point to it for attack scenarios",
+        ),
+        "Queries and indexes:": (
+            "missing or redundant indexes for the new access patterns, unbounded results without pagination, full scans"
+            " on growing tables",
+            "the number of calls, such as N+1 queries, belongs to the `performance-review` skill when it runs",
+            "ask for or read existing query plans instead of guessing",
+        ),
+    },
+    "security-reviewer": {
+        "Purpose, consent, minimization and retention belong to the `privacy-reviewer`": (
+            "Purpose, consent, minimization and retention belong to the `privacy-review` skill and migration safety to"
+            " the `db-review` skill",
+            "here focus on exposure and access",
+        ),
+    },
+    "privacy-reviewer": {
+        "Access control and secret handling belong to the `security-reviewer`": (
+            "Access control and secret handling belong to the `secure-code-review` skill; when a finding is mainly about"
+            " them, point to it instead of duplicating it.",
+        ),
+    },
+    "performance-reviewer": {
+        "The number of database calls (N+1 queries, calls per item) belongs to this review": (
+            "The number of database calls (N+1 queries, calls per item) belongs to this review; query plans and indexes"
+            " belong to the `db-review` skill when it runs, so point to it instead of duplicating them.",
+        ),
+    },
+    "api-reviewer": {
+        "Check that authentication, webhook signature verification": (
+            "Check that authentication, webhook signature verification, error hygiene, pagination, limits and timeouts"
+            " exist and are part of the contract",
+            "how strong the verification is belongs to the `secure-code-review` skill, and behavior at volume to the"
+            " `performance-review` skill, so point to them instead of duplicating findings.",
+        ),
+    },
+    "architecture-reviewer": {
+        "Specialized reviewers: what the design will need": (
+            "Review skills: which of the `secure-code-review`, `privacy-review`, `db-review`, `api-review`,"
+            " `performance-review` and `ux-review` skills the review of the diff will need, named here so the plan"
+            " accounts for them",
+            "point to them instead of reviewing their areas in depth",
+        ),
+        "**Specialized reviewers:** which ones the diff will need": (
+            '**Review skills:** which ones the diff will need and why, or "none" with the reason.',
+        ),
+    },
+    "devops": {
+        "What changed (files and behavior), checks added or updated": (
+            "What changed (files and behavior), checks added or updated, every command you ran with its result, and what"
+            " could only be verified in a real environment.",
+            "whether the change touches secrets, permissions or dependencies so the main agent can start the review with"
+            " the `secure-code-review` skill. A check you did not run is not a passing check.",
+        ),
+    },
+    "metrics-analyst": {
+        "Plan the instrumentation:": (
+            "Avoid personal data in events; when some is unavoidable, flag it for the review with the `privacy-review`"
+            " skill.",
+        ),
+        "The decision and questions; the metrics with exact definitions": (
+            "the tracking plan (events, properties, triggers, identity and consent notes, items for the review with the"
+            " `privacy-review` skill)",
+        ),
     },
     "qa": {
         "Read the project's instructions and the rules for the changed areas; they define the verification": (
@@ -290,10 +357,13 @@ class TriggerTests(unittest.TestCase):
         self.assertFalse([bullet for bullet in bullets if " when the diff " in bullet])
 
         for name, conditions in CONDITIONS.items():
-            line = next(bullet for bullet in bullets if f"(`{name}`)" in bullet)
+            # Issue #144: a review skill's line names only the skill, which a `dev-reviewer` run takes; `ux-review`
+            # stays with the `ux-reviewer` agent until the `ux` pair.
+            start = "`ux-review`, run by the `ux-reviewer` agent: " if name == "ux-review" else f"`{name}`: "
+            line = next(bullet for bullet in bullets if bullet.startswith(start))
 
             with self.subTest(skill=name):
-                self.assertTrue(line.startswith(f"`{REVIEW_SKILLS[name]}` (`{name}`): "))
+                self.assertTrue(line.startswith(start))
 
                 for condition in conditions:
                     self.assertIn(condition, line)
@@ -384,7 +454,8 @@ class DelegatedRoleTests(unittest.TestCase):
         self.roles = sa_roles
 
     def test_each_delegable_role_sends_what_it_sent_before_and_its_skill(self) -> None:
-        for role in sorted(self.roles.ROLES):
+        # The reviewers generated from a role's source (issue #144) had no definition before this slice.
+        for role in sorted(set(self.roles.ROLES) - set(self.roles.PAIRED_REVIEWERS)):
             before = self.roles.neutral(git_show(BEFORE_COMMIT, f"core/agents/{role}.md"))
             now = self.roles.neutral(read(f"core/agents/{role}.md"))
 
@@ -397,8 +468,8 @@ class DelegatedRoleTests(unittest.TestCase):
 
 
 class RoleSourceTests(unittest.TestCase):
-    """AC-S4.2: the six role sources have, in order, the identity paragraph, Knowledge, How to work, Limits and Output,
-    and no review keys yet."""
+    """AC-S4.2: the six role sources have, in order, the identity paragraph, Knowledge, How to work, Limits and Output;
+    only the `dev` and the `architect` have review keys (issue #144)."""
 
     def test_ac_s4_2_section_order_of_the_six_sources(self) -> None:
         for role in ROLE_SOURCES:
@@ -410,7 +481,8 @@ class RoleSourceTests(unittest.TestCase):
                 self.assertEqual(len(head), 2)
                 self.assertTrue(head[0].startswith("# "))
                 self.assertTrue(head[1].startswith("You are a senior "))
-                self.assertFalse([key for key in frontmatter(text) if key.startswith("review_")])
+                review_keys = sorted(key for key in frontmatter(text) if key.startswith("review_"))
+                self.assertEqual(review_keys, ["review_description", "review_skill"] if role in ("dev", "architect") else [])
 
     def test_the_knowledge_of_the_paired_roles_names_their_skills(self) -> None:
         knowledge = {role: read(f"core/agents/{role}.md").split("\n## Knowledge\n\n", 1)[1].split("\n\n## ", 1)[0]
