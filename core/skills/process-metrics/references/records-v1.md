@@ -18,7 +18,7 @@ The single source of the `process-metrics v1` format. Published blocks (issue co
 
 - `role`: `main`, `po`, `metrics-analyst`, `analyst`, `architect`, `architect-reviewer`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, `dev-reviewer`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`, `qa`, `other`.
   `reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer` and `architecture-reviewer` appear only in records written before the reviewer family was retired; new records use `dev-reviewer` and `architect-reviewer` instead.
-- `status`: `backlog`, `to_do`, `doing`, `review`, `to_tests`, `testing`, `to_homologation`, `homologation`, `to_deploy`, `done`, `canceled`.
+- `status`: `backlog`, `refinement`, `to_do`, `doing`, `review`, `to_tests`, `testing`, `to_homologation`, `homologation`, `to_deploy`, `done`, `canceled`.
 - `verdict`, by role:
   - `qa`: `ready`, `ready_with_risks`, `not_ready`;
   - `dev`, `devops`, `tech-writer`: `complete`, `partial`, `blocked`;
@@ -145,3 +145,4 @@ issue example-repo#12 phase=execute
 - Every new string field declares a closed vocabulary or an ID pattern, never free text, and goes through a privacy review.
 - A reader-rule change that leaves the format as it is keeps `v1` and needs a changelog note, since it can change what a reader derives.
 - Readers of `v1` are updated in the same change that adds a field or value.
+- `refinement`, the board status between Backlog and To Do, is a new `status` value, so it kept `v1` and the marker stays `<!-- process-metrics v1 -->`. A reader written before it counts its transition lines as rejected. No time the readers derive changes: the delivery time still runs from Doing to the first entry into To Homologation.
