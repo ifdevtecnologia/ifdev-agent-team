@@ -505,6 +505,48 @@ class CodexAgentCopyTests(CodexTestCase):
         self.assertIn(f"kept (not a link to this repository): ~/{self.DEV}", result.stdout)
         self.assertEqual(snapshot(self.home), before)
 
+    def test_uninstall_dry_run_reports_the_record_cleanup_and_changes_nothing(self) -> None:
+        self.install(*CODEX)
+        modified = (self.home / self.DEV).read_text() + "# my own tweak\n"
+        (self.home / self.DEV).write_text(modified)
+        absent = ".codex/agents/po.toml"
+        (self.home / absent).unlink()
+        foreign = ".codex/agents/qa.toml"
+        elsewhere = self.tmp / "elsewhere.toml"
+        elsewhere.write_text('name = "elsewhere"\n')
+        (self.home / foreign).unlink()
+        os.symlink(elsewhere, self.home / foreign)
+        before = snapshot(self.home)
+
+        dry = self.run_script("uninstall.sh", "--dry-run")
+
+        self.assert_ok(dry)
+        self.assertIn(f"kept (copy modified since it was installed): ~/{self.DEV}", dry.stdout)
+        self.assertIn(f"absent: ~/{absent}", dry.stdout)
+        self.assertIn(f"kept (not a link to this repository): ~/{foreign}", dry.stdout)
+        self.assertIn("would remove: ~/.codex/agents/analyst.toml", dry.stdout)
+        # Removed, modified, absent and foreign copies alike: every record would be forgotten.
+        for rel in CODEX_COPIED:
+            self.assertIn(f"would forget the copy record: ~/{rel}", dry.stdout)
+        # The record of the copy replaced by a symlink is also one the rewrite drops.
+        self.assertIn(f"would drop the copy records that are malformed or no longer name a copy: ~/{COPIES_STATE}", dry.stdout)
+        # Byte for byte, the copies record included; no lock, backup or state directory change either.
+        self.assertEqual(snapshot(self.home), before)
+
+        result = self.run_script("uninstall.sh")
+
+        self.assert_ok(result)
+        self.assertNotIn("would ", result.stdout)
+        self.assert_absent(self.home / COPIES_STATE)
+
+    def test_dry_run_reports_no_record_cleanup_when_nothing_was_recorded(self) -> None:
+        self.write_home(self.DEV, (self.repo / CODEX_COPIED[self.DEV]).read_text())
+
+        dry = self.run_script("uninstall.sh", *CODEX, "--dry-run")
+
+        self.assert_ok(dry)
+        self.assertNotIn("copy record", dry.stdout)
+
     def add_unlisted_records(self) -> dict[str, str]:
         """Well-formed records of copied destinations no item manages: one whose file was replaced by a
         symlink to a regular file, one still a regular file. Returns the records written."""
@@ -534,6 +576,24 @@ class CodexAgentCopyTests(CodexTestCase):
         self.assertEqual(set(records), set(CODEX_COPIED) | {self.KEPT})
         # Only the record is dropped: the symlink and its target are the user's.
         self.assertEqual(os.readlink(self.home / self.LINKED), str(self.tmp / "elsewhere.toml"))
+
+    def test_a_symlinked_record_alone_makes_the_codex_uninstall_rewrite_the_record(self) -> None:
+        unlisted = self.add_unlisted_records()
+        before = snapshot(self.home)
+
+        dry = self.run_script("uninstall.sh", *CODEX, "--dry-run")
+
+        self.assert_ok(dry)
+        self.assertIn(f"would drop the copy records that are malformed or no longer name a copy: ~/{COPIES_STATE}", dry.stdout)
+        self.assertNotIn("would forget the copy record", dry.stdout)
+        self.assertEqual(snapshot(self.home), before)
+
+        result = self.run_script("uninstall.sh", *CODEX)
+
+        self.assert_ok(result)
+        self.assertEqual(self.records(), {self.KEPT: unlisted[self.KEPT]})
+        self.assertTrue(os.path.islink(self.home / self.LINKED))
+        self.assertEqual((self.home / self.KEPT).read_text(), 'name = "kept"\n')
 
     def test_current_copy_without_its_record_is_adopted(self) -> None:
         # An interrupted run can leave a current copy behind before its checksum is recorded.
