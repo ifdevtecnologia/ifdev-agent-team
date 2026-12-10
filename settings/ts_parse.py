@@ -19,6 +19,7 @@ from ts_schema import (
     PHASES,
     PHASES_SECTION,
     PROJECTS,
+    RETIRED_SECTIONS,
     RUN_PHASE,
     SECOND,
     SECOND_VALIDATIONS,
@@ -88,6 +89,13 @@ def parse(data: bytes) -> Settings:
     return parser.settings()
 
 
+def retired_sections(data: bytes) -> list[str]:
+    """The retired sections (RETIRED_SECTIONS) that the bytes of a file accepted by parse() hold."""
+    lines = data.decode("utf-8").split("\n")
+
+    return [name for name in RETIRED_SECTIONS if f"## {name}" in lines]
+
+
 class _Parser:
     def __init__(self) -> None:
         self.problems: list[Problem] = []
@@ -108,6 +116,7 @@ class _Parser:
             PROJECTS: self._project_line,
         }
         self._sections = {f"## {name}": handlers.get(name, self._value_handler(name)) for name in SECTIONS}
+        self._sections.update({f"## {name}": self._retired_handler(labels) for name, labels in RETIRED_SECTIONS.items()})
         # The heading of the lines being read, when it is a known section.
         self._section: str | None = None
         self._heading_refused = False
@@ -310,6 +319,17 @@ class _Parser:
             return
 
         self._values[setting.key] = value
+
+    def _retired_handler(self, labels: tuple[str, ...]) -> Callable[[int, str], None]:
+        """Checks only the label of a line of a retired section: its value is never read."""
+
+        def retired_line(number: int, line: str) -> None:
+            label, separator, _ = line[2:].partition(": ")
+
+            if not line.startswith("- ") or not separator or label not in labels:
+                self._add(number, Message.UNKNOWN_SETTING)
+
+        return retired_line
 
     def _project_line(self, number: int, line: str) -> None:
         checkbox = CHECKBOX.fullmatch(line)

@@ -20,7 +20,7 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 
 from second_ai_support import OPTIONS, PYTHON, safe_modes
-from test_install import COPIES_RECORD, links_to_checkout, recorded_copies, snapshot
+from test_install import COPIES_RECORD, SETTINGS_JSON, links_to_checkout, recorded_copies, snapshot
 from test_second_ai_phase_runs import MODEL, PROPOSAL, PhaseRunTestCase, flat, role_answer
 from test_status import ALL, StatusTestCase
 
@@ -30,6 +30,8 @@ BEFORE_PAIRS_COMMIT = "eb4040f"
 # origin/main when issue #157 started: a machine installed from it has the pairs and the seven reviewers.
 BEFORE_RETIREMENT_COMMIT = "37d2897"
 # What the installer fixture copies, as a pull would update it.
+# "codex" holds only the compatibility link of the notify adapter, which the earlier commits still have and this
+# working tree no longer does (issue #155).
 CHECKOUT_PARTS = ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings", "config.example.md")
 PAIRS = ("dev-reviewer", "architect-reviewer")
 # The seven reviewers the pairs replace, retired by issue #157 in both targets.
@@ -82,7 +84,7 @@ def replace_checkout(repo: Path, commit: str | None) -> None:
 
             if source.is_dir():
                 shutil.copytree(source, repo / part, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
-            else:
+            elif source.exists():
                 shutil.copy2(source, repo / part)
 
         return
@@ -182,6 +184,10 @@ class UpgradeAcrossTheRetirementTests(StatusTestCase):
 
     # The seven retired reviewers' destinations, which an install of both targets created.
     RETIRED = [f".claude/agents/{former}.md" for former in FORMER] + [f".codex/agents/{former}.toml" for former in FORMER]
+    # The notification links and hook entries those commits installed, retired in turn by issue #155: the rerun removes
+    # them too, and the settings file the claude target created there is left without the entries.
+    NOTIFICATION_LINKS = [".claude/hooks/agent-notify.sh", ".claude/hooks/agent-notify-hook.sh",
+                          ".codex/notify/agent-notify-codex.sh", ".codex/notify/agent-notify.sh"]
 
     def setUp(self) -> None:
         super().setUp()
@@ -209,8 +215,9 @@ class UpgradeAcrossTheRetirementTests(StatusTestCase):
                 self.assertFalse(set(retired) & set(self.items(pending)))
                 self.assertLessEqual(set(problems.values()), {"missing", "outdated"}, pending.stdout)
                 copied = sum(rel.startswith(".codex/agents/") for rel in problems)
+                leftovers = {*self.NOTIFICATION_LINKS, SETTINGS_JSON}
                 kept = {rel: value for rel, value in snapshot(self.home).items()
-                        if rel not in retired and rel not in problems and rel != COPIES_RECORD}
+                        if rel not in retired and rel not in problems and rel not in leftovers and rel != COPIES_RECORD}
                 records = recorded_copies(self.home) - set(retired)
 
                 upgrade = self.run_script("install.sh")
@@ -218,7 +225,8 @@ class UpgradeAcrossTheRetirementTests(StatusTestCase):
                 self.assert_ok(upgrade)
                 self.assertEqual(re.findall(r"done: (\d+) linked, (\d+) copied, (\d+) backed up, \d+ unchanged, "
                                             r"(\d+) retired removed", upgrade.stdout),
-                                 [(str(len(problems) - copied), str(copied), "0", str(len(retired)))])
+                                 [(str(len(problems) - copied), str(copied), "0",
+                                   str(len(retired) + len(self.NOTIFICATION_LINKS)))])
 
                 for rel in retired:
                     kind = "copy" if rel.startswith(".codex/") else "link"
@@ -228,6 +236,11 @@ class UpgradeAcrossTheRetirementTests(StatusTestCase):
 
                 self.assertNotIn("kept retired", upgrade.stdout)
                 self.assertEqual({rel: value for rel, value in snapshot(self.home).items() if rel in kept}, kept)
+
+                for rel in self.NOTIFICATION_LINKS:
+                    self.assert_absent(self.home / rel)
+
+                self.assertEqual(json.loads((self.home / SETTINGS_JSON).read_text()), {})
                 # The records lose the retired copies and gain the copies the rerun wrote.
                 self.assertEqual(recorded_copies(self.home),
                                  records | {rel for rel in problems if rel.startswith(".codex/agents/")})

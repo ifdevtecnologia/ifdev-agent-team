@@ -16,11 +16,11 @@ usage() {
   cat <<'EOF'
 Usage: scripts/install.sh [--target claude|codex|all]... [--dry-run]
 
-Creates symlinks in $HOME for the items of the chosen targets (claude: forty-eight
-items below ~/.claude, ~/.codex/notify and ~/.local/share/ifdev-agent-team; codex:
-forty-four items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
-both targets share the Codex notify adapter and the settings and second-ai
-runtimes) and records the installed targets in ~/.ifdev-ai-tools/targets. When
+Creates symlinks in $HOME for the items of the chosen targets (claude: forty-five
+items below ~/.claude and ~/.local/share/ifdev-agent-team; codex: forty-two items
+below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team; both targets
+share the settings and second-ai runtimes) and records the installed targets in
+~/.ifdev-ai-tools/targets. When
 ~/.config/ifdev-agent-team/config.md is absent, it is created from config.example.md
 (mode 0600, in directories created 0700); an existing one is never changed. An unsafe
 home directory or ~/.config only skips it, with a warning; a symlinked, foreign or
@@ -34,10 +34,12 @@ is detected as claude, and a machine with nothing installed must choose a target
 Existing files, directories or foreign/dangling symlinks at those exact paths are
 moved to ~/.ifdev-ai-tools/backups/<timestamp>-<unique>/ before linking; a link to
 an item's old path in this checkout is relinked without a backup. Links left by
-retired items are removed only when they still point to this checkout. The claude
-target also merges this toolkit's notification hooks into ~/.claude/settings.json,
-preserving every other setting (requires python3; see docs/installation.md). The codex target
-never edits ~/.codex/config.toml and warns when ~/.codex/AGENTS.override.md exists.
+retired items are removed only when they still point to this checkout. When claude is
+selected or recorded, or the run removes an old hook link in ~/.claude/hooks, the
+notification hook entries that earlier versions added to ~/.claude/settings.json are
+removed first, with a backup, preserving every other setting; the file is never created.
+The codex target never edits ~/.codex/config.toml and warns when
+~/.codex/AGENTS.override.md exists.
 
   --target    target to install (repeatable); available: claude, codex, or all
   --dry-run   print the planned actions without changing anything
@@ -321,21 +323,11 @@ apply_install() {
   [[ -z "$backup_dir" ]] || log "backups: $backup_dir (see docs/installation.md for manual restoration)"
 }
 
-manage_claude_hooks() {
-  # No empty-array expansion (kept Bash 3.2 compatible): branch instead of building argv.
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    python3 "$SCRIPT_DIR/lib/claude_hooks.py" install --home "$HOME" --dry-run
-  else
-    python3 "$SCRIPT_DIR/lib/claude_hooks.py" install --home "$HOME"
-  fi
-}
-
-# Read-only: --dry-run never writes, so this is safe to call before any symlink is
-# touched. Surfaces invalid JSON, unsafe paths and malformed hooks/event shapes early
-# so a broken ~/.claude/settings.json can never leave apply_install's symlinks applied
-# with the hooks step failing afterward.
+# Read-only: a dry run never writes, so this is safe to call before any symlink is touched.
+# Surfaces invalid JSON, unsafe paths and malformed hooks/event shapes early, so a broken
+# ~/.claude/settings.json stops the installer before any change.
 preflight_claude_hooks() {
-  python3 "$SCRIPT_DIR/lib/claude_hooks.py" install --home "$HOME" --dry-run >/dev/null
+  remove_claude_hooks 1 >/dev/null
 }
 
 # The recorded targets after this run: the ones already recorded plus the ones installed now.
@@ -351,13 +343,13 @@ run_seed_settings() {
   python3 -I -S -B "$SCRIPT_DIR/lib/seed_settings.py" "$@" "$HOME"
 }
 
-# Plans and preflights the selected targets; the Claude settings hooks only for claude.
+# Plans and preflights the selected targets, and the old Claude settings hooks when they are in scope.
 plan_all() {
   select_targets
   require_checksum_command
   plan_install || die "no changes were made"
   plan_seed_settings
-  if list_contains "$SELECTED_TARGETS" claude; then
+  if claude_hooks_in_scope; then
     preflight_claude_hooks || die "no changes were made"
   fi
 }
@@ -407,10 +399,10 @@ main() {
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     [[ -z "$SEED_PLAN" ]] || log "$SEED_PLAN"
-    print_plan
-    if list_contains "$SELECTED_TARGETS" claude; then
-      manage_claude_hooks
+    if claude_hooks_in_scope; then
+      remove_claude_hooks 1
     fi
+    print_plan
     [[ "$(targets_to_record)" == "$STORED_TARGETS" ]] || log "would record targets: $(targets_to_record)"
     log "dry run: no changes were made"
     return 0
@@ -420,10 +412,11 @@ main() {
   # Re-plan under the lock: another process may have changed HOME since the first check.
   plan_all
   apply_seed_settings
-  apply_install
-  if list_contains "$SELECTED_TARGETS" claude; then
-    manage_claude_hooks
+  # Before the links: a failure here leaves the old hook script in place for the entries that run it.
+  if claude_hooks_in_scope; then
+    remove_claude_hooks 0 || die "stopping before changing any link"
   fi
+  apply_install
   if [[ "$(targets_to_record)" != "$STORED_TARGETS" ]]; then
     write_recorded_targets "$(targets_to_record)"
     log "recorded targets: $(targets_to_record)"

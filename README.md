@@ -4,7 +4,7 @@ An agent team (process, rules, roles and skills) for coding agents: Claude Code 
 
 One reviewed, versioned set of **global** defaults: a delivery process (Analyze → Plan → Implement → Test → Review → Document), engineering, testing and Git rules, fourteen senior agents from product owner to QA, and general-purpose and stack skills. The installer links them into your home directory, so every machine and every tool uses the same content. Each project keeps its own instructions on top.
 
-🧩 process · 📏 rules · 👥 roles · 🧰 skills · 🔔 notifications · 🔒 safe, idempotent install
+🧩 process · 📏 rules · 👥 roles · 🧰 skills · 🔒 safe, idempotent install
 
 ## ✨ What you get
 
@@ -12,7 +12,6 @@ One reviewed, versioned set of **global** defaults: a delivery process (Analyze 
 - 📏 **Three rules**, defined once: [engineering principles](core/rules/engineering-principles.md), [testing](core/rules/testing.md) and the [Git workflow](core/rules/git-workflow.md).
 - 👥 **Fourteen agents**, each started in a fresh context, read-only where it should be ([`core/agents/`](core/agents/)); the reviewers of the `dev` and the `architect` are generated from their role, with the same knowledge.
 - 🧰 **Twenty-five skills**: local verification, work sessions, safe refactoring, end-to-end tests, process metrics, the second validation and stack guidance, plus hidden skills that hold the Dev's delivery and each role's review checklists and knowledge.
-- 🔔 **Notifications** when an agent finishes, is blocked or needs you.
 - 🔒 **A safe installer**: symlinks instead of copies (except the Codex custom agents, which Codex only loads as regular files), backups instead of deletion, a dry run, no elevated privileges.
 
 ## 🧭 How the team works
@@ -103,10 +102,9 @@ Only the `dev` commits, pushes and opens the pull request, in a separate deliver
 | Roles run as | ✅ subagents of the same name | ✅ custom agents started with `spawn_agent` and `fork_turns: "none"` |
 | Read-only roles | ✅ enforced (edit tools blocked) | ⚠️ by instruction only; any edit is reported |
 | Skills | ✅ `~/.claude/skills/` | ✅ `~/.agents/skills/` |
-| Notifications | ✅ `Stop`, `StopFailure` and `Notification` hooks | ⚠️ opt-in `notify` adapter, turn completion only; you add one line to `config.toml`, the installer never edits it |
 | Status | ✅ supported | ⚠️ supported; custom agent registration still needs a manual check in a Codex session |
 
-Details: [docs/installation.md](docs/installation.md#targets) and [docs/notifications.md](docs/notifications.md).
+Details: [docs/installation.md](docs/installation.md#targets).
 
 ## 🏗️ How it's built
 
@@ -115,7 +113,7 @@ Content is written once, tool-neutral, in `core/`. A generator combines it with 
 ```mermaid
 flowchart LR
     core["core/ (instructions, rules, agents, skills)"]
-    targets["targets/claude, targets/codex (adapters, hooks)"]
+    targets["targets/claude, targets/codex (adapters)"]
     build["scripts/build_targets.py"]
     dist["dist/claude, dist/codex (generated)"]
     install["scripts/install.sh --target"]
@@ -145,7 +143,7 @@ cd ifdev-agent-team
 ```
 
 - **Update:** `git pull && ./scripts/install.sh` (a bare run reinstalls the recorded targets and is idempotent).
-- **Status:** `./scripts/status.sh` shows the installed version and whether every item and hook is in place, without changing anything.
+- **Status:** `./scripts/status.sh` shows the installed version and whether every item is in place, without changing anything.
 - **Uninstall:** `./scripts/uninstall.sh --dry-run`, then `./scripts/uninstall.sh` (or `--target codex` for one target).
 - **Backups:** anything the installer replaces is moved to `~/.ifdev-ai-tools/backups/`, never deleted; see [manual restoration](docs/installation.md#backups-and-manual-restoration).
 
@@ -157,7 +155,6 @@ Keep the checkout where it is: the links point into it. The installer also creat
 |---|---|
 | [docs/installation.md](docs/installation.md) | Install, upgrade, uninstall, backups, what the toolkit owns |
 | [docs/team.md](docs/team.md) | Every role, when it runs and what it never does |
-| [docs/notifications.md](docs/notifications.md) | Desktop, sound and bell notifications for Claude Code and Codex |
 | [docs/customization.md](docs/customization.md) | Adapting a project: `AGENTS.md`, overrides, project reviewers |
 | [docs/process-metrics.md](docs/process-metrics.md) | Process records on issues: choosing the mode, what is collected, deleting records |
 | [docs/second-ai.md](docs/second-ai.md) | Toolkit settings: the personal `config.md`, its check and `get`, and the second validation by Codex |

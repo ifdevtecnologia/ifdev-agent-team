@@ -1,6 +1,6 @@
 # Toolkit settings
 
-For the owner of a machine: one personal file for the settings of the toolkit. It says which AIs you use, which AI, model and effort each phase should have, where a second validation by another AI may happen, and where the process metrics and the benchmark keep their files and whether notifications show and sound. The decisions behind it are in [decision record 0009](decisions/0009-toolkit-settings.md), which amends [decision record 0008](decisions/0008-second-ai.md).
+For the owner of a machine: one personal file for the settings of the toolkit. It says which AIs you use, which AI, model and effort each phase should have, where a second validation by another AI may happen, and where the process metrics and the benchmark keep their files. The decisions behind it are in [decision record 0009](decisions/0009-toolkit-settings.md), which amends [decision record 0008](decisions/0008-second-ai.md).
 
 ## What works today
 
@@ -8,13 +8,13 @@ For the owner of a machine: one personal file for the settings of the toolkit. I
 
 - with Claude Code conducting, a phase line that names Claude with a model alias (`sonnet`, `opus`, `haiku` or `fable`) or an effort applies them to every role of that phase that the main agent starts (see [Phase lines](#phase-lines)); with effort `auto`, the effort follows the task's estimate in story points. With Claude Code conducting, a Review or Architecture phase line that names Codex makes Codex run that phase's roles in place of Claude's, in an allowed project (see [Phases run by another AI](#phases-run-by-another-ai)). Running another phase with another AI, a full model id, and any phase line with Codex conducting are **not supported yet**: the main agent asks you before such a phase;
 - the second validation of Review (a review of the change) and the second validation of Architecture (a review of each architecture proposal, see [The review of an architecture proposal](#the-review-of-an-architecture-proposal)) run with Codex, through its commands `plan` and `run` (see [The second validation](#the-second-validation)) and the `second-ai` skill, which tells the main agent when to run them (see [In a session](#in-a-session)). The second validation of Testing checks the change against its acceptance criteria in each Testing cycle (see [The verification of a change against its criteria](#the-verification-of-a-change-against-its-criteria)); with `Testing may write new tests` ticked, it may also propose new test files, which enter the project only after the team's reviewer approves them (see [Proposed tests](#proposed-tests)). Codex needs its own login, made once by you (see [Codex](#codex));
-- the notifications, the process metrics and the benchmark start reading their settings in a later release; until then they keep using their environment variables only.
+- the process metrics and the benchmark start reading their settings in a later release; until then they keep using their environment variables only.
 
 You can write the file now; everything that is not executed yet is reported as "not supported yet".
 
 ## The file
 
-`~/.config/ifdev-agent-team/config.md`, in the home directory of your user and outside every project. The installer creates it from [`config.example.md`](../config.example.md), at the root of the checkout, when it is absent: in a directory with mode 0700, with mode 0600 and with safe defaults (no AI ticked, no project allowed, a time limit of 20 minutes, notifications on). After that it is your file: installing again, updating and uninstalling never change or remove it, in any state, even when it is not valid. To start again from the defaults, move it away and run the installer again.
+`~/.config/ifdev-agent-team/config.md`, in the home directory of your user and outside every project. The installer creates it from [`config.example.md`](../config.example.md), at the root of the checkout, when it is absent: in a directory with mode 0700, with mode 0600 and with safe defaults (no AI ticked, no project allowed, a time limit of 20 minutes). After that it is your file: installing again, updating and uninstalling never change or remove it, in any state, even when it is not valid. To start again from the defaults, move it away and run the installer again.
 
 Only you edit it, by hand, in a text editor. No tool and no agent writes in it: a project is allowed for the second validation only by a line that you wrote yourself. Your home directory comes from the user database of the system, never from `HOME`: when `HOME` is set to another directory, for example because a project's environment changed it, the commands below refuse and read nothing. No project setting or environment variable (`XDG_CONFIG_HOME` included) selects another file.
 
@@ -52,10 +52,6 @@ There is no field for tokens, keys or passwords, and unknown fields are refused.
 ## Process metrics
 - Local directory: `/srv/process-metrics`
 
-## Notifications
-- Desktop: off
-- Sound: on
-
 ## Benchmark
 - Runs directory: `/srv/benchmark/runs`
 - Tasks directory: `/srv/benchmark/tasks`
@@ -63,14 +59,14 @@ There is no field for tokens, keys or passwords, and unknown fields are refused.
 
 The model names and paths are only an example: use the ones your tools accept. The check does not know which models exist, except the aliases Claude Code accepts for a phase: `sonnet`, `opus`, `haiku` and `fable`.
 
-The form is strict: the title first, then these eight headings (none is required, in any order, each once), one setting per line, exact names. Blank lines may go anywhere, and so may a comment that takes a whole line, `<!-- text -->`, without `--` or `>` in its text. Prose, tabs, invisible characters (variation selectors, as in some emoji, included), a byte order mark and other headings are refused. The file is UTF-8 with LF line endings, at most 64 KiB, and it is used whole or not at all.
+The form is strict: the title first, then these seven headings (none is required, in any order, each once), one setting per line, exact names. Blank lines may go anywhere, and so may a comment that takes a whole line, `<!-- text -->`, without `--` or `>` in its text. Prose, tabs, invisible characters (variation selectors, as in some emoji, included), a byte order mark and other headings are refused, except `## Notifications`, a section of earlier versions: it may hold only `- Desktop: ` and `- Sound: ` lines, whatever their value, besides blank lines and comments (any other line is an unknown setting, as in any section), nothing in it is used, and the check notes that it can be removed. The file is UTF-8 with LF line endings, at most 64 KiB, and it is used whole or not at all.
 
 - **AIs:** tick the ones you use. An AI that is not listed is not ticked. Every other line that names an AI needs it ticked, even when that line's own box is not.
 - **Phases:** Analysis, Architecture, Design, Implementation, Review and Testing. A phase without a line is run by the principal AI, the one that conducts the session. The model and the effort are separate, optional fields, in that order; the effort is never taken from the model's name. The effort `auto` is accepted only on a phase line: the effort then follows the task's estimate (see [Phase lines](#phase-lines)). For Claude, a phase applies only a model alias (`sonnet`, `opus`, `haiku` or `fable`); a full model id stays valid in the file, is never converted and is reported as not supported. A toolkit older than this release refuses a file with the effort `auto`.
 - **Second validation:** Architecture, Review and Testing are switched on and off separately, and only Codex can do them. Each line decides only for its own kind: a ticked Review does not switch on the review of architecture proposals or the Testing one, nor the reverse. `Testing may write new tests` can be ticked only with Testing ticked; it lets the second AI propose new test files, which the team's reviewer reviews before they are written (see [Proposed tests](#proposed-tests)).
 - **Limits:** the time limit of one second validation, from 1 to 60 minutes; 20 without the line.
 - **Projects:** where the second validation may happen. `[x]` allows a project, matched by the absolute path of its main working tree and by its origin (`host/owner/repository`); `none` is only for a project with no remote at all, and a project whose origin cannot be written in this form cannot be allowed. `[ ]` forbids it whatever its origin, and it also covers the directories below it and the same directory reached through a symbolic link or `..` (an allowed line, instead, must be the main working tree's real path, without links). A project that is not listed is not allowed. A project's own `second-ai: off` still wins.
-- **Process metrics, Notifications and Benchmark:** the operational settings below. A path is absolute and normalized: from `/`, without `~`, `.`, `..`, doubled or final slashes, between backquotes.
+- **Process metrics and Benchmark:** the operational settings below. A path is absolute and normalized: from `/`, without `~`, `.`, `..`, doubled or final slashes, between backquotes.
 
 ### Settings
 
@@ -82,8 +78,6 @@ The form is strict: the title first, then these eight headings (none is required
 | Limits | `- Timeout: n minutes` | 1 to 60 [20] | — | — |
 | Projects | ``- [x] `path` origin `origin` ``, ``- [ ] `path` `` | allowed or forbidden [none allowed] | — | — |
 | Process metrics | ``- Local directory: `path` `` | the directory of the local records [not set] | `metrics.dir` | `PROCESS_METRICS_DIR` |
-| Notifications | `- Desktop: on` or `off` | desktop notifications [on] | `notify.desktop` | `IFDEV_AGENT_NOTIFY` (`0` off, `1` on) |
-| Notifications | `- Sound: on` or `off` | the notification sound [on] | `notify.sound` | `IFDEV_AGENT_SOUND` (`0` off, `1` on) |
 | Benchmark | ``- Runs directory: `path` `` | where the benchmark writes its runs [not set] | `bench.runs-dir` | `BENCH_RUNS_DIR` |
 | Benchmark | ``- Tasks directory: `path` `` | where the benchmark reads its tasks [not set] | `bench.tasks-dir` | `BENCH_TASKS_DIR` |
 
@@ -133,17 +127,17 @@ With a valid file, the output says:
 - **A phase without a line:** `the principal AI`.
 - **Second validation:** for a ticked Architecture, Review or Testing, `runs when another AI conducts, in an allowed project`; for a ticked new-tests line, `Testing may write new tests: yes`; `off` (or `no`) for the rest.
 - **Limits, projects and the operational settings:** the values of the file, `(default)` for a default and `not set` for a path without a value. An environment variable is not shown: `get` gives the value in effect.
-- **A notice first** when the group or others can read the file: run `chmod 600` on it.
+- **A notice first** when the group or others can read the file: run `chmod 600` on it; and when it still has the `## Notifications` section of an earlier version, which is no longer used and can be removed.
 
 `check` prints the paths and origins on its standard output. When you run it in your terminal they stay there; when an agent runs it, they enter that agent's session and reach its provider, like anything else the agent reads.
 
 ## Reading one setting
 
 ```bash
-python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.py" get notify.desktop
+python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.py" get metrics.dir
 ```
 
-`get` takes exactly one `get` name of the [settings table](#settings) and prints the value in effect: `on` or `off`, or the absolute path. The settings of the AIs cannot be read this way. When the variable decides, the file is not read.
+`get` takes exactly one `get` name of the [settings table](#settings) and prints the value in effect: the absolute path. The settings of the AIs cannot be read this way. When the variable decides, the file is not read.
 
 | Exit status | Meaning | Output |
 | --- | --- | --- |
@@ -501,7 +495,7 @@ A problem is shown as `line <n>: <message>`, or `file: <message>` when it is abo
 | this version of the settings is not known; the rest of the file was not read | Update the toolkit, or write the file for version 1. |
 | the line has a tab, a carriage return or another control or invisible character | Use spaces and plain line endings (LF). |
 | write a comment as a whole line "<!-- text -->", without "--" or ">" in the text | Nothing before or after the comment on its line. |
-| unknown heading | Only the eight headings of the example exist. |
+| unknown heading | Only the seven headings of the example exist (and `## Notifications`, which is ignored). |
 | this section is repeated | Keep one. |
 | this line is not inside a known section | Prose and lines below an unknown heading are refused. |
 | write the AI as "- [x] Name" or "- [ ] Name" | Nothing else on the line. |

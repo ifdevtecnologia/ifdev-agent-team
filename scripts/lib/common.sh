@@ -50,13 +50,6 @@ MANAGED_ITEMS=(
   "core/skills/devops|.claude/skills/devops|claude"
   "core/skills/tech-writing|.claude/skills/tech-writing|claude"
   "core/skills/debugging|.claude/skills/debugging|claude"
-  # Shared cross-agent notifier plus its Claude hook and opt-in Codex `notify` adapters. The Codex
-  # adapter is shared: the claude target has installed it since before targets existed, and the
-  # codex target installs it next to its own copy of the notifier, which the adapter prefers.
-  "scripts/agent-notify.sh|.claude/hooks/agent-notify.sh|claude"
-  "targets/claude/hooks/agent-notify-hook.sh|.claude/hooks/agent-notify-hook.sh|claude"
-  "targets/codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh|claude,codex"
-  "scripts/agent-notify.sh|.codex/notify/agent-notify.sh|codex"
   # Reader of the toolkit settings and runtime of the second validation, the same for every tool
   # (decision records 0008 and 0009). They are kept out of ~/.config/ifdev-agent-team, the owner's
   # directory, which no item may touch: install.sh only creates config.md there when it is absent.
@@ -109,7 +102,7 @@ MANAGED_ITEMS=(
 # Sources that moved to a new path (decision record 0004), as "<old source>|<destination>". A
 # destination that is still an exact link to this checkout's old source belongs to the toolkit:
 # install.sh relinks it to the new source without a backup and uninstall.sh removes it. The old
-# paths stay resolvable for one release through the tracked compatibility links in claude/ and codex/.
+# paths stay resolvable for one release through the tracked compatibility links in claude/.
 MOVED_ITEMS=(
   "claude/CLAUDE.md|.claude/CLAUDE.md"
   "claude/rules/engineering-principles.md|.claude/rules/engineering-principles.md"
@@ -135,8 +128,6 @@ MOVED_ITEMS=(
   "claude/skills/safe-refactor|.claude/skills/safe-refactor"
   "claude/skills/java-spring-dev|.claude/skills/java-spring-dev"
   "claude/skills/e2e-testing|.claude/skills/e2e-testing"
-  "claude/hooks/agent-notify-hook.sh|.claude/hooks/agent-notify-hook.sh"
-  "codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh"
 )
 
 # Formerly managed items, as "<old source>|<destination>". Their sources no longer exist; install.sh and
@@ -171,6 +162,15 @@ RETIRED_ITEMS=(
   "dist/codex/agents/performance-reviewer.toml|.codex/agents/performance-reviewer.toml"
   "dist/codex/agents/api-reviewer.toml|.codex/agents/api-reviewer.toml"
   "dist/codex/agents/architecture-reviewer.toml|.codex/agents/architecture-reviewer.toml"
+  # The toolkit's own notifications (issue #155): the notifier, the Claude hook under its pre-0004
+  # and its targets/ source, and the Codex notify adapter under both sources. Their entries in
+  # ~/.claude/settings.json are removed first (remove_claude_hooks), so the hook never goes before them.
+  "scripts/agent-notify.sh|.claude/hooks/agent-notify.sh"
+  "claude/hooks/agent-notify-hook.sh|.claude/hooks/agent-notify-hook.sh"
+  "targets/claude/hooks/agent-notify-hook.sh|.claude/hooks/agent-notify-hook.sh"
+  "codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh"
+  "targets/codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh"
+  "scripts/agent-notify.sh|.codex/notify/agent-notify.sh"
 )
 RETIRED_PLAN=()
 RETIRED_REMOVED=0
@@ -640,6 +640,35 @@ apply_retired() {
     esac
     i=$((i + 1))
   done
+}
+
+# Removes (or, with <dry run> 1, only reports) the notification hook entries that earlier versions
+# merged into ~/.claude/settings.json (issue #155), with a backup of the file. Prints one line per
+# entry and nothing when there is none; never creates the file. On an unsafe or malformed file it
+# prints the reason on stderr and fails before changing anything.
+remove_claude_hooks() {
+  # No empty-array expansion (kept Bash 3.2 compatible): branch instead of building argv.
+  if [[ "$1" -eq 1 ]]; then
+    python3 "$SCRIPT_DIR/lib/claude_hooks.py" uninstall --home "$HOME" --dry-run
+  else
+    python3 "$SCRIPT_DIR/lib/claude_hooks.py" uninstall --home "$HOME"
+  fi
+}
+
+# True when this run removes those hook entries: claude is selected or recorded, or RETIRED_PLAN
+# removes a link below ~/.claude/hooks. So no run removes the hook script while
+# ~/.claude/settings.json still runs it. Call after plan_retired.
+claude_hooks_in_scope() {
+  local item i=0
+  list_contains "$SELECTED_TARGETS $RECORDED_TARGETS" claude && return 0
+  [[ ${#RETIRED_PLAN[@]} -gt 0 ]] || return 1
+  for item in "${RETIRED_ITEMS[@]}"; do
+    if [[ "${RETIRED_PLAN[$i]}" == "remove" && "$(item_destination "$item")" == .claude/hooks/* ]]; then
+      return 0
+    fi
+    i=$((i + 1))
+  done
+  return 1
 }
 
 release_lock() {

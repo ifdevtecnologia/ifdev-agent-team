@@ -235,3 +235,18 @@ settings are not exposed through `get`.
 An agent edit is observed, the isolation checks change, a consumer outside Python and Bash appears,
 or the reader is needed outside the toolkit.
 
+## Amendment (2026-12-10, issue #155)
+
+The toolkit no longer ships its own notifications, so `## Notifications`, `notify.desktop`,
+`notify.sound`, `IFDEV_AGENT_NOTIFY` and `IFDEV_AGENT_SOUND` leave the schema; `get` refuses the
+two names as a usage error and the variables are ignored. The file stays applied whole or not at
+all with one exception, decided by the owner: a file that still holds the exact heading
+`## Notifications` is valid. Its lines follow the rules of every line, and besides blank lines and
+comments it accepts only `- Desktop: ` and `- Sound: ` lines, whose values are not checked; any
+other line is an unknown setting, as in any section, so a line meant for another section (a
+forbidden project, for instance) cannot vanish there. Nothing in the section is used; it may still
+appear only once, and any other unknown heading is still refused. `check` alone prints a `notice:`
+line that the section can be removed; it is not a problem and changes no exit status, and the
+second validation's engine reads the file as if the section were absent. The toolkit never edits
+the file to remove it: only the owner does. The rest of this record is unchanged, and its status
+stays Accepted.

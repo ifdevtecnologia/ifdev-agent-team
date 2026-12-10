@@ -80,6 +80,25 @@ class SettingsAcceptanceTests(ArchitectureTestCase):
         self.assertEqual(self.plan()["settings"], "settings_invalid")
         self.assert_nothing_started()
 
+    def test_155_ac16_ac19_the_old_notifications_change_nothing_for_the_engine(self) -> None:
+        # Issue #155: the section of an earlier version and its variables are ignored, so the file stays usable.
+        self.lines(ARCHITECTURE_LINE, REVIEW_LINE)
+        expected = self.plan()
+        text = (self.home / ".config/ifdev-agent-team/config.md").read_text()
+        notify = {**self.env, "IFDEV_AGENT_NOTIFY": "synthetic", "IFDEV_AGENT_SOUND": "2"}
+
+        for settings in (text + "\n## Notifications\n- Desktop: off\n- Sound: on\n",
+                         text.replace("## AIs", "## Notifications\n- Desktop: maybe\n\n## AIs")):
+            with self.subTest(settings=settings[-40:]):
+                self.write_settings(settings)
+
+                self.assertEqual(self.plan(), expected)
+                self.assertEqual(self.plan(env=notify), expected)
+                self.set_mode(answer=architecture_answer(), model=MODEL)
+                self.assertEqual(self.run_architecture()["status"], "done")
+                self.set_mode(answer=answer(), model=MODEL)
+                self.assertEqual(self.run_review()["status"], "done")
+
     def test_ac2_a_repeated_architecture_line_stops_both_kinds(self) -> None:
         self.lines(ARCHITECTURE_LINE, "- [ ] Architecture: Codex", REVIEW_LINE)
 

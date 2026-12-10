@@ -95,14 +95,16 @@ MAX_TIMEOUT_MINUTES = 60
 VALUE_SETTINGS = (
     ValueSetting("limits.timeout", LIMITS, "Timeout", MINUTES, 20),
     ValueSetting("metrics.dir", METRICS, "Local directory", PATH, None, "PROCESS_METRICS_DIR"),
-    ValueSetting("notify.desktop", NOTIFICATIONS, "Desktop", SWITCH, True, "IFDEV_AGENT_NOTIFY"),
-    ValueSetting("notify.sound", NOTIFICATIONS, "Sound", SWITCH, True, "IFDEV_AGENT_SOUND"),
     ValueSetting("bench.runs-dir", BENCHMARK, "Runs directory", PATH, None, "BENCH_RUNS_DIR"),
     ValueSetting("bench.tasks-dir", BENCHMARK, "Tasks directory", PATH, None, "BENCH_TASKS_DIR"),
 )
 BY_KEY = {setting.key: setting for setting in VALUE_SETTINGS}
 GET_NAMES = tuple(setting.key for setting in VALUE_SETTINGS if setting.variable)
-SECTIONS = (AIS, PHASES_SECTION, SECOND, LIMITS, PROJECTS, METRICS, NOTIFICATIONS, BENCHMARK)
+SECTIONS = (AIS, PHASES_SECTION, SECOND, LIMITS, PROJECTS, METRICS, BENCHMARK)
+# Sections of an earlier toolkit that a file may still hold (the notifications were removed in issue #155), with the
+# labels of their "- Label: value" lines. A line with another label, or of another form, is a problem as in any
+# section; the values are not checked and nothing in them is used.
+RETIRED_SECTIONS = {NOTIFICATIONS: ("Desktop", "Sound")}
 
 
 class Message(Enum):

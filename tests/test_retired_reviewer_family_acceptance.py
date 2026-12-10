@@ -52,6 +52,9 @@ RETIRED = RETIRED_REVIEWERS
 WITH_LEGACY_SOURCE = tuple(Path(destination).stem for destination in RETIRED_LEGACY)
 CLAUDE_RETIRED = tuple(f".claude/agents/{role}.md" for role in RETIRED)
 CODEX_RETIRED = tuple(f".codex/agents/{role}.toml" for role in RETIRED)
+# The notification links an install of that commit also made, retired in turn by issue #155: the pull removes them too.
+CLAUDE_NOTIFY = (".claude/hooks/agent-notify.sh", ".claude/hooks/agent-notify-hook.sh")
+CODEX_NOTIFY = (".codex/notify/agent-notify-codex.sh", ".codex/notify/agent-notify.sh")
 CURRENT_AGENTS = tuple(sorted(path.stem for path in (REPO_ROOT / "dist/claude/agents").glob("*.md")))
 
 
@@ -124,7 +127,7 @@ class UpgradeOfTheCodexTargetAloneAcceptanceTests(UpgradeTestCase):
         result = self.run_script("install.sh")
 
         self.assert_ok(result)
-        self.assertRegex(result.stdout, rf", 0 backed up, \d+ unchanged, {len(CODEX_RETIRED)} retired removed")
+        self.assertRegex(result.stdout, rf", 0 backed up, \d+ unchanged, {len(CODEX_RETIRED) + len(CODEX_NOTIFY)} retired removed")
         self.assertNotIn("kept retired", result.stdout)
 
         for rel in CODEX_RETIRED:
@@ -165,6 +168,7 @@ class UpgradeKeepsWhatTheUserChangedAcceptanceTests(UpgradeTestCase):
         kept = {rel: snapshot(self.home)[rel] for rel in (self.EDITED, self.OWN)}
         removed = [rel for rel in (*CLAUDE_RETIRED, *CODEX_RETIRED) if rel not in kept]
         self.assertEqual(len(removed), 12)
+        removed += [*CLAUDE_NOTIFY, *CODEX_NOTIFY]
 
         self.pull()
         unchanged = snapshot(self.home)

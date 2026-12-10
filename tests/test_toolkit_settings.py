@@ -48,12 +48,15 @@ OPTIONS = ("-I", "-S", "-B")
 # Stands for a value that no message may repeat.
 VALUE = "synthetic-value-7f3a"
 VARIABLES = {setting.key: setting.variable for setting in VALUE_SETTINGS if setting.variable}
-GET_DEFAULTS = {"metrics.dir": None, "notify.desktop": "on", "notify.sound": "on", "bench.runs-dir": None, "bench.tasks-dir": None}
-GET_EXAMPLE = {"metrics.dir": "/srv/process-metrics", "notify.desktop": "off", "notify.sound": "on",
-               "bench.runs-dir": "/srv/benchmark/runs", "bench.tasks-dir": "/srv/benchmark/tasks"}
+GET_DEFAULTS = {"metrics.dir": None, "bench.runs-dir": None, "bench.tasks-dir": None}
+GET_EXAMPLE = {"metrics.dir": "/srv/process-metrics", "bench.runs-dir": "/srv/benchmark/runs", "bench.tasks-dir": "/srv/benchmark/tasks"}
 # A valid value of each variable that differs from the documented example.
-GET_VARIABLES = {"metrics.dir": "/var/metrics", "notify.desktop": "1", "notify.sound": "0", "bench.runs-dir": "/var/runs",
-                 "bench.tasks-dir": "/var/tasks"}
+GET_VARIABLES = {"metrics.dir": "/var/metrics", "bench.runs-dir": "/var/runs", "bench.tasks-dir": "/var/tasks"}
+# The section of earlier versions that a file may still hold (issue #155), with lines that no longer mean anything.
+RETIRED = "## Notifications\n- Desktop: off\n- Sound: on\n"
+RETIRED_NOTICE = f'notice: the section "## Notifications" of {SHOWN} is no longer used and can be removed\n'
+# A synthetic on/off setting: no setting of the schema has this kind since the notifications were removed.
+BELL = ts_schema.ValueSetting("synthetic.bell", ts_schema.LIMITS, "Bell", ts_schema.SWITCH, True, "SYNTHETIC_BELL")
 
 
 def found(text: str | bytes) -> list[tuple[int | None, Message]]:
@@ -101,9 +104,8 @@ class GrammarTests(unittest.TestCase):
             ("/srv/code/no-remote", "none"),
             ("/srv/code/client-app", None),
         ])
-        self.assertEqual(settings.values, {"limits.timeout": 20, "metrics.dir": "/srv/process-metrics", "notify.desktop": False,
-                                           "notify.sound": True, "bench.runs-dir": "/srv/benchmark/runs",
-                                           "bench.tasks-dir": "/srv/benchmark/tasks"})
+        self.assertEqual(settings.values, {"limits.timeout": 20, "metrics.dir": "/srv/process-metrics",
+                                           "bench.runs-dir": "/srv/benchmark/runs", "bench.tasks-dir": "/srv/benchmark/tasks"})
 
     def test_no_section_is_required_and_the_rest_has_defaults(self) -> None:
         for text in (b"# Toolkit settings v1\n", b"\n# Toolkit settings v1\n\n## AIs\n", b"# Toolkit settings v1"):
@@ -111,17 +113,17 @@ class GrammarTests(unittest.TestCase):
 
             self.assertEqual(settings, ts_schema.DEFAULTS)
 
-        self.assertEqual([settings.value(setting.key) for setting in VALUE_SETTINGS], [20, None, True, True, None, None])
+        self.assertEqual([settings.value(setting.key) for setting in VALUE_SETTINGS], [20, None, None, None])
 
     def test_sections_come_in_any_order_and_blank_lines_anywhere(self) -> None:
         settings = ts_parse.parse(
-            b"# Toolkit settings v1\n## Notifications\n- Sound: off\n## Second validation\n- [x] Testing may write new tests\n   \n"
+            b"# Toolkit settings v1\n## Limits\n- Timeout: 5 minutes\n## Second validation\n- [x] Testing may write new tests\n   \n"
             b"- [x] Testing: Codex\n\n## Phases\n- Testing: Codex, effort `low`\n## AIs\n\n- [x] Codex"
         )
 
         self.assertEqual(settings.phases, {"Testing": ("Codex", None, "low")})
         self.assertTrue(settings.may_write_tests)
-        self.assertFalse(settings.value("notify.sound"))
+        self.assertEqual(settings.value("limits.timeout"), 5)
 
     def test_the_title(self) -> None:
         self.assert_found("# Toolkit settings v2\n## Anything\n", (1, Message.VERSION))
@@ -150,7 +152,8 @@ class GrammarTests(unittest.TestCase):
     def test_sections(self) -> None:
         self.assert_found(HEAD + "## Limits\n## Limits\n- Timeout: 5 minutes\n", (6, Message.DUPLICATE_SECTION))
 
-        for heading in ("## Tokens", "### AIs", "##AIs", "## AIs ", "## ais", "## API keys", "## Notification", "## Process Metrics"):
+        for heading in ("## Tokens", "### AIs", "##AIs", "## AIs ", "## ais", "## API keys", "## Notification", "## Process Metrics",
+                        "## notifications", "## Notifications ", "### Notifications", "## Notifications:"):
             self.assert_found(f"{HEAD}{heading}\n- Token: {VALUE}\n", (5, Message.SECTION), (6, Message.OUTSIDE))
 
         self.assert_found("# Toolkit settings v1\nSome prose.\n## AIs\n", (2, Message.OUTSIDE))
@@ -277,18 +280,61 @@ class GrammarTests(unittest.TestCase):
         self.assert_found(HEAD + "## Limits\n- Timeout: 5 minutes\n- Timeout: 5 minutes\n", (7, Message.DUPLICATE_SETTING))
 
     def test_switch_lines(self) -> None:
-        for label in ("Desktop", "Sound"):
+        with mock.patch.object(ts_parse, "VALUE_SETTINGS", (*VALUE_SETTINGS, BELL)):
             for text, expected in (("on", True), ("off", False)):
-                settings = ts_parse.parse(f"{HEAD}## Notifications\n- {label}: {text}\n".encode())
-                self.assertIs(settings.value(f"notify.{label.lower()}"), expected)
+                settings = ts_parse.parse(f"{HEAD}## Limits\n- Bell: {text}\n".encode())
+                self.assertIs(settings.values["synthetic.bell"], expected)
 
             for text in ("On", "OFF", "1", "0", "yes", "true", "on ", "`on`", ""):
-                self.assert_line("Notifications", f"- {label}: {text}", Message.SWITCH)
+                self.assert_line("Limits", f"- Bell: {text}", Message.SWITCH)
 
-            self.assert_found(f"{HEAD}## Notifications\n- {label}: on\n- {label}: off\n", (7, Message.DUPLICATE_SETTING))
+            self.assert_found(f"{HEAD}## Limits\n- Bell: on\n- Bell: off\n", (7, Message.DUPLICATE_SETTING))
 
-        for line in ("- Bell: on", "- desktop: on", "- [x] Desktop", "Desktop: on", "- Local directory: `/a`"):
+            for line in ("- bell: on", "- [x] Bell", "Bell: on"):
+                self.assert_line("Limits", line, Message.UNKNOWN_SETTING)
+
+    def test_the_retired_notifications_section_is_accepted_and_ignored(self) -> None:
+        # #155 AC15, AC16: whatever values its Desktop and Sound lines hold, the settings are those of the file without
+        # the section.
+        for lines in ("- Desktop: on\n- Sound: off\n", "- Desktop: off\n", "- Sound: on\n", "", "<!-- - Desktop: on -->\n",
+                      "- Desktop: talvez\n", f"- Desktop: {VALUE}\n- Sound: {VALUE}\n", "- Sound: \n"):
+            with self.subTest(lines=lines):
+                for text in (EXAMPLE, DEFAULTS_FILE, HEAD):
+                    first = text.replace(f"{ts_schema.TITLE}\n", f"{ts_schema.TITLE}\n## Notifications\n{lines}", 1)
+                    self.assertEqual(ts_parse.parse(f"{text}## Notifications\n{lines}".encode()), ts_parse.parse(text.encode()))
+                    self.assertEqual(ts_parse.parse(first.encode()), ts_parse.parse(text.encode()))
+
+        self.assertNotIn("Notifications", ts_schema.SECTIONS)
+        self.assertFalse([setting for setting in VALUE_SETTINGS if setting.section == "Notifications" or setting.key.startswith("notify.")])
+
+    def test_the_lines_of_the_retired_section_follow_the_rules_of_every_line(self) -> None:
+        # #155 AC17: only the exact heading is tolerated, once, and a problem elsewhere still makes the file unusable.
+        self.assert_found(f"{HEAD}## Notifications\n- Desktop: on\t\n", (6, Message.CHARACTERS))
+        self.assert_found(f"{HEAD}## Notifications\n<!-- a -- b -->\n", (6, Message.COMMENT))
+        self.assert_found(f"{HEAD}## Notifications\n## Notifications\n", (6, Message.DUPLICATE_SECTION))
+        self.assert_found(f"{HEAD}## Notifications\u200b\n- Desktop: on\n", (5, Message.CHARACTERS), (6, Message.OUTSIDE))
+        self.assert_found(f"{HEAD}{RETIRED}## Limits\n- Timeout: 0 minutes\n## Phases\n- Design: Gemini\n",
+                          (9, Message.TIMEOUT), (11, Message.UNKNOWN_AI))
+        self.assert_found(f"{HEAD}{RETIRED}## Tokens\n- Token: {VALUE}\n", (8, Message.SECTION), (9, Message.OUTSIDE))
+
+    def test_any_other_line_of_the_retired_section_is_a_problem(self) -> None:
+        # #155 AC17: only Desktop and Sound lines are tolerated there, so a line meant for another section (a project
+        # forbidden by mistake below the retired heading) makes the file unusable instead of vanishing.
+        for line in ("- [ ] `/srv/code/app`", "- [x] `/srv/code/app` origin `none`", "- [x] Claude", "- [ ] Desktop",
+                     f"prose {VALUE}", "- Bell: 1", "- desktop: on", "Desktop: on", "- Desktop:on", "- Desktop", "- Timeout: 20 minutes"):
             self.assert_line("Notifications", line, Message.UNKNOWN_SETTING)
+
+        self.assert_found(f"{HEAD}## Notifications\n- Desktop: on\n- [ ] `/srv/code/app`\n- Sound: off\n", (7, Message.UNKNOWN_SETTING))
+        forbidden_by_mistake = EXAMPLE.replace("## Benchmark", "## Notifications\n- [ ] `/srv/code/app`\n\n## Benchmark")
+        self.assertNotEqual(forbidden_by_mistake, EXAMPLE)
+        self.assertEqual([message for _, message in found(forbidden_by_mistake)], [Message.UNKNOWN_SETTING])
+
+    def test_the_retired_sections_of_a_file(self) -> None:
+        self.assertEqual(ts_parse.retired_sections(f"{HEAD}{RETIRED}".encode()), ["Notifications"])
+        self.assertEqual(ts_parse.retired_sections(f"{HEAD}## Notifications".encode()), ["Notifications"])
+
+        for text in (HEAD, EXAMPLE, DEFAULTS_FILE, f"{HEAD}<!-- ## Notifications -->\n"):
+            self.assertEqual(ts_parse.retired_sections(text.encode()), [], text)
 
     def test_path_lines(self) -> None:
         for section, label, key in (("Process metrics", "Local directory", "metrics.dir"), ("Benchmark", "Runs directory", "bench.runs-dir"),
@@ -377,10 +423,8 @@ class GrammarTests(unittest.TestCase):
             self.assert_found(text + "- [x] Review: Synthetic, model `m`, effort `turbo`\n")
             self.assert_found(text + "- [x] Testing: Synthetic\n", (5, Message.CAPABILITY))
 
-        bell = ts_schema.ValueSetting("notify.bell", ts_schema.NOTIFICATIONS, "Bell", ts_schema.SWITCH, True, "SYNTHETIC_BELL")
-
-        with mock.patch.object(ts_parse, "VALUE_SETTINGS", (*VALUE_SETTINGS, bell)):
-            self.assertEqual(ts_parse.parse(b"# Toolkit settings v1\n## Notifications\n- Bell: off\n").values, {"notify.bell": False})
+        with mock.patch.object(ts_parse, "VALUE_SETTINGS", (*VALUE_SETTINGS, BELL)):
+            self.assertEqual(ts_parse.parse(b"# Toolkit settings v1\n## Limits\n- Bell: off\n").values, {"synthetic.bell": False})
 
     def test_long_hostile_lines_are_checked_quickly(self) -> None:
         # The largest file allowed, in the shapes that make a backtracking expression slow.
@@ -538,7 +582,7 @@ class CheckTests(CommandTestCase):
 The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases,
 and a phase's model and effort when Claude conducts, change a session; another AI for the other phases, or a
 phase with Codex conducting, is not supported yet,
-and the notifications, the process metrics and the benchmark do not read it yet.
+and the process metrics and the benchmark do not read it yet.
 
 AIs:
 - Claude: on (executable not found)
@@ -571,16 +615,74 @@ Projects of the second validation (a project that is not listed is not allowed):
 Process metrics:
 - Local directory: `/srv/process-metrics`
 
-Notifications:
-- Desktop: off
-- Sound: on
-
 Benchmark:
 - Runs directory: `/srv/benchmark/runs`
 - Tasks directory: `/srv/benchmark/tasks`
 
-For the last three sections, an environment variable that is set and not empty wins over the file (see get).
+For the last two sections, an environment variable that is set and not empty wins over the file (see get).
 """)
+
+    def test_a_file_with_the_retired_section_is_valid_with_a_notice(self) -> None:
+        # #155 AC15, AC18: the settings in effect of the file without the section, after a notice that repeats nothing of
+        # the file, and neither check nor get changes the file.
+        self.write()
+        expected = self.check(0)
+
+        for text in (EXAMPLE + RETIRED, EXAMPLE.replace("## Benchmark", f"{RETIRED}## Benchmark"),
+                     f"{EXAMPLE}## Notifications\n- Desktop: {VALUE}\n- Sound: {VALUE}\n", f"{EXAMPLE}## Notifications\n"):
+            with self.subTest(text=text[-50:]):
+                self.write(text)
+                before = (self.settings.read_bytes(), self.settings.stat().st_mode, self.settings.stat().st_mtime_ns)
+                output = self.check(0)
+
+                self.assertEqual(output, RETIRED_NOTICE + expected)
+                self.assertNotIn(VALUE, output)
+                self.main("get", "metrics.dir")
+                self.assertEqual((self.settings.read_bytes(), self.settings.stat().st_mode, self.settings.stat().st_mtime_ns), before)
+
+        # After the notice that others can read the file.
+        self.write(EXAMPLE + RETIRED, 0o644)
+        self.assertTrue(self.check(0).startswith(f"notice: others can read {SHOWN}; run chmod 600 on it to keep its paths private\n"
+                                                 f"{RETIRED_NOTICE}{SHOWN}: valid\n"))
+
+    def test_a_file_with_the_retired_section_and_a_problem_is_not_used(self) -> None:
+        # #155 AC17
+        for text in (EXAMPLE.replace("- Timeout: 20 minutes", "- Timeout: 0 minutes") + RETIRED, EXAMPLE + RETIRED + RETIRED,
+                     f"{EXAMPLE}{RETIRED}## Notification\n", f"{EXAMPLE}{RETIRED}- [ ] `/srv/code/{VALUE}`\n",
+                     f"{EXAMPLE}{RETIRED}- [x] {VALUE}\n", f"{EXAMPLE}{RETIRED}{VALUE} prose\n"):
+            with self.subTest(text=text[-50:]):
+                self.write(text)
+                output = self.check(1)
+
+                self.assertTrue(output.startswith(f"{NOT_USED}\nline "), output)
+                self.assertNotIn("notice:", output)
+                self.assertNotIn(VALUE, output)
+
+    def test_the_retired_section_changes_nothing_that_get_prints(self) -> None:
+        # #155 AC16
+        for text in (EXAMPLE, HEAD, DEFAULTS_FILE, EXAMPLE.replace("- Timeout: 20 minutes", "- Timeout: 0 minutes")):
+            for name in GET_DEFAULTS:
+                with self.subTest(text=text[:40], name=name):
+                    self.write(text)
+                    expected = self.main("get", name)
+                    self.write(text + RETIRED)
+                    self.assertEqual(self.main("get", name), expected)
+
+    def test_the_old_notification_variables_change_nothing(self) -> None:
+        # #155 AC19: they are ignored, whatever their value.
+        for content in (EXAMPLE, EXAMPLE + RETIRED, HEAD, "invalid", None):
+            if content is None:
+                self.settings.unlink()
+            else:
+                self.write(content)
+
+            for arguments in (("check",), *(("get", name) for name in GET_DEFAULTS)):
+                expected = self.main(*arguments)
+
+                for environment in ({"IFDEV_AGENT_NOTIFY": "0"}, {"IFDEV_AGENT_SOUND": "1"}, {"IFDEV_AGENT_NOTIFY": "", "IFDEV_AGENT_SOUND": ""},
+                                    {"IFDEV_AGENT_NOTIFY": VALUE, "IFDEV_AGENT_SOUND": "2"}):
+                    with self.subTest(content=content and content[:20], arguments=arguments, environment=environment):
+                        self.assertEqual(self.main(*arguments, **environment), expected)
 
     def test_a_ticked_architecture_line_runs_and_an_unticked_one_is_off(self) -> None:
         # #124 AC1
@@ -605,7 +707,7 @@ For the last three sections, an environment variable that is set and not empty w
         output = self.check(0)
 
         for line in ("- Review: off", "- Testing: off", "- Testing may write new tests: no", "- Timeout: 20 minutes (default)", "- none",
-                     "- Local directory: not set", "- Desktop: on (default)", "- Sound: on (default)", "- Runs directory: not set"):
+                     "- Local directory: not set", "- Runs directory: not set"):
             self.assertIn(f"\n{line}\n", output)
 
         self.assertEqual(output.count("the principal AI\n"), len(ts_schema.PHASES))
@@ -666,7 +768,7 @@ For the last three sections, an environment variable that is set and not empty w
         lines = ["# Toolkit settings v1", "## AIs", f"- [x] {VALUE}", "## Phases", f"- {VALUE}: Claude", f"- Design: Claude, model `-{VALUE}`",
                  f"- Review: Claude, effort `{VALUE}`", f"- Testing: {VALUE}", f"- Analysis: Claude, {VALUE}", "## Second validation",
                  f"- [x] {VALUE}: Codex", f"- [x] Review {VALUE}", "## Limits", f"- {VALUE}: 1", f"- Timeout: {VALUE} minutes", "## Projects",
-                 f"- [ ] `{VALUE}`", f"- [x] `/srv/a` origin `{VALUE}`", f"- {VALUE}", "## Notifications", f"- Desktop: {VALUE}",
+                 f"- [ ] `{VALUE}`", f"- [x] `/srv/a` origin `{VALUE}`", f"- {VALUE}",
                  "## Benchmark", f"- Runs directory: `{VALUE}`", f"- {VALUE}: `/a`", f"<!-- {VALUE} -- -->", f"## {VALUE}", f"api_key: {VALUE}"]
         self.write("\n".join(lines))
 
@@ -690,7 +792,8 @@ For the last three sections, an environment variable that is set and not empty w
 
     def test_usage(self) -> None:
         for arguments in ((), (VALUE,), ("check", VALUE), ("--" + VALUE,), ("get",), ("get", VALUE), ("get", "limits.timeout"),
-                          ("get", "notify.desktop", VALUE), ("get", "Notify.desktop"), ("plan",), ("run",), ("check", "--help")):
+                          ("get", "metrics.dir", VALUE), ("get", "Metrics.dir"), ("get", "notify.desktop"), ("get", "notify.sound"),
+                          ("plan",), ("run",), ("check", "--help")):
             status, output, errors = self.main(*arguments)
 
             self.assertEqual((status, output), (2, ""), arguments)
@@ -705,6 +808,9 @@ For the last three sections, an environment variable that is set and not empty w
 
             for name in GET_DEFAULTS:
                 self.assertIn(name, output)
+
+            # #155 AC14
+            self.assertNotIn("notify", output)
 
     def test_run_turns_a_closed_output_into_a_usage_error(self) -> None:
         output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
@@ -739,7 +845,7 @@ class HomeTests(CommandTestCase):
         for variable in (str(self.home), str(link), f"{self.home}/", None):
             with self.subTest(variable=variable), self.own(str(self.home)) as getpwuid:
                 self.assertTrue(self.main("check", home=None, HOME=variable)[1].startswith(f"{SHOWN}: valid\n"))
-                self.assertEqual(self.main("get", "notify.desktop", home=None, HOME=variable)[:2], (0, "off\n"))
+                self.assertEqual(self.main("get", "metrics.dir", home=None, HOME=variable)[:2], (0, "/srv/process-metrics\n"))
                 getpwuid.assert_called_with(os.geteuid())
 
     def test_a_home_variable_that_differs_reads_nothing(self) -> None:
@@ -767,24 +873,24 @@ class HomeTests(CommandTestCase):
         for directory in (None, "", "relative", "~"):
             with self.subTest(directory=directory), self.own(directory):
                 self.assertEqual(self.main("check", home=None, HOME=None), (1, expected, ""))
-                self.assertEqual(self.main("get", "notify.sound", home=None, HOME=None), (1, "", expected))
+                self.assertEqual(self.main("get", "metrics.dir", home=None, HOME=None), (1, "", expected))
 
         self.assertEqual(self.main("check", home="relative", HOME=None), (1, expected, ""))
 
     def test_the_real_command_refuses_a_home_that_is_not_the_users(self) -> None:
         self.write()
 
-        for arguments in (("check",), ("get", "notify.desktop")):
-            result = self.run_cli(*arguments, IFDEV_AGENT_NOTIFY="1")
+        for arguments in (("check",), ("get", "metrics.dir")):
+            result = self.run_cli(*arguments, PROCESS_METRICS_DIR="/var/metrics")
             message = f"{NOT_USED}\nfile: {Message.HOME_VARIABLE.value}\n"
 
             self.assertEqual((result.returncode, result.stdout + result.stderr), (1, message), arguments)
 
     def test_the_real_command_reads_no_file_when_the_variable_decides(self) -> None:
-        for value, shown in (("1", "on\n"), ("0", "off\n")):
-            result = self.run_cli("get", "notify.sound", HOME=None, IFDEV_AGENT_SOUND=value)
+        for name, value in GET_VARIABLES.items():
+            result = self.run_cli("get", name, HOME=None, **{VARIABLES[name]: value})
 
-            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, shown, ""))
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f"{value}\n", ""))
 
     def test_nothing_in_argv_or_the_environment_selects_another_home(self) -> None:
         source = (RUNTIME / "toolkit_settings.py").read_text(encoding="utf-8")
@@ -809,8 +915,7 @@ class GetTests(CommandTestCase):
             for name, value in GET_VARIABLES.items():
                 with self.subTest(name=name, content=content and content[:7]), \
                         mock.patch.object(self.command, "read_file", side_effect=AssertionError("read")):
-                    shown = {"1": "on", "0": "off"}.get(value, value)
-                    self.assertEqual(self.get(name, **{VARIABLES[name]: value}), (0, f"{shown}\n", ""))
+                    self.assertEqual(self.get(name, **{VARIABLES[name]: value}), (0, f"{value}\n", ""))
 
     def test_an_empty_variable_is_absent(self) -> None:
         self.write()
@@ -820,19 +925,30 @@ class GetTests(CommandTestCase):
 
     def test_an_invalid_variable_is_an_error_without_its_value(self) -> None:
         self.write()
-        invalid = {"path": (VALUE, f"~/{VALUE}", f"/{VALUE}/", f"/a/../{VALUE}", f"//{VALUE}", "/", f"/{VALUE}\n", f"/{VALUE}\t",
-                            f"/{VALUE}\u200b", f"/{VALUE}\udcff"),
-                   "switch": ("2", "on", "true", "01", " 1", "1\n", VALUE)}
+        invalid = (VALUE, f"~/{VALUE}", f"/{VALUE}/", f"/a/../{VALUE}", f"//{VALUE}", "/", f"/{VALUE}\n", f"/{VALUE}\t", f"/{VALUE}\u200b",
+                   f"/{VALUE}\udcff")
 
         for name, variable in VARIABLES.items():
-            kind = "path" if ts_schema.BY_KEY[name].kind == ts_schema.PATH else "switch"
-            rule = "must be an absolute and normalized path" if kind == "path" else "must be 0 or 1"
+            self.assertEqual(ts_schema.BY_KEY[name].kind, ts_schema.PATH, name)
 
-            for value in invalid[kind]:
+            for value in invalid:
                 with self.subTest(name=name, value=ascii(value)):
-                    self.assertEqual(self.get(name, **{variable: value}), (1, "", f"error: {variable} {rule}\n"))
+                    self.assertEqual(self.get(name, **{variable: value}), (1, "", f"error: {variable} must be an absolute and normalized path\n"))
 
-    def test_without_a_file_a_switch_has_its_default_and_a_path_is_not_set(self) -> None:
+    def test_a_switch_variable_is_0_or_1_and_otherwise_an_error_without_its_value(self) -> None:
+        # A synthetic setting: no setting of the schema is a switch since the notifications were removed (#155).
+        with mock.patch.dict(self.command.BY_KEY, {BELL.key: BELL}), \
+                mock.patch.object(self.command, "GET_NAMES", (*self.command.GET_NAMES, BELL.key)):
+            self.assertEqual(self.get(BELL.key), (0, "on\n", ""))
+
+            for value, shown in (("1", "on\n"), ("0", "off\n"), ("", "on\n")):
+                self.assertEqual(self.get(BELL.key, SYNTHETIC_BELL=value), (0, shown, ""), value)
+
+            for value in ("2", "on", "true", "01", " 1", "1\n", VALUE):
+                with self.subTest(value=ascii(value)):
+                    self.assertEqual(self.get(BELL.key, SYNTHETIC_BELL=value), (1, "", "error: SYNTHETIC_BELL must be 0 or 1\n"))
+
+    def test_without_a_file_a_path_is_not_set(self) -> None:
         for name, expected in GET_DEFAULTS.items():
             self.assertEqual(self.get(name), (0, f"{expected}\n", "") if expected else (3, "", ""), name)
 
@@ -903,7 +1019,7 @@ class IsolationTests(CommandTestCase):
 
     def test_the_options_are_required(self) -> None:
         for options in ((), ("-I", "-B"), ("-S", "-B"), ("-B",), ("-E", "-s", "-S")):
-            for arguments in (("check",), ("--help",), ("get", "notify.desktop")):
+            for arguments in (("check",), ("--help",), ("get", "metrics.dir")):
                 result = subprocess.run(
                     [sys.executable, *options, str(RUNTIME / "toolkit_settings.py"), *arguments],
                     env={"HOME": str(self.home), "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True, encoding="utf-8", timeout=30, check=False,
@@ -1003,7 +1119,7 @@ class IsolationTests(CommandTestCase):
         # /dev/full exists only on Linux.
         full = [">/dev/full"] if Path("/dev/full").exists() else []
         # check refuses the temporary HOME on its output; get, without HOME, prints the variable's value.
-        runs = ((("check",), {"HOME": str(self.home)}), (("get", "notify.desktop"), {"IFDEV_AGENT_NOTIFY": "1"}))
+        runs = ((("check",), {"HOME": str(self.home)}), (("get", "metrics.dir"), {"PROCESS_METRICS_DIR": "/var/metrics"}))
 
         for redirection in (">&-", *full):
             for arguments, environment in runs:
@@ -1062,7 +1178,7 @@ class FileSafetyTests(CommandTestCase):
 
                     self.assertTrue(output.startswith(notice + first), output)
                     # get prints one line, without the notice.
-                    self.assertEqual(self.main("get", "notify.sound")[1], "on\n" if status == 0 else "")
+                    self.assertEqual(self.main("get", "metrics.dir")[1], "/srv/process-metrics\n" if status == 0 else "")
 
         for mode in (0o600, 0o400):
             self.write(EXAMPLE, mode)
@@ -1180,7 +1296,7 @@ class FileSafetyTests(CommandTestCase):
         self.assertEqual(expected, self.check(
             0, XDG_CONFIG_HOME=str(self.project / "xdg"), PWD=str(self.project), USERPROFILE=str(self.project),
             IFDEV_AGENT_TEAM_CONFIG=str(self.project / "config.md"), TOOLKIT_SETTINGS=str(self.project / "config.md"),
-            PROCESS_METRICS_DIR="/var/elsewhere", IFDEV_AGENT_NOTIFY="1", BENCH_RUNS_DIR="/var/elsewhere",
+            PROCESS_METRICS_DIR="/var/elsewhere", IFDEV_AGENT_NOTIFY="1", IFDEV_AGENT_SOUND="0", BENCH_RUNS_DIR="/var/elsewhere",
         ))
 
 
@@ -1211,7 +1327,7 @@ class DocumentationTests(unittest.TestCase):
 
         self.assertIn("decisions/0009-toolkit-settings.md", DOCUMENTATION)
         self.assertIn('python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.py" check', DOCUMENTATION)
-        self.assertIn('python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.py" get notify.desktop', DOCUMENTATION)
+        self.assertIn('python3 -I -S -B "$HOME/.local/share/ifdev-agent-team/settings/toolkit_settings.py" get metrics.dir', DOCUMENTATION)
         self.assertIn("config.example.md", DOCUMENTATION)
 
     def test_the_installed_instructions_forbid_agents_to_change_the_file(self) -> None:

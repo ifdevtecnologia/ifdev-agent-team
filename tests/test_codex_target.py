@@ -18,7 +18,15 @@ import unittest
 from pathlib import Path
 
 from test_by_name_references_acceptance import references
-from test_install import MANAGED, ROLE_SKILLS, SETTINGS_JSON, TARGETS_STATE, InstallerTestCase, snapshot
+from test_install import (
+    MANAGED,
+    ROLE_SKILLS,
+    SETTINGS_JSON,
+    SETTINGS_JSON_CONTENT,
+    TARGETS_STATE,
+    InstallerTestCase,
+    snapshot,
+)
 
 # Every generated agent, the reviewers generated from a paired source included (issue #144).
 ROLES = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "dist/codex/agents").glob("*.toml"))
@@ -36,14 +44,11 @@ SKILLS = (
     "delivery",
     *ROLE_SKILLS,
 )
-SHARED_ADAPTER = ".codex/notify/agent-notify-codex.sh"
 # Installed as regular-file copies: Codex does not load a symlinked custom agent (ELOOP).
 CODEX_COPIED = {f".codex/agents/{role}.toml": f"dist/codex/agents/{role}.toml" for role in ROLES}
 CODEX_LINKED = {
     ".codex/AGENTS.md": "dist/codex/AGENTS.md",
     **{f".agents/skills/{skill}": f"core/skills/{skill}" for skill in SKILLS},
-    ".codex/notify/agent-notify.sh": "scripts/agent-notify.sh",
-    SHARED_ADAPTER: "targets/codex/notify/agent-notify-codex.sh",
     ".local/share/ifdev-agent-team/settings": "settings",
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
@@ -88,7 +93,7 @@ class CodexInstallTests(CodexTestCase):
         self.assert_copies()
         self.assertIn(f"{len(CODEX_LINKED)} linked, {len(CODEX_COPIED)} copied, 0 backed up, 0 unchanged", result.stdout)
         self.assertEqual(self.state(), "codex\n")
-        # The claude target's files and settings hooks are not touched.
+        # The claude target's files and settings are not touched.
         self.assert_absent(self.home / ".claude")
         # Every link resolves to real content.
         self.assertTrue((self.home / ".agents/skills/work-session/agents/openai.yaml").is_file())
@@ -245,9 +250,9 @@ class CodexUninstallTests(CodexTestCase):
         self.assertIn("would record targets: none", result.stdout)
         self.assertEqual(snapshot(self.home), before)
 
-    def test_uninstalling_codex_keeps_the_claude_items_hooks_and_shared_adapter(self) -> None:
+    def test_uninstalling_codex_keeps_the_claude_items_settings_and_shared_items(self) -> None:
+        self.write_home(SETTINGS_JSON, SETTINGS_JSON_CONTENT)
         self.install("--target", "claude", "--target", "codex")
-        settings = (self.home / SETTINGS_JSON).read_text()
 
         dry = self.run_script("uninstall.sh", *CODEX, "--dry-run")
         self.assert_ok(dry)
@@ -261,10 +266,10 @@ class CodexUninstallTests(CodexTestCase):
         for rel in SHARED:
             self.assertIn(f"kept (shared with a target that stays installed): ~/{rel}", result.stdout)
         self.assertIn(f"done: {len(CODEX_MANAGED) - len(SHARED)} removed", result.stdout)
-        self.assertEqual((self.home / SETTINGS_JSON).read_text(), settings)
+        self.assertEqual((self.home / SETTINGS_JSON).read_text(), SETTINGS_JSON_CONTENT)
         self.assertEqual(self.state(), "claude\n")
 
-    def test_uninstalling_claude_keeps_the_codex_items_and_shared_adapter(self) -> None:
+    def test_uninstalling_claude_keeps_the_codex_items_and_shared_items(self) -> None:
         self.install("--target", "all")
 
         result = self.run_script("uninstall.sh", "--target", "claude")
@@ -273,12 +278,11 @@ class CodexUninstallTests(CodexTestCase):
         self.assertEqual(self.links(), self.expected_links(CODEX_LINKED))
         self.assert_copies()
         self.assertIn(f"done: {len(MANAGED) - len(SHARED)} removed", result.stdout)
-        # Only the claude target owns the settings hooks.
-        hooks = json.loads((self.home / SETTINGS_JSON).read_text()).get("hooks", {})
-        self.assertNotIn("agent-notify-hook.sh", json.dumps(hooks))
+        # Neither target creates settings.json (issue #155).
+        self.assert_absent(self.home / SETTINGS_JSON)
         self.assertEqual(self.state(), "codex\n")
 
-        # The remaining target then removes the shared adapter with its own items.
+        # The remaining target then removes the shared items with its own items.
         rest = self.run_script("uninstall.sh")
         self.assert_ok(rest)
         self.assertEqual(self.links(), {})
@@ -286,7 +290,7 @@ class CodexUninstallTests(CodexTestCase):
         self.assert_absent(self.home / TARGETS_STATE)
         self.assert_absent(self.home / COPIES_STATE)
 
-    def test_uninstalling_a_target_that_is_not_installed_keeps_the_shared_adapter(self) -> None:
+    def test_uninstalling_a_target_that_is_not_installed_keeps_the_shared_items(self) -> None:
         self.install()  # claude
         before = snapshot(self.home)
 
@@ -297,11 +301,11 @@ class CodexUninstallTests(CodexTestCase):
         self.assertEqual(self.state(), "claude\n")
 
     def test_uninstalling_codex_without_state_keeps_a_legacy_claude_install(self) -> None:
-        # A machine installed before targets were recorded has the claude items, shared adapter
+        # A machine installed before targets were recorded has the claude items, shared items
         # included, and no state file.
+        self.write_home(SETTINGS_JSON, SETTINGS_JSON_CONTENT)
         self.install()
         (self.home / TARGETS_STATE).unlink()
-        settings = (self.home / SETTINGS_JSON).read_text()
         before = snapshot(self.home)
 
         dry = self.run_script("uninstall.sh", *CODEX, "--dry-run")
@@ -315,7 +319,7 @@ class CodexUninstallTests(CodexTestCase):
 
         self.assert_ok(result)
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertEqual((self.home / SETTINGS_JSON).read_text(), settings)
+        self.assertEqual((self.home / SETTINGS_JSON).read_text(), SETTINGS_JSON_CONTENT)
         self.assertEqual(self.state(), "claude\n")
 
     def test_uninstalling_codex_without_state_removes_only_the_codex_items(self) -> None:

@@ -39,7 +39,7 @@ sys.meta_path.insert(0, _SourceFinder)
 # and -B only avoids writing it: no cache is found below this path.
 sys.pycache_prefix = os.devnull
 
-from ts_parse import is_clean, is_normalized_path, parse  # noqa: E402
+from ts_parse import is_clean, is_normalized_path, parse, retired_sections  # noqa: E402
 from ts_read import check_home_variable, own_home, read_file  # noqa: E402
 from ts_schema import (  # noqa: E402
     AUTO_EFFORT,
@@ -85,7 +85,7 @@ ASKS_FIRST = "the main agent asks first"
 NOT_USED = f"{SHOWN_PATH}: not usable, so nothing in it is used"
 READABLE_NOTICE = f"notice: others can read {SHOWN_PATH}; run chmod 600 on it to keep its paths private"
 SWITCH_VARIABLE = {"0": False, "1": True}
-OPERATIONAL_SECTIONS = ("Process metrics", "Notifications", "Benchmark")
+OPERATIONAL_SECTIONS = ("Process metrics", "Benchmark")
 
 
 def _described(reference: AIReference) -> str:
@@ -216,7 +216,7 @@ def _settings_lines(settings: Settings) -> list[str]:
         "The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases,",
         "and a phase's model and effort when Claude conducts, change a session; another AI for the other phases, or a",
         f"phase with Codex conducting, is {NOT_SUPPORTED},",
-        "and the notifications, the process metrics and the benchmark do not read it yet.",
+        "and the process metrics and the benchmark do not read it yet.",
         "",
         "AIs:",
         *(_ai_line(name, settings.ais.get(name, False)) for name in KNOWN_AIS),
@@ -234,7 +234,7 @@ def _settings_lines(settings: Settings) -> list[str]:
         *_project_lines(settings),
         *_operational_lines(settings),
         "",
-        "For the last three sections, an environment variable that is set and not empty wins over the file (see get).",
+        "For the last two sections, an environment variable that is set and not empty wins over the file (see get).",
     ]
 
 
@@ -250,8 +250,8 @@ def _home(home: "str | None") -> str:
     return selected
 
 
-def _load(home: str, readable: "list[bool] | None" = None) -> "Settings | None":
-    data = read_file(home, readable)
+def _load(home: str) -> "Settings | None":
+    data = read_file(home)
 
     return None if data is None else parse(data)
 
@@ -260,17 +260,27 @@ def _notice(readable: "list[bool]") -> "list[str]":
     return [READABLE_NOTICE] if any(readable) else []
 
 
+def _retired_notices(data: "bytes | None") -> "list[str]":
+    sections = retired_sections(data) if data is not None else []
+
+    return [f'notice: the section "## {name}" of {SHOWN_PATH} is no longer used and can be removed' for name in sections]
+
+
 def check(home: "str | None") -> int:
     readable: list[bool] = []
 
     try:
-        settings = _load(_home(home), readable)
+        data = read_file(_home(home), readable)
+        settings = None if data is None else parse(data)
     except SettingsError as error:
         print("\n".join([*_notice(readable), NOT_USED, *_problem_lines(error.problems)]))
 
         return PROBLEMS
 
-    print("\n".join(_notice(readable)), end="\n" if any(readable) else "")
+    notices = [*_notice(readable), *_retired_notices(data)]
+
+    if notices:
+        print("\n".join(notices))
 
     if settings is None:
         print(f"{SHOWN_PATH}: no file, so every setting has its default; rerun the installer to create it.")

@@ -43,7 +43,6 @@ FIXTURE_ITEMS = (
     "dist",
     "targets",
     "claude",
-    "codex",
     "second-ai",
     "settings",
     "config.example.md",
@@ -463,7 +462,7 @@ class ReferenceTests(ValidatorTestCase):
         self.append(
             "README.md",
             "\nSee `~/.claude/skills/web-dev/SKILL.md`, `~/.claude/agents/`, `~/.claude/CLAUDE.md` and"
-            " `~/.codex/notify/agent-notify-codex.sh`.\n",
+            " `~/.codex/AGENTS.md`.\n",
         )
         self.assert_passes()
         self.append("README.md", "\nAlso `~/.claude/skills/web-dev/missing.md`.\n")
@@ -521,7 +520,7 @@ class SkillReferenceTests(ValidatorTestCase):
 
 class ManagedItemsTests(ValidatorTestCase):
     COMMON = "scripts/lib/common.sh"
-    NOTIFY_ITEM = '"targets/codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh|claude,codex"'
+    SHARED_ITEM = '"settings|.local/share/ifdev-agent-team/settings|claude,codex"'
 
     def test_required_agents_must_be_managed(self) -> None:
         for agent in ("analyst", "architect", "architect-reviewer", "ux", "designer", "dev", "dev-reviewer", "devops", "tech-writer", "po", "debugger", "metrics-analyst", "qa"):
@@ -544,14 +543,14 @@ class ManagedItemsTests(ValidatorTestCase):
         self.assert_fails_with("agent 'dist/claude/agents/ux-reviewer.md' must be managed as '.claude/agents/ux-reviewer.md'")
 
     def test_base_codex_config_can_never_be_managed(self) -> None:
-        self.replace(self.COMMON, self.NOTIFY_ITEM, '"targets/codex/notify/agent-notify-codex.sh|.codex/config.toml|claude"')
+        self.replace(self.COMMON, self.SHARED_ITEM, '"settings|.codex/config.toml|claude"')
         self.assert_fails_with("managed items must never replace the base Codex config")
 
     def test_missing_source_duplicate_destination_and_malformed_entry_fail(self) -> None:
         self.replace(
             self.COMMON,
-            self.NOTIFY_ITEM,
-            self.NOTIFY_ITEM + '\n  "claude/missing.md|.claude/CLAUDE.md|claude"\n  unquoted|entry\n  "core/rules/testing.md|.claude/rules/two-fields.md"',
+            self.SHARED_ITEM,
+            self.SHARED_ITEM + '\n  "claude/missing.md|.claude/CLAUDE.md|claude"\n  unquoted|entry\n  "core/rules/testing.md|.claude/rules/two-fields.md"',
         )
         output = self.assert_fails_with()
         self.assert_reported(output, self.COMMON, "managed source 'claude/missing.md' is missing or unsafe")
@@ -989,9 +988,9 @@ class CompatLinkTests(ValidatorTestCase):
         self.assert_reported(output, "claude/agents", "compatibility link must be a symlink to '../dist/claude/agents'")
 
     def test_dangling_compat_link_fails(self) -> None:
-        shutil.rmtree(self.root / "targets/codex")
-        output = self.assert_fails_with("codex/notify: compatibility link is dangling")
-        self.assertIn("targets/codex/notify/agent-notify-codex.sh: required file is missing", output)
+        shutil.rmtree(self.root / "core/rules")
+        output = self.assert_fails_with("claude/rules: compatibility link is dangling")
+        self.assertIn("core/rules/testing.md: required file is missing", output)
 
     def test_unlisted_symlink_inside_the_repository_fails(self) -> None:
         os.symlink("../core/rules/testing.md", self.root / "docs-testing.md")
