@@ -120,10 +120,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   only when a second validation of Review would run (not when it is off or its AI conducts the session). The new `second-ai` skill, installed for Claude Code
   (`~/.claude/skills/second-ai`) and Codex (`~/.agents/skills/second-ai`), and one sentence in the global
   instructions tell the main agent to run `plan` at the start of a task and, where it is ready, one run
-  per review cycle beside the `reviewer`, to verify its findings and report it; it never replaces a
+  per review cycle beside the `dev-reviewer`, to verify its findings and report it; it never replaces a
   role, approves or blocks the delivery. See `docs/second-ai.md`.
-- `architecture-reviewer` global agent, for Claude Code (`~/.claude/agents/architecture-reviewer.md`)
-  and Codex (`~/.codex/agents/architecture-reviewer.toml`): a read-only senior reviewer of the
+- `architecture-reviewer` global agent, for Claude Code and Codex (replaced by the
+  `architect-reviewer` later in this release, see Removed): a read-only senior reviewer of the
   `architect`'s proposal that runs right after the Architect, whenever it runs. It judges the proposal
   on its merits, without the requester's opinion: viable and missing options, coherence with the
   accepted decision records and the current architecture, boundaries and contracts, risks,
@@ -135,7 +135,7 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   findings.
 - Second validation of Architecture by Codex: a new line of `## Second validation`,
   ``- [x] Architecture: Codex[, model `m`][, effort `e`]``, independent of the Review line, makes
-  another AI also review each architecture proposal, at the same time as the `architecture-reviewer`
+  another AI also review each architecture proposal, at the same time as the `architect-reviewer`
   and never instead of it. `second_ai.py run --kind architecture --brief <file> --proposal <file>`
   (no `--base`; the proposal in UTF-8, at most 256 KiB, not empty) runs Codex once with the same
   command, gates (`unsafe_filters` included), scratch directory and repository comparison as a review,
@@ -179,10 +179,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   position of the file, never its path or content (`stage_failed` when the staging cannot be written); a passing set is staged outside the repository, in a private
   directory with a manifest, and the result lists each file's path, criteria, size and SHA-256 in
   `staged`. The new command `second_ai.py apply --conductor <ai> --repo <dir> --staged <dir> --accept
-  <file>` writes only the files the team's `reviewer` approved: it checks the staging directory, the
+  <file>` writes only the files the team's `dev-reviewer` approved: it checks the staging directory, the
   manifest and each file again, reruns the rule against the current tree, creates each file as a new
   file without creating a directory, all or nothing, and removes the staging directory. The
-  `second-ai` skill has the `reviewer` agent review each staged file against a security checklist
+  `second-ai` skill has the `dev-reviewer` agent review each staged file against a security checklist
   before anyone runs it, and gives the `qa` agent the applied files labelled as written by Codex and
   reviewed. The reviewer's approval is enough; you see the tests in the pull request, after the `qa`
   agent ran them with your privileges. See `docs/second-ai.md`.
@@ -260,10 +260,9 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   the `architect-reviewer` reviews each architecture proposal with the `architecture-review` skill
   and the same verdicts. Each review skill now holds the limits of the reviewer it replaces (for
   example no database connection in `db-review`). The `reviewer`, the five specialized reviewers and
-  the `architecture-reviewer` stay installed until a later change retires them, but the flow no
-  longer starts them. A reviewer takes only the name, description and read-only flag of its role,
-  and the validator refuses any other frontmatter key in a read-only Claude agent and a permission
-  mode, hooks or MCP servers in a neutral agent.
+  the `architecture-reviewer` they replace are retired (see Removed). A reviewer takes only the
+  name, description and read-only flag of its role, and the validator refuses any other frontmatter
+  key in a read-only Claude agent and a permission mode, hooks or MCP servers in a neutral agent.
 - `docs/development.md` explains how to check the scripts by hand on macOS, with the system Bash
   3.2 and `shasum`, before merging a change to the Codex agent copies or their checksums: CI runs
   only on Linux.
@@ -293,12 +292,12 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   not strip it from a delegated Review or Architecture role. A cited skill that does not exist, cannot
   be trusted or neutralized, is larger than 256 KiB or has an entry named `references`, or more than
   1 MiB of toolkit text in total, makes the definition `role_definition_unusable` (in `plan` and
-  `run`), and the phase falls back as before. The `reviewer`, `security-reviewer` and `db-reviewer`
-  now cite their stack skills one by one ("the `web-dev` skill"), so a role run sends them. The
-  validator loads each role another AI may run as a role run does and reports why one is unusable,
-  and refuses a skill named in its definition in any other form. The consent text and
-  `docs/second-ai.md` now say that the skills a role cites are sent too; a project you already
-  allowed is not asked again. See decision record 0011.
+  `run`), and the phase falls back as before. The `dev`'s Knowledge, which the `dev-reviewer`
+  inherits, cites the stack skills one by one ("the `web-dev` skill"), so a `dev-reviewer` run sends
+  them with its review skill. The validator loads each role another AI may run as a role run does
+  and reports why one is unusable, and refuses a skill named in its definition in any other form.
+  The consent text and `docs/second-ai.md` now say that the skills a role cites are sent too; a
+  project you already allowed is not asked again. See decision record 0011.
 - Toolkit settings check: a Claude phase line with a model alias or an effort is reported as
   `applied when Claude conducts`, with `the effort follows the task's estimate` for `auto`; a Claude
   phase with a full model id as `model not supported by Claude Code, which accepts sonnet, opus, haiku
@@ -393,8 +392,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - A Review or Architecture phase run by another AI runs the `dev-reviewer` once per review skill
   (`second_ai.py run --kind role --role dev-reviewer --skill <review skill>`, `change-review` by
   default, a closed list), each run with the earlier findings of its own review skill in
-  `--previous`, and the `architect-reviewer` with `--proposal`; the old role names are still
-  accepted. A `dev-reviewer` result also has `skill`, the review skill of the run. The engine composes
+  `--previous`, and the `architect-reviewer` with `--proposal`; the old role names are usage errors
+  (see Removed). A `dev-reviewer` result also has `skill`, the review skill of the run. The engine composes
   their definitions from the role's source and the review part as the generator does, with the same
   checks as any definition, and `plan` checks the `dev-reviewer` with every review skill. The
   architecture answer's `specialized_reviewers` also accepts the review skill names, still `v: 1`; a
@@ -416,6 +415,19 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   single notice, as before, and the directory keeps its rules (absolute, existing, not a symbolic
   link, outside the repository). The documented extraction command uses the same directory. See
   `docs/process-metrics.md`.
+
+### Removed
+- The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
+  `api-reviewer` and `architecture-reviewer` agents, which the review pairs replaced: they are no
+  longer generated or installed for Claude Code or Codex, and rerunning `./scripts/install.sh` (or
+  `./scripts/uninstall.sh`) removes their links in `~/.claude/agents/` (from either source path an
+  earlier version linked) and their unmodified copies in `~/.codex/agents/`, keeping a copy you
+  edited or a file of yours at those paths with one "kept" line each. The team now has fourteen
+  agents. In the second validation, `second_ai.py run --kind role --role` with any of these names is a
+  usage error (exit 2) instead of a run, and `plan` lists only `architect` and `architect-reviewer`
+  in Architecture and `dev-reviewer` and `ux-reviewer` in Review; `--role ux-reviewer` still runs.
+  The `process-metrics v1` records, their readers and the benchmark's role taxonomy keep accepting the
+  former names, for the records and transcripts written before.
 
 ### Fixed
 - A record of `~/.ifdev-ai-tools/copies` whose Codex agent copy you replaced with a symbolic link is
@@ -463,10 +475,9 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    `~/.config/ifdev-agent-team` is in that state, the installer (not the uninstaller) refuses before
    changing anything: fix it first (`./scripts/install.sh --dry-run` shows `skipped` or `refused` and
    the reason).
-6. Rerun `./scripts/install.sh` to link the new `architecture-reviewer` agent for Claude Code and copy
-   it for Codex. Until you do, the global instructions name an agent that is not installed: the main
-   agent reports it and runs the review in a separate context, as for any unavailable role. If you
-   read `process-metrics v1` records with your own tools, accept `architecture-reviewer` in `role`.
+6. If you read `process-metrics v1` records with your own tools, accept `architecture-reviewer` in
+   `role`. The agent itself is replaced by the `architect-reviewer` in this release: steps 14 and 15
+   install the one and remove the other.
 7. Rerun `./scripts/install.sh` to link the new `second-ai` skill for each installed target; until you
    do, the global instructions name a skill that is not installed and the main agent continues without
    it. To use the second validation by Codex, create its dedicated home and log in there once, in your
@@ -481,8 +492,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
    project's tests there, whose output goes to the provider. Untick the line to keep it off. Nothing
    needs reinstalling.
 9. If you ticked `- [x] Testing may write new tests` before this release, when it was reported as not
-   supported yet, Codex now proposes test files in each `qa` cycle, and the ones the team's `reviewer`
-   approves are written into the project, run by the `qa` agent and committed and pushed with the
+   supported yet, Codex now proposes test files in each `qa` cycle, and the ones the team's
+   `dev-reviewer` approves are written into the project, run by the `qa` agent and committed and pushed with the
    change, without a new question; they may repeat what Codex read. Untick
    the line to keep them out. Nothing needs reinstalling: `apply` and its module come with the
    linked `second-ai` directory.
@@ -510,15 +521,40 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     Claude Code and to copy their two new files into `~/.codex/agents/` for Codex. Until you do, the
     global instructions name agents that are not installed: the main agent reports it and runs the
     review in a separate context, as for any unavailable role. The `reviewer`, the specialized
-    reviewers and the `architecture-reviewer` stay installed until a later change retires them; if
-    your project's instructions name them, switch to the `dev-reviewer` with the matching review skill
-    and to the `architect-reviewer`. A review in progress when you pull straddles the switch, and its
+    reviewers and the `architecture-reviewer` are retired (step 15); if your project's instructions
+    name them, switch to the `dev-reviewer` with the matching review skill and to the
+    `architect-reviewer`. A review in progress when you pull straddles the switch, and its
     records read that way (the former names in its earlier cycles, `dev-reviewer` after): finish the
     reviews in progress before you pull. An issue estimated before the pull and reviewed after it reads
     `planned_not_run` for the former reviewers and `unplanned` for `dev-reviewer`: pull before an
     issue's estimation step or after its review. If you read the second AI's results with your own tools,
     accept the review skill names in `specialized_reviewers` and the `skill` key of a `dev-reviewer`
     run.
+15. Rerun `./scripts/install.sh` to remove the retired agents: the links of `reviewer`,
+    `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`, `api-reviewer`
+    and `architecture-reviewer` in `~/.claude/agents/` and their unmodified copies in
+    `~/.codex/agents/`; a copy you edited, or your own file at one of those paths, is kept and reported
+    once. If your project's instructions or your own scripts name them, use the new roles:
+
+    | Retired | Use instead |
+    | --- | --- |
+    | `reviewer` | `dev-reviewer` (with the `change-review` skill, its default) |
+    | `security-reviewer` | `dev-reviewer` with the `secure-code-review` skill |
+    | `privacy-reviewer` | `dev-reviewer` with the `privacy-review` skill |
+    | `db-reviewer` | `dev-reviewer` with the `db-review` skill |
+    | `performance-reviewer` | `dev-reviewer` with the `performance-review` skill |
+    | `api-reviewer` | `dev-reviewer` with the `api-review` skill |
+    | `architecture-reviewer` | `architect-reviewer` |
+
+    Keep these names reserved for project agents: no global agent has them any more, but the
+    `process-metrics v1` records and the benchmark still read them as roles of the toolkit. With another AI
+    running a phase, `second_ai.py run --kind role --role <retired name>` now exits 2 with a usage
+    error that names the run replacing it (`--role dev-reviewer --skill <review skill>` or
+    `--role architect-reviewer`). Records already published with the former names stay valid. Since
+    the retired agents of both targets are checked on every run, a `~/.codex/agents` or
+    `~/.claude/agents` that is a symbolic link stops the installer and the uninstaller before any
+    change even on a machine with one target, as any symlinked parent does: replace it with a real
+    directory and rerun (see the troubleshooting of `docs/installation.md`).
 
 ## 0.2.0 - 2026-11-12
 

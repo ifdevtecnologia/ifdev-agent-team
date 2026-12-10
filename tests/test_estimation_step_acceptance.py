@@ -26,6 +26,7 @@ from test_process_metrics import (
     PAIRED_REVIEWERS,
     REFERENCE,
     REPO_ROOT,
+    RETIRED_ROLES,
     REVIEWERS,
     block_layout_errors,
     earliest_doing,
@@ -48,6 +49,8 @@ PACKAGE_ROLES = ("po", "analyst")
 # The twelve estimators of the estimation step (#78): the records accepted the paired reviewers before the toolkit
 # generated them (issue #144), and the `dev-reviewer` takes its pointer from the review part.
 AGENT_ESTIMATORS = ESTIMATORS - PAIRED_REVIEWERS
+# The estimators with an agent today: issue #157 retired the reviewer family, whose records stay valid.
+INSTALLED_ESTIMATORS = ESTIMATORS - RETIRED_ROLES
 POINTER_START = "When the prompt starts with `issue <repo>#<n> phase=estimate`"
 PACKAGE_START = "When the prompt starts with `issue <repo>#<n> phase=execute`, give each story"
 LINK = re.compile(r"\]\((?P<path>[^)#:]*)(?:#(?P<anchor>[^)]*))?\)")
@@ -492,7 +495,7 @@ class InstalledEstimationAcceptanceTest(InstallerTestCase):
         # Issue #144: the `dev-reviewer`, an estimator installed from this slice, included.
         self.assertEqual(ESTIMATORS - AGENT_ESTIMATORS, {"dev-reviewer"})
 
-        for role in sorted(ESTIMATORS):
+        for role in sorted(INSTALLED_ESTIMATORS):
             with self.subTest(role=role):
                 self.assertIn(POINTER_START, (self.home / f".claude/agents/{role}.md").read_text())
                 self.assertIn(POINTER_START, (self.home / f".codex/agents/{role}.toml").read_text())
@@ -505,7 +508,7 @@ class InstalledEstimationAcceptanceTest(InstallerTestCase):
     def test_ac36_rerunning_the_installer_updates_the_codex_agent_copies(self) -> None:
         current = {}
 
-        for role in sorted(AGENT_ESTIMATORS | set(PACKAGE_ROLES)):
+        for role in sorted((AGENT_ESTIMATORS & INSTALLED_ESTIMATORS) | set(PACKAGE_ROLES)):
             rel = f"dist/codex/agents/{role}.toml"
             current[rel] = (self.repo / rel).read_bytes()
             # The copy a machine installed before the estimation step: the same agent without its pointer.

@@ -185,9 +185,8 @@ Usage: second_ai.py check
                         --brief <file> [--skill <review skill>] [--previous <findings>] [--story-points <n>]
        second_ai.py run --kind role --role architect --conductor <ai> --repo <directory> --brief <file>
                         [--proposal <file>] [--story-points <n>]
-       second_ai.py run --kind role --role architect-reviewer|architecture-reviewer --conductor <ai>
-                        --repo <directory> --brief <file> --proposal <file> [--previous <findings>]
-                        [--story-points <n>]
+       second_ai.py run --kind role --role architect-reviewer --conductor <ai> --repo <directory>
+                        --brief <file> --proposal <file> [--previous <findings>] [--story-points <n>]
        second_ai.py apply --conductor <ai> --repo <directory> --staged <directory> --accept <file>
 
   check       validate ~/.config/ifdev-agent-team/config.md and print the settings in effect
@@ -206,10 +205,11 @@ holds the acceptance criteria of testing, a JSON list of 1 to 50 objects with ex
 256 KiB. <findings> is a JSON file, at most 2 MiB (3 MiB for architecture, 4 MiB for a role), with the findings of the
 second AI's earlier answer of the same kind, each with an "id" S1, S2..., or for a role the role's findings of the
 earlier cycle, each with its "id" F1, F2..., a "resolution" (applied, deferred, rejected or open) and, only with
-rejected, a "reason": the answer then confirms each one. A <reviewer role> is dev-reviewer, reviewer, ux-reviewer,
-security-reviewer, api-reviewer, privacy-reviewer, db-reviewer or performance-reviewer; --skill, only for
-dev-reviewer, is the <review skill> of the run: change-review (the default), secure-code-review, privacy-review,
-db-review, api-review or performance-review; --story-points gives the effort auto of the phase line, as for plan.
+rejected, a "reason": the answer then confirms each one. A <reviewer role> is dev-reviewer or ux-reviewer, and any
+other --role than these, architect and architect-reviewer is a usage error, whose message names the replacing run
+for a retired reviewer role; --skill, only for dev-reviewer, is the <review skill> of the run: change-review (the
+default), secure-code-review, privacy-review, db-review, api-review or performance-review; --story-points gives the
+effort auto of the phase line, as for plan.
 The --staged <directory> is the one a testing result printed, and the --accept <file> is a JSON object, at most
 64 KiB, {"manifest": "sha256:...", "paths": [...]}, with the manifest it printed and 1 to 10 of its paths.
 Run it with the system's python3 -I -S -B, outside a virtual environment. Exit status: 0 for a check without
@@ -237,7 +237,7 @@ SKILL = "--skill"
 ROLE_OPTIONS = {
     "review": (("--base",), ("--previous", STORY_POINTS)),
     "architect": ((), ("--proposal", STORY_POINTS)),
-    "architecture-reviewer": (("--proposal",), ("--previous", STORY_POINTS)),
+    "architect-reviewer": (("--proposal",), ("--previous", STORY_POINTS)),
 }
 _PRIVATE: "dict[int, bool]" = {}
 
@@ -384,7 +384,9 @@ def _role_options(arguments: "list[str]", pairs: "dict[str, str]") -> "dict[str,
     family = sa_roles.family(role)
 
     if family is None:
-        raise _Usage("--role must be a role of a Review or Architecture phase that another AI may run")
+        # A fixed message from the table, so the value given is never repeated.
+        raise _Usage(sa_roles.RETIRED_ROLE_ERRORS.get(
+            role, "--role must be a role of a Review or Architecture phase that another AI may run"))
 
     required, optional = ROLE_OPTIONS[family]
     skills = tuple(skill for skill in sa_roles.review_skills(role) if skill is not None)

@@ -1,8 +1,8 @@
 """The switch to the `dev` and `architect` review pairs (issue #144, slice S7a of decision record 0011, decisions 3, 4, 5
 and 9): the generated `dev-reviewer` and `architect-reviewer`, the validator's rules on the real pairs, the review flow of
 the global instructions, the limits each review skill took over from the reviewer it replaces, the readiness of a
-Review phase run by another AI, and the map of the metrics across the switch. The seven reviewers the pairs replace
-stay installed and listed until S7b; nothing here starts an AI or uses the developer's HOME."""
+Review phase run by another AI, and the map of the metrics across the switch. Issue #157 (S7b) retires the seven
+reviewers the pairs replace; nothing here starts an AI or uses the developer's HOME."""
 
 from __future__ import annotations
 
@@ -33,7 +33,8 @@ except ModuleNotFoundError:  # Python < 3.11
     tomllib = None
 
 PAIRS = {"dev-reviewer": ("dev", "change-review"), "architect-reviewer": ("architect", "architecture-review")}
-# The reviewers the pairs replace; S7b retires them.
+# The reviewers the pairs replace, retired by issue #157, and the last commit that has their definitions.
+LAST_COMMIT_WITH_FORMER = "37d2897"
 FORMER = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "api-reviewer",
           "architecture-reviewer")
 # Each domain-specific Limit of a reviewer the `dev-reviewer` or the `architect-reviewer` replaces, as a phrase now found
@@ -347,7 +348,7 @@ class ReviewFlowTests(unittest.TestCase):
         self.assertIn("`dev`, `dev-reviewer`, ", agents)
 
     def test_the_flow_skills_name_no_replaced_reviewer(self) -> None:
-        # The seven stay listed and installed until S7b, but no flow text starts them.
+        # Retired by issue #157: no flow text names them.
         for rel in ("core/skills/second-ai/SKILL.md", "core/skills/second-ai/references/phase-runs.md",
                     "core/skills/work-session/SKILL.md", "core/skills/process-metrics/references/estimation.md",
                     "core/skills/devops/SKILL.md", "core/skills/product-metrics/SKILL.md", "core/rules/git-workflow.md",
@@ -358,6 +359,21 @@ class ReviewFlowTests(unittest.TestCase):
             for former in FORMER:
                 with self.subTest(file=rel, former=former):
                     self.assertNotIn(f"`{former}`", text)
+
+
+class ReservedNameTests(unittest.TestCase):
+    """Issue #157 (F3): the names of the retired reviewers stay reserved for project agents, since the records and the
+    benchmark still read them as roles of the toolkit."""
+
+    def test_the_team_guide_reserves_every_generated_and_retired_name(self) -> None:
+        section = read("docs/team.md").split("## Project reviewers and name clashes\n", 1)[1].split("\n## ", 1)[0]
+
+        self.assertLessEqual(set(validate.GENERATED_ROLES) | set(FORMER), set(re.findall(r"`([a-z-]+)`", section)))
+        self.assertIn("the `process-metrics v1` records and the benchmark still read them as roles of the toolkit",
+                      flat(section))
+        self.assertIn("the retired reviewers' included", read("docs/customization.md"))
+        self.assertIn("Keep these names reserved for project agents", flat(read("CHANGELOG.md")))
+        self.assertNotIn("no longer hides a global one", read("CHANGELOG.md"))
 
 
 class ReadinessTests(unittest.TestCase):
@@ -400,8 +416,25 @@ class RuleCitationTests(unittest.TestCase):
         self.assertEqual(sa_roles.cited("THE `testing` rule, the `unknown` rule."), ())
 
     def test_each_generated_reviewer_sends_the_rules_of_the_reviewer_it_replaces(self) -> None:
+        # Issue #157: a replaced reviewer is read at the last commit that has it, with the rules and skills of today.
         read = ReadinessTests.reader()
-        reviewer, architecture_reviewer = sa_roles.load("reviewer", read), sa_roles.load("architecture-reviewer", read)
+        former = {}
+
+        for name in ("reviewer", "architecture-reviewer"):
+            shown = subprocess.run(["git", "-C", str(REPO_ROOT), "show", f"{LAST_COMMIT_WITH_FORMER}:core/agents/{name}.md"],
+                                   capture_output=True)
+
+            if shown.returncode != 0:
+                self.skipTest(f"commit {LAST_COMMIT_WITH_FORMER} is not available in this clone")
+
+            former[name] = shown.stdout
+
+        def read_former(directory: str, name: str) -> bytes:
+            return former[name] if directory == "agents" else read(directory, name)
+
+        self.assertFalse((REPO_ROOT / "core/agents/reviewer.md").exists())
+        reviewer = sa_roles.load("reviewer", read_former)
+        architecture_reviewer = sa_roles.load("architecture-reviewer", read_former)
 
         for skill in sa_roles.DIFF_REVIEW_SKILLS:
             with self.subTest(skill=skill):

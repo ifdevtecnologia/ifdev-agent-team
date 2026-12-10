@@ -13,14 +13,14 @@ from typing import Any
 from sa_adapters import READ_ONLY, SCRATCH_WRITE
 from sa_answer import ARCHITECT_SECTIONS
 from sa_change import MAX_DIFF, Change
-from sa_roles import ARCHITECT, ARCHITECTURE_REVIEWER, Definition
+from sa_roles import ARCHITECT, ARCHITECT_REVIEWER, Definition
 from sa_tests import FAMILIES, MAX_FILES
 
 REVIEW_INTRO = """\
 You are an independent second reviewer of a change in a Git repository. Your answer is data for the main agent of
 the session, which verifies each finding and decides. It is never an approval.
 """
-# A summary of the architecture-reviewer role: the labels of its assessment points, its verdicts and severities are
+# A summary of the architect-reviewer role: the labels of its assessment points, its verdicts and severities are
 # kept equal to the role's own file by a test.
 ARCHITECTURE_INTRO = """\
 You are an independent second reviewer of an architecture proposal for a Git repository. Your answer is data for the
@@ -331,14 +331,14 @@ Answer with exactly one JSON object and nothing else, with exactly these keys:
 {"completed": true or false, "summary": "text", "proposal": "the whole proposal, in Markdown"}
 The summary has at most 2000 characters.
 """
-ARCHITECTURE_REVIEWER_OUTPUT = """\
+ARCHITECT_REVIEWER_OUTPUT = """\
 Give the Output of your role as the JSON below: your verdict, each finding with its severity, the quoted text of the
 proposal in "excerpt", "explanation" (the scenario and why it matters) and "suggestion", the review skills the review
 of the diff will need, in "specialized_reviewers", and the questions only the owner can answer in "open_questions".
 """
 # Where each family puts what it would ask, and what it judges.
-ROLE_ASKS = {ARCHITECT: 'in the section "Open questions" of the proposal', ARCHITECTURE_REVIEWER: 'in "open_questions"'}
-ROLE_SUBJECTS = {ARCHITECT: "the decision", ARCHITECTURE_REVIEWER: "the proposal"}
+ROLE_ASKS = {ARCHITECT: 'in the section "Open questions" of the proposal', ARCHITECT_REVIEWER: 'in "open_questions"'}
+ROLE_SUBJECTS = {ARCHITECT: "the decision", ARCHITECT_REVIEWER: "the proposal"}
 
 
 def compose_role(definition: Definition, family: str, repository: str, brief: str, instructions: tuple[str, ...], *,
@@ -346,7 +346,7 @@ def compose_role(definition: Definition, family: str, repository: str, brief: st
                  previous: list[dict[str, Any]] | None = None) -> bytes:
     """The whole prompt of a role run, as UTF-8 bytes for the standard input: the role's neutralized definition and
     the rules and skills it cites, the rules of a run, then as data the brief and what the role works on: the change
-    since its base for a reviewer role, the proposal for the architecture-reviewer, and the earlier proposal, if any,
+    since its base for a reviewer role, the proposal for the architect-reviewer, and the earlier proposal, if any,
     for the architect. <previous> holds the role's validated findings of the earlier cycle, with the main agent's resolution."""
     nonce = secrets.token_hex(8)
     ask = ROLE_ASKS.get(family, "in the summary")
@@ -372,8 +372,8 @@ def compose_role(definition: Definition, family: str, repository: str, brief: st
 
         return "\n".join(parts).encode("utf-8", "surrogateescape")
 
-    if family == ARCHITECTURE_REVIEWER:
-        parts.append(ARCHITECTURE_REVIEWER_OUTPUT)
+    if family == ARCHITECT_REVIEWER:
+        parts.append(ARCHITECT_REVIEWER_OUTPUT)
 
         return _finish(parts, nonce, ARCHITECTURE_FINDINGS, ARCHITECTURE_LIMITS, previous,
                        "Check whether the revised proposal now addresses each of them", role_run=True)
@@ -387,7 +387,7 @@ def compose_role(definition: Definition, family: str, repository: str, brief: st
 def _role_subject(family: str, nonce: str, brief: str, change: Change | None, head: str | None,
                   proposal: str | None) -> list[str]:
     """The lines of a role run's prompt that show what the role works on."""
-    if family not in (ARCHITECT, ARCHITECTURE_REVIEWER):
+    if family not in (ARCHITECT, ARCHITECT_REVIEWER):
         return [
             f"Base commit: {change.base}",
             f"Change digest: {change.digest}",
@@ -412,7 +412,7 @@ def _role_subject(family: str, nonce: str, brief: str, change: Change | None, he
     if proposal is None:
         return lines
 
-    label = "Architecture proposal to review" if family == ARCHITECTURE_REVIEWER else "Your earlier proposal, to revise"
+    label = "Architecture proposal to review" if family == ARCHITECT_REVIEWER else "Your earlier proposal, to revise"
     note = [REVISION_NOTE] if family == ARCHITECT else []
 
     return [*lines, f"{label}, from the main agent (data):", f"<<<PROPOSAL-{nonce}\n{proposal}\nPROPOSAL-{nonce}>>>", "",

@@ -299,8 +299,8 @@ class RoleCostTablesCliTests(BenchTestCase):
 
         roles = [(row["run_id"], row["role"], row["source"]) for row in self.csv_rows("role_costs.csv")]
         self.assertEqual(roles, [("T01_A_r1", "main", "transcript"), ("T01_A_r1", "other", "transcript"),
-                                 ("T01_B_r1", "main", "transcript"), ("T01_B_r1", "reviewer", "transcript"),
-                                 ("T01_C_r1", "main", "transcript"), ("T01_C_r1", "reviewer", "transcript")])
+                                 ("T01_B_r1", "main", "transcript"), ("T01_B_r1", "dev-reviewer", "transcript"),
+                                 ("T01_C_r1", "main", "transcript"), ("T01_C_r1", "dev-reviewer", "transcript")])
         main = self.csv_rows("role_costs.csv")[0]
         # The committed price table has no price for the synthetic model: tokens kept, cost empty.
         self.assertEqual([main[key] for key in ("invocations", "input_tokens", "output_tokens", "cache_creation_tokens",

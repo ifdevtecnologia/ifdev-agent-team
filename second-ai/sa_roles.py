@@ -16,23 +16,33 @@ from typing import NamedTuple
 from sa_phases import PHASE_ROLES
 from ts_schema import KNOWN_AIS
 
-# The families of the roles another AI may run: each has its own options of `run` and its own answer.
+# The families of the roles another AI may run: each has its own options of `run` and its own answer. The
+# `architect` and the `architect-reviewer` each have a family named after them; every other role is a reviewer of a diff.
 REVIEWERS = "review"
 ARCHITECT = "architect"
-ARCHITECTURE_REVIEWER = "architecture-reviewer"
-FAMILIES = (REVIEWERS, ARCHITECT, ARCHITECTURE_REVIEWER)
-# The reviewers generated from a role's source (decision record 0011, decision 4), whose definition a role run composes
-# (compose_reviewer); a test keeps them equal to the generated ones. The `architect-reviewer` is in the family of the
-# architecture-reviewer.
 ARCHITECT_REVIEWER = "architect-reviewer"
+FAMILIES = (REVIEWERS, ARCHITECT, ARCHITECT_REVIEWER)
+# The reviewers generated from a role's source (decision record 0011, decision 4), whose definition a role run composes
+# (compose_reviewer); a test keeps them equal to the generated ones.
 DEV_REVIEWER = "dev-reviewer"
 PAIRED_REVIEWERS = (ARCHITECT_REVIEWER, DEV_REVIEWER)
-ARCHITECTURE_FAMILY = {ARCHITECT: ARCHITECT, ARCHITECTURE_REVIEWER: ARCHITECTURE_REVIEWER,
-                       ARCHITECT_REVIEWER: ARCHITECTURE_REVIEWER}
+ARCHITECTURE_FAMILY = {ARCHITECT: ARCHITECT, ARCHITECT_REVIEWER: ARCHITECT_REVIEWER}
 # The review skills of a diff that a `dev-reviewer` run may take in place of its own `review_skill`, which comes first;
 # `ux-review` stays with the `ux-reviewer` until the `ux` pair (decision record 0011, decision 9).
 DIFF_REVIEW_SKILLS = ("change-review", "secure-code-review", "privacy-review", "db-review", "api-review",
                       "performance-review")
+# The roles of the reviewer family retired by issue #157 (decision record 0011, decision 9), each with the run that
+# replaces it. A role run with one of them is a usage error whose fixed message names that run.
+RETIRED_ROLES = {
+    "reviewer": f"--role {DEV_REVIEWER} --skill change-review",
+    "security-reviewer": f"--role {DEV_REVIEWER} --skill secure-code-review",
+    "privacy-reviewer": f"--role {DEV_REVIEWER} --skill privacy-review",
+    "db-reviewer": f"--role {DEV_REVIEWER} --skill db-review",
+    "performance-reviewer": f"--role {DEV_REVIEWER} --skill performance-review",
+    "api-reviewer": f"--role {DEV_REVIEWER} --skill api-review",
+    "architecture-reviewer": f"--role {ARCHITECT_REVIEWER}",
+}
+RETIRED_ROLE_ERRORS = {role: f"--role {role} was retired: use {run}" for role, run in RETIRED_ROLES.items()}
 # The phases some conducting AI lets another AI run, in the order of the phases, and their roles.
 DELEGATED_PHASES = tuple(phase for phase in PHASE_ROLES
                          if any(phase in known.delegates_phases for known in KNOWN_AIS.values()))

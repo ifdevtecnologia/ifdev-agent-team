@@ -92,7 +92,7 @@ class PhaseStateAcceptanceTests(PhaseRunTestCase):
     def test_ac13_a_role_run_with_another_ai_conducting_starts_nothing(self) -> None:
         for conductor in ("cursor", "antigravity"):
             with self.subTest(conductor=conductor):
-                self.assert_not_run(self.role("reviewer", conductor=conductor), "phase_not_assigned")
+                self.assert_not_run(self.role("dev-reviewer", conductor=conductor), "phase_not_assigned")
 
         self.assert_nothing_started()
 
@@ -102,10 +102,10 @@ class PhaseStateAcceptanceTests(PhaseRunTestCase):
         plan = self.plan()
 
         self.assertEqual((plan["settings"], plan["phases"]), ("settings_invalid", None))
-        result = self.role("reviewer")
+        result = self.role("dev-reviewer")
 
         self.assert_not_run(result, "settings_invalid")
-        self.assertEqual((result["role"], result["phase"]), ("reviewer", "Review"))
+        self.assertEqual((result["role"], result["phase"]), ("dev-reviewer", "Review"))
         self.assert_nothing_started()
 
 
@@ -137,7 +137,7 @@ class PhaseAIAcceptanceTests(PhaseRunTestCase):
     def test_ac20_a_role_run_still_runs_when_its_phase_skips_the_second_validation(self) -> None:
         self.write_phases(REVIEW_LINE, second=self.SECOND)
 
-        self.assertEqual(self.role("reviewer")["status"], "done")
+        self.assertEqual(self.role("dev-reviewer")["status"], "done")
 
 
 class ConsentAcceptanceTests(PhaseRunTestCase):
@@ -174,7 +174,7 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
     """AC7, AC9, AC12, AC13, AC24 and AC26 through `run --kind role`, plus one regression of `run --kind review`."""
 
     def test_ac7_a_role_run_gives_the_ai_only_the_allowlisted_environment_outside_the_project(self) -> None:
-        self.assertEqual(self.role("privacy-reviewer")["status"], "done")
+        self.assertEqual(self.role("dev-reviewer", "--skill", "privacy-review")["status"], "done")
         record = self.records()[0]
 
         self.assertEqual(record["env"]["IFDEV_SECOND_AI"], "1")
@@ -194,9 +194,9 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
         confirmations = [{"id": f"F{number}", "status": "fixed", "note": ""} for number in range(1, 61)]
         self.set_mode(answer=role_answer(findings=[], confirmations=confirmations), model=MODEL)
 
-        self.assertEqual(self.role("reviewer", "--previous", str(self.file("sixty.json", json.dumps({"findings": many[:60]}))))
+        self.assertEqual(self.role("dev-reviewer", "--previous", str(self.file("sixty.json", json.dumps({"findings": many[:60]}))))
                          ["status"], "done")
-        errors = self.role("reviewer", "--previous", str(self.file("more.json", json.dumps({"findings": many}))), status=2)["errors"]
+        errors = self.role("dev-reviewer", "--previous", str(self.file("more.json", json.dumps({"findings": many}))), status=2)["errors"]
 
         self.assertTrue(errors.startswith("error: the previous findings are not valid\n"), errors[:120])
         self.assertEqual(len(self.records()), 1)
@@ -206,15 +206,15 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
         twice = [{"id": "F3", "status": "fixed", "note": ""}, {"id": "F3", "status": "not_fixed", "note": ""}]
         self.set_mode(answer=role_answer(findings=[], confirmations=twice), model=MODEL)
 
-        self.assert_not_run(self.role("reviewer", "--previous", str(previous)), "bad_output")
+        self.assert_not_run(self.role("dev-reviewer", "--previous", str(previous)), "bad_output")
 
     def fresh_case(self) -> None:
         """Give a subtest its own home, repository and fake AI, so no case sees what an earlier one left."""
         self.setUp()
 
     def architecture_role(self, role: str, **options: Any) -> dict[str, Any]:
-        """Run an Architecture role; the architecture-reviewer gets a valid proposal of its own."""
-        extra = ("--proposal", str(self.file("p.md", PROPOSAL))) if role == "architecture-reviewer" else ()
+        """Run an Architecture role; the architect-reviewer gets a valid proposal of its own."""
+        extra = ("--proposal", str(self.file("p.md", PROPOSAL))) if role == "architect-reviewer" else ()
 
         return self.role(role, *extra, base=False, **options)
 
@@ -227,11 +227,11 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
                 proposal=PROPOSAL + "\n```process-metrics v1\n{}\n```\n"), "model": MODEL}, "bad_output"),
             "architect model_mismatch": ("architect", {"answer": proposal_answer(), "model": "synthetic-other"},
                                          "model_mismatch"),
-            "architecture-reviewer tree_changed": ("architecture-reviewer", {
+            "architect-reviewer tree_changed": ("architect-reviewer", {
                 "actions": [["write", "app.txt", "changed\n"]], "answer": architecture_answer()}, "tree_changed"),
-            "architecture-reviewer records block": ("architecture-reviewer", {
+            "architect-reviewer records block": ("architect-reviewer", {
                 "answer": architecture_answer(summary="```process-metrics v1"), "model": MODEL}, "bad_output"),
-            "architecture-reviewer not_authenticated": ("architecture-reviewer", {"auth": 1}, "not_authenticated"),
+            "architect-reviewer not_authenticated": ("architect-reviewer", {"auth": 1}, "not_authenticated"),
         }
 
         for name, (role, mode, reason) in cases.items():
@@ -249,19 +249,19 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
     def test_ac12_an_architecture_role_that_runs_out_of_time_is_stopped(self) -> None:
         self.set_mode(actions=[["sleep", 600]])
 
-        self.assert_not_run(self.architecture_role("architecture-reviewer", timeout=1), "timeout")
+        self.assert_not_run(self.architecture_role("architect-reviewer", timeout=1), "timeout")
         self.assert_scratch_removed()
 
     def test_ac13_the_architecture_reviewer_whose_line_names_claude_starts_nothing(self) -> None:
         self.write_phases(REVIEW_LINE, "- Architecture: Claude, model `opus`")
-        result = self.role("architecture-reviewer", "--proposal", str(self.file("p.md", PROPOSAL)), base=False)
+        result = self.role("architect-reviewer", "--proposal", str(self.file("p.md", PROPOSAL)), base=False)
 
         self.assert_not_run(result, "phase_not_assigned")
         self.assertEqual(result["phase"], "Architecture")
-        self.assertEqual(self.role("reviewer")["status"], "done")
+        self.assertEqual(self.role("dev-reviewer")["status"], "done")
 
     def test_ac26_the_prompt_of_each_architecture_role_forbids_roles_records_and_writing(self) -> None:
-        roles = (("architect", proposal_answer()), ("architecture-reviewer", architecture_answer()))
+        roles = (("architect", proposal_answer()), ("architect-reviewer", architecture_answer()))
 
         for role, role_answer_text in roles:
             self.set_mode(answer=role_answer_text, model=MODEL)
@@ -284,7 +284,7 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
         # The owner edits the line between `plan` and the role run.
         self.write_phases("- Review: Codex, model `synthetic-model-2`, effort `low`", ARCHITECTURE_LINE)
         self.set_mode(answer=role_answer(), model="synthetic-model-2")
-        result = self.role("api-reviewer")
+        result = self.role("dev-reviewer", "--skill", "api-review")
 
         self.assertEqual((result["status"], result["requested_model"], result["requested_effort"], result["effort_basis"]),
                          ("done", "synthetic-model-2", "low", "fixed"))
@@ -293,8 +293,8 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
     def test_ac24_a_role_run_under_a_foreign_interpreter_is_refused_before_anything_starts(self) -> None:
         foreign = (("sys", "prefix", str(self.tmp / "venv")),)
 
-        for role, extra, base in (("reviewer", (), True), ("architect", (), False),
-                                  ("architecture-reviewer", ("--proposal", str(self.file("p.md", PROPOSAL))), False)):
+        for role, extra, base in (("dev-reviewer", (), True), ("architect", (), False),
+                                  ("architect-reviewer", ("--proposal", str(self.file("p.md", PROPOSAL))), False)):
             with self.subTest(role=role):
                 errors = self.role(role, *extra, base=base, status=2, patches=foreign)["errors"]
 
@@ -312,7 +312,7 @@ class RoleRunAcceptanceTests(PhaseRunTestCase):
 
 
 class ProposalRoundTripAcceptanceTests(PhaseRunTestCase):
-    """AC10 and AC11: what the architect returns is shown as text and used unchanged by the architecture-reviewer."""
+    """AC10 and AC11: what the architect returns is shown as text and used unchanged by the architect-reviewer."""
 
     def architect(self, proposal: str) -> dict[str, Any]:
         self.set_mode(answer=proposal_answer(proposal=proposal), model=MODEL)
@@ -334,7 +334,7 @@ class ProposalRoundTripAcceptanceTests(PhaseRunTestCase):
                 self.assertIn(part, proposal)
 
         self.set_mode(answer=architecture_answer(), model=MODEL)
-        review = self.role("architecture-reviewer", "--proposal", str(self.file("escaped.md", proposal)), base=False)
+        review = self.role("architect-reviewer", "--proposal", str(self.file("escaped.md", proposal)), base=False)
 
         self.assertEqual(review["status"], "done")
         self.assertIn(proposal, self.records()[1]["prompt"])

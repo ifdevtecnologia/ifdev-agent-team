@@ -28,7 +28,6 @@ MANAGED = {
     ".claude/agents/po.md": "dist/claude/agents/po.md",
     ".claude/agents/analyst.md": "dist/claude/agents/analyst.md",
     ".claude/agents/architect.md": "dist/claude/agents/architect.md",
-    ".claude/agents/architecture-reviewer.md": "dist/claude/agents/architecture-reviewer.md",
     # Issue #144: the reviewers generated from the `architect` and the `dev`.
     ".claude/agents/architect-reviewer.md": "dist/claude/agents/architect-reviewer.md",
     ".claude/agents/dev-reviewer.md": "dist/claude/agents/dev-reviewer.md",
@@ -38,13 +37,7 @@ MANAGED = {
     ".claude/agents/tech-writer.md": "dist/claude/agents/tech-writer.md",
     ".claude/agents/debugger.md": "dist/claude/agents/debugger.md",
     ".claude/agents/metrics-analyst.md": "dist/claude/agents/metrics-analyst.md",
-    ".claude/agents/api-reviewer.md": "dist/claude/agents/api-reviewer.md",
-    ".claude/agents/reviewer.md": "dist/claude/agents/reviewer.md",
     ".claude/agents/ux-reviewer.md": "dist/claude/agents/ux-reviewer.md",
-    ".claude/agents/security-reviewer.md": "dist/claude/agents/security-reviewer.md",
-    ".claude/agents/privacy-reviewer.md": "dist/claude/agents/privacy-reviewer.md",
-    ".claude/agents/db-reviewer.md": "dist/claude/agents/db-reviewer.md",
-    ".claude/agents/performance-reviewer.md": "dist/claude/agents/performance-reviewer.md",
     ".claude/agents/dev.md": "dist/claude/agents/dev.md",
     ".claude/agents/qa.md": "dist/claude/agents/qa.md",
     ".claude/skills/work-session": "core/skills/work-session",
@@ -83,7 +76,7 @@ ROLE_SKILLS = (
 )
 MANAGED.update({f".claude/skills/{skill}": f"core/skills/{skill}" for skill in ROLE_SKILLS})
 # Destinations added after decision record 0004: a machine installed before it has no link there.
-ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architecture-reviewer.md", ".claude/agents/architect-reviewer.md", ".claude/agents/dev-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai", *(f".claude/skills/{skill}" for skill in ROLE_SKILLS)}
+ADDED_SINCE_0004 = {".claude/skills/process-metrics", ".claude/skills/second-ai", ".claude/skills/delivery", ".claude/agents/architect-reviewer.md", ".claude/agents/dev-reviewer.md", ".local/share/ifdev-agent-team/settings", ".local/share/ifdev-agent-team/second-ai", *(f".claude/skills/{skill}" for skill in ROLE_SKILLS)}
 # Pre-0004 sources of every other destination: what a machine installed before the move links to.
 LEGACY_SOURCES = {
     ".claude/CLAUDE.md": "claude/CLAUDE.md",
@@ -99,13 +92,7 @@ LEGACY_SOURCES = {
     ".claude/agents/tech-writer.md": "claude/agents/tech-writer.md",
     ".claude/agents/debugger.md": "claude/agents/debugger.md",
     ".claude/agents/metrics-analyst.md": "claude/agents/metrics-analyst.md",
-    ".claude/agents/api-reviewer.md": "claude/agents/api-reviewer.md",
-    ".claude/agents/reviewer.md": "claude/agents/reviewer.md",
     ".claude/agents/ux-reviewer.md": "claude/agents/ux-reviewer.md",
-    ".claude/agents/security-reviewer.md": "claude/agents/security-reviewer.md",
-    ".claude/agents/privacy-reviewer.md": "claude/agents/privacy-reviewer.md",
-    ".claude/agents/db-reviewer.md": "claude/agents/db-reviewer.md",
-    ".claude/agents/performance-reviewer.md": "claude/agents/performance-reviewer.md",
     ".claude/agents/dev.md": "claude/agents/dev.md",
     ".claude/agents/qa.md": "claude/agents/qa.md",
     ".claude/skills/work-session": "claude/skills/work-session",
@@ -120,6 +107,11 @@ LEGACY_SOURCES = {
     ".claude/hooks/agent-notify-hook.sh": "claude/hooks/agent-notify-hook.sh",
     ".codex/notify/agent-notify-codex.sh": "codex/notify/agent-notify-codex.sh",
 }
+# Issue #157: the reviewer family the review pairs replaced. Six had a pre-0004 source, and each Claude agent also had a
+# dist/ source and each Codex agent a copy; all are retired items now.
+RETIRED_REVIEWERS = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer",
+                     "api-reviewer", "architecture-reviewer")
+RETIRED_LEGACY = {f".claude/agents/{role}.md": f"claude/agents/{role}.md" for role in RETIRED_REVIEWERS[:6]}
 MANAGED_COUNT = len(MANAGED)
 MOVED_COUNT = sum(LEGACY_SOURCES[d] != MANAGED[d] for d in LEGACY_SOURCES)
 ADDED_COUNT = len(ADDED_SINCE_0004)
@@ -171,6 +163,20 @@ def snapshot(root: Path) -> dict:
             else:
                 result[rel] = ("file", path.read_bytes())
     return result
+
+
+COPIES_RECORD = ".ifdev-ai-tools/copies"
+
+
+def recorded_copies(home: Path) -> set[str]:
+    """The destinations whose Codex agent copy ~/.ifdev-ai-tools/copies records below <home>."""
+    path = home / COPIES_RECORD
+    return {line.split(" ", 1)[1] for line in path.read_text().splitlines()} if path.is_file() else set()
+
+
+def links_to_checkout(home: Path, repo_real: Path) -> list[str]:
+    """Every link below <home> that points into the checkout at <repo_real>."""
+    return [rel for rel, value in snapshot(home).items() if value[0] == "link" and str(repo_real) in value[1]]
 
 
 class InstallerTestCase(unittest.TestCase):
@@ -371,7 +377,7 @@ class InstallTests(InstallerTestCase):
         os.symlink(foreign_target, self.home / ".claude/rules/testing.md")
         (self.home / ".claude/agents").mkdir(parents=True, exist_ok=True)
         missing = self.outside / "missing.md"
-        os.symlink(missing, self.home / ".claude/agents/reviewer.md")
+        os.symlink(missing, self.home / ".claude/agents/qa.md")
 
         result = self.install()
 
@@ -394,7 +400,7 @@ class InstallTests(InstallerTestCase):
         self.assertEqual((backup / ".claude/CLAUDE.md").read_text(), "user instructions\n")
         self.assertEqual((backup / ".claude/skills/work-session/SKILL.md").read_text(), "custom skill\n")
         self.assertEqual(os.readlink(backup / ".claude/rules/testing.md"), str(foreign_target))
-        self.assertEqual(os.readlink(backup / ".claude/agents/reviewer.md"), str(missing))
+        self.assertEqual(os.readlink(backup / ".claude/agents/qa.md"), str(missing))
         self.assertEqual(foreign_target.read_text(), "foreign\n")
         manifest = (backup / "MANIFEST").read_text().splitlines()
         self.assertEqual(
@@ -402,7 +408,7 @@ class InstallTests(InstallerTestCase):
             sorted([
                 ".claude/CLAUDE.md",
                 ".claude/rules/testing.md",
-                ".claude/agents/reviewer.md",
+                ".claude/agents/qa.md",
                 ".claude/skills/work-session",
             ]),
         )
@@ -896,6 +902,167 @@ class RetiredCopyGroupingTests(InstallerTestCase):
                     self.assertNotIn(self.GROUPED, follow_up.stdout)
                     self.assertIn("0 retired removed", follow_up.stdout)
                     self.assertFalse(self.recorded())
+
+
+class RetiredReviewerFamilyTests(InstallerTestCase):
+    """Issue #157 (decision record 0011, decisions 1 and 11), with the real RETIRED_ITEMS: a machine that installed the
+    reviewer family keeps a link to each Claude agent's dist/ source (or, for six of them, its pre-0004 source) and a
+    recorded copy of each Codex agent. A rerun removes exactly those links and copies, keeps everything else, and a
+    second run changes nothing; anything else at those paths is kept and reported once per destination."""
+
+    COPIES = COPIES_RECORD
+    TARGETS = {"claude": ("--target", "claude"), "codex": ("--target", "codex"), "both": ("--target", "all")}
+
+    @staticmethod
+    def claude_destination(role: str) -> str:
+        return f".claude/agents/{role}.md"
+
+    @staticmethod
+    def codex_destination(role: str) -> str:
+        return f".codex/agents/{role}.toml"
+
+    def link_retired(self, role: str, legacy: bool = False) -> Path:
+        path = self.home / self.claude_destination(role)
+        source = RETIRED_LEGACY[self.claude_destination(role)] if legacy else f"dist/claude/agents/{role}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(self.repo_real / source, path)
+        return path
+
+    def copy_retired(self, role: str, content: str | None = None) -> Path:
+        """A copy the installer recorded before the role was retired, edited afterwards when <content> differs."""
+        recorded = f'name = "{role}"\n'
+        path = self.write_home(self.codex_destination(role), recorded if content is None else content)
+        with (self.home / self.COPIES).open("a") as state:
+            state.write(f"sha256:{hashlib.sha256(recorded.encode()).hexdigest()} {self.codex_destination(role)}\n")
+        return path
+
+    def leave_retired(self, target: str, legacy: bool = False) -> list[str]:
+        """What an install of <target> from before issue #157 leaves at the retired paths; returns those paths."""
+        left = []
+        for role in RETIRED_REVIEWERS:
+            if target in ("claude", "both"):
+                self.link_retired(role, legacy and self.claude_destination(role) in RETIRED_LEGACY)
+                left.append(self.claude_destination(role))
+            if target in ("codex", "both"):
+                self.copy_retired(role)
+                left.append(self.codex_destination(role))
+        return left
+
+    def outside_retired(self, retired: list[str]) -> dict:
+        """The HOME snapshot without the retired paths and the copies record, which loses only their lines."""
+        return {rel: value for rel, value in snapshot(self.home).items() if rel not in retired and rel != self.COPIES}
+
+    def test_a_rerun_removes_exactly_the_retired_links_and_copies_and_a_second_run_changes_nothing(self) -> None:
+        for target, args in self.TARGETS.items():
+            with self.subTest(target=target):
+                shutil.rmtree(self.home)
+                self.make_home()
+                self.install(*args)
+                records = recorded_copies(self.home)
+                retired = self.leave_retired(target)
+                before = self.outside_retired(retired)
+
+                if target == "both":
+                    # One dry run, over links and copies alike, which reports each and changes nothing.
+                    unchanged = snapshot(self.home)
+                    dry = self.run_script("install.sh", "--dry-run")
+
+                    self.assert_ok(dry)
+                    for rel in retired:
+                        kind = "copy" if rel.startswith(".codex/") else "link"
+                        self.assertEqual(dry.stdout.count(f"would remove retired {kind}: ~/{rel}"), 1, dry.stdout)
+                    self.assertEqual(snapshot(self.home), unchanged)
+
+                result = self.run_script("install.sh")
+
+                self.assert_ok(result)
+                for rel in retired:
+                    kind = "copy" if rel.startswith(".codex/") else "link"
+                    self.assert_absent(self.home / rel)
+                    self.assertEqual(result.stdout.count(f"~/{rel}"), 1, result.stdout)
+                    self.assertIn(f"removed retired {kind}: ~/{rel}", result.stdout)
+                self.assertRegex(result.stdout, rf"done: 0 linked, 0 copied, 0 backed up, \d+ unchanged, {len(retired)} "
+                                                r"retired removed")
+                self.assertEqual(self.outside_retired(retired), before)
+                self.assertEqual(recorded_copies(self.home), records)
+                self.assertEqual(self.backup_dirs(), [])
+                settled = snapshot(self.home)
+
+                again = self.run_script("install.sh")
+
+                self.assert_ok(again)
+                self.assertEqual(snapshot(self.home), settled)
+                self.assertIn(" unchanged, 0 retired removed", again.stdout)
+                self.assertNotIn("retired", again.stdout.replace("0 retired removed", ""))
+
+    def test_uninstall_removes_the_pre_0004_and_dist_links_and_the_copies_and_leaves_nothing_managed(self) -> None:
+        self.install("--target", "all")
+        retired = self.leave_retired("both", legacy=True)
+
+        result = self.run_script("uninstall.sh")
+
+        self.assert_ok(result)
+        for rel in retired:
+            self.assert_absent(self.home / rel)
+            self.assertEqual(result.stdout.count(f"~/{rel}"), 1, result.stdout)
+        self.assertIn(f" removed, {len(retired)} retired removed", result.stdout)
+        self.assertNotIn("kept retired", result.stdout)
+        self.assertEqual(links_to_checkout(self.home, self.repo_real), [])
+        self.assert_absent(self.home / self.COPIES)
+
+    def test_a_foreign_path_or_an_edited_copy_is_kept_and_reported_once_per_destination(self) -> None:
+        other_checkout = self.outside / "dist/claude/agents/architecture-reviewer.md"
+        kept = {
+            ".claude/agents/reviewer.md": ("path", lambda: self.write_home(".claude/agents/reviewer.md", "my own reviewer\n")),
+            ".claude/agents/architecture-reviewer.md": ("path", lambda: os.symlink(
+                other_checkout, self.home / ".claude/agents/architecture-reviewer.md")),
+            ".codex/agents/security-reviewer.toml": ("copy", lambda: self.copy_retired(
+                "security-reviewer", 'name = "security-reviewer"\n# my own tweak\n')),
+            ".codex/agents/db-reviewer.toml": ("path", lambda: self.write_home(".codex/agents/db-reviewer.toml",
+                                                                             'name = "mine"\n')),
+        }
+        messages = {"path": "kept retired path (not a link to this repository): ~/{}",
+                    "copy": "kept retired copy (modified since it was installed): ~/{}"}
+
+        for script in ("install.sh", "uninstall.sh"):
+            with self.subTest(script=script):
+                shutil.rmtree(self.home)
+                self.make_home()
+                self.install("--target", "all")
+                for _, create in kept.values():
+                    create()
+                before = {rel: value for rel, value in snapshot(self.home).items() if rel in kept}
+
+                result = self.run_script(script)
+
+                self.assert_ok(result)
+                self.assertEqual({rel: value for rel, value in snapshot(self.home).items() if rel in kept}, before)
+                for rel, (kind, _) in kept.items():
+                    self.assertEqual(result.stdout.count(f"~/{rel}"), 1, result.stdout)
+                    self.assertIn(messages[kind].format(rel), result.stdout)
+                self.assertIn("0 retired removed", result.stdout)
+                # A kept copy is no longer the toolkit's: its record is dropped.
+                self.assertNotIn(".codex/agents/security-reviewer.toml", recorded_copies(self.home))
+
+
+    def test_a_symlinked_codex_agents_directory_stops_a_claude_only_machine_before_any_change(self) -> None:
+        # The retired Codex copies share ~/.codex/agents, which every run checks, whatever the targets: the refusal of
+        # a symlinked parent stays, on a claude-only machine too (the Upgrade note and the troubleshooting say so).
+        self.install("--target", "claude")
+        (self.outside / "agents").mkdir()
+        os.symlink(self.outside / "agents", self.home / ".codex/agents")
+        before_home, before_outside = snapshot(self.home), snapshot(self.outside)
+
+        for script in ("install.sh", "uninstall.sh"):
+            with self.subTest(script=script):
+                result = self.run_script(script)
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(f"refusing symlinked parent directory: {self.home / '.codex/agents'}", result.stderr)
+                self.assertIn("no changes were made", result.stderr)
+                self.assertEqual(snapshot(self.home), before_home)
+                self.assertEqual(snapshot(self.outside), before_outside)
+                self.assertEqual((self.home / TARGETS_STATE).read_text(), "claude\n")
 
 
 class RetiredSupervisionTests(InstallerTestCase):
@@ -1412,14 +1579,22 @@ class LegacyInstallTests(InstallerTestCase):
     paths, which keep resolving through the tracked compatibility links in claude/ and codex/."""
 
     def link_legacy_install(self) -> None:
-        for destination, source in LEGACY_SOURCES.items():
+        # Issue #157: the pre-0004 links of the retired reviewers too, which no longer resolve after the pull.
+        for destination, source in {**LEGACY_SOURCES, **RETIRED_LEGACY}.items():
             path = self.home / destination
             path.parent.mkdir(parents=True, exist_ok=True)
             os.symlink(self.repo_real / source, path)
 
+    def assert_retired_legacy_removed(self, result: subprocess.CompletedProcess) -> None:
+        for destination in RETIRED_LEGACY:
+            self.assert_absent(self.home / destination)
+            self.assertEqual(result.stdout.count(f"removed retired link: ~/{destination}"), 1, result.stdout)
+        self.assertNotIn("kept retired", result.stdout)
+
     def test_claude_install_creates_the_pre_0004_destinations_and_the_added_ones(self) -> None:
         self.assertEqual(set(MANAGED), set(LEGACY_SOURCES) | ADDED_SINCE_0004)
         self.assertFalse(set(LEGACY_SOURCES) & ADDED_SINCE_0004)
+        self.assertFalse(set(MANAGED) & set(RETIRED_LEGACY))
         self.assertEqual(managed_destinations((self.repo / "scripts/lib/common.sh").read_text()), set(MANAGED))
 
         self.install()
@@ -1437,7 +1612,8 @@ class LegacyInstallTests(InstallerTestCase):
         if old.returncode != 0:
             # Shallow clones (the CI checkout) do not contain older commits.
             self.skipTest(f"commit {PRE_0004_COMMIT} is not available in this clone")
-        self.assertEqual(managed_destinations(old.stdout), set(LEGACY_SOURCES))
+        # Every destination of the pre-0004 commit is still managed, except the reviewers issue #157 retired.
+        self.assertEqual(managed_destinations(old.stdout), set(LEGACY_SOURCES) | set(RETIRED_LEGACY))
 
     def test_old_links_still_resolve_after_a_pull(self) -> None:
         self.link_legacy_install()
@@ -1449,6 +1625,11 @@ class LegacyInstallTests(InstallerTestCase):
                 self.assertEqual(sorted(p.name for p in installed.iterdir()), sorted(p.name for p in new.iterdir()))
             else:
                 self.assertEqual(installed.read_bytes(), new.read_bytes(), destination)
+
+        # The retired reviewers' old sources are gone: their links dangle until the installer removes them.
+        for destination in RETIRED_LEGACY:
+            self.assertTrue((self.home / destination).is_symlink(), destination)
+            self.assertFalse((self.home / destination).exists(), destination)
 
     def test_bare_install_relinks_moved_sources_without_backups_and_records_claude(self) -> None:
         self.write_siblings()
@@ -1462,14 +1643,16 @@ class LegacyInstallTests(InstallerTestCase):
         self.assertEqual(self.backup_dirs(), [])
         self.assertEqual(result.stdout.count("(moved source)"), MOVED_COUNT)
         linked = MOVED_COUNT + ADDED_COUNT
-        self.assertIn(f"{linked} linked, 0 copied, 0 backed up, {MANAGED_COUNT - linked} unchanged", result.stdout)
+        self.assertIn(f"{linked} linked, 0 copied, 0 backed up, {MANAGED_COUNT - linked} unchanged, "
+                      f"{len(RETIRED_LEGACY)} retired removed", result.stdout)
+        self.assert_retired_legacy_removed(result)
         self.assertEqual((self.home / TARGETS_STATE).read_text(), "claude\n")
 
         before = snapshot(self.home)
         rerun = self.run_script("install.sh")
         self.assert_ok(rerun)
         self.assertEqual(snapshot(self.home), before)
-        self.assertIn(f"0 linked, 0 copied, 0 backed up, {MANAGED_COUNT} unchanged", rerun.stdout)
+        self.assertIn(f"0 linked, 0 copied, 0 backed up, {MANAGED_COUNT} unchanged, 0 retired removed", rerun.stdout)
 
     def test_dry_run_on_legacy_install_reports_relinks_without_changes(self) -> None:
         self.link_legacy_install()
@@ -1479,6 +1662,7 @@ class LegacyInstallTests(InstallerTestCase):
 
         self.assert_ok(result)
         self.assertEqual(result.stdout.count("would relink: "), MOVED_COUNT)
+        self.assertEqual(result.stdout.count("would remove retired link: "), len(RETIRED_LEGACY))
         self.assertIn("would record targets: claude", result.stdout)
         self.assertEqual(snapshot(self.home), before)
 
@@ -1518,7 +1702,8 @@ class LegacyInstallTests(InstallerTestCase):
         for destination in MANAGED:
             self.assert_absent(self.home / destination)
         self.assert_siblings_intact()
-        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, 0 retired removed", result.stdout)
+        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, {len(RETIRED_LEGACY)} retired removed", result.stdout)
+        self.assert_retired_legacy_removed(result)
         self.assert_absent(self.home / TARGETS_STATE)
 
     def test_empty_moved_list_is_accepted(self) -> None:

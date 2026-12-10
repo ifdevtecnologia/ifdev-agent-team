@@ -61,7 +61,8 @@ class AutoBandRoleRunAcceptanceTests(PhaseRunTestCase):
                 # AC1: a fixed effort never follows the estimate.
                 self.assertEqual((architecture["applied_effort"], architecture["effort_basis"]), ("high", "fixed"))
                 count = len(self.records())
-                result = self.role("reviewer", "--story-points", str(points))
+                # Issue #157: the `dev-reviewer` runs the Review phase in place of the retired `reviewer`.
+                result = self.role("dev-reviewer", "--story-points", str(points))
 
                 self.assertEqual((result["status"], result["requested_effort"], result["effort_basis"]),
                                  ("done", effort, "estimate"))

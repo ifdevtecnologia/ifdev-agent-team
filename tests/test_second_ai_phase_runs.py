@@ -52,10 +52,23 @@ import ts_schema  # noqa: E402
 from bench import isolate  # noqa: E402
 from ts_schema import AIReference  # noqa: E402
 
-# Issue #144: the `dev-reviewer` and the `architect-reviewer` join their phases; the roles they replace stay until S7b.
-REVIEW_ROLES = ("dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
-                "db-reviewer", "performance-reviewer")
-ARCHITECTURE_ROLES = ("architect", "architect-reviewer", "architecture-reviewer")
+# Issue #157 (S7b): the reviewer family the pairs replaced is retired, so the pairs and the `ux-reviewer` remain.
+REVIEW_ROLES = ("dev-reviewer", "ux-reviewer")
+ARCHITECTURE_ROLES = ("architect", "architect-reviewer")
+# The roles of the reviewer family, refused as roles outside the phases from issue #157 on.
+RETIRED_ROLES = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "api-reviewer",
+                 "architecture-reviewer")
+OUTSIDE_THE_PHASES = "error: --role must be a role of a Review or Architecture phase that another AI may run"
+# Each retired role's fixed usage error, written out: it names the run that replaces the role (issue #157, F4).
+RETIRED_ERRORS = {
+    "reviewer": "error: --role reviewer was retired: use --role dev-reviewer --skill change-review",
+    "security-reviewer": "error: --role security-reviewer was retired: use --role dev-reviewer --skill secure-code-review",
+    "privacy-reviewer": "error: --role privacy-reviewer was retired: use --role dev-reviewer --skill privacy-review",
+    "db-reviewer": "error: --role db-reviewer was retired: use --role dev-reviewer --skill db-review",
+    "performance-reviewer": "error: --role performance-reviewer was retired: use --role dev-reviewer --skill performance-review",
+    "api-reviewer": "error: --role api-reviewer was retired: use --role dev-reviewer --skill api-review",
+    "architecture-reviewer": "error: --role architecture-reviewer was retired: use --role architect-reviewer",
+}
 REVIEW_LINE = f"- Review: Codex, model `{MODEL}`, effort `auto`"
 ARCHITECTURE_LINE = "- Architecture: Codex, effort `high`"
 AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "medium", 5: "high", 8: "high", 13: "xhigh"}
@@ -228,10 +241,10 @@ class PhaseStateTests(unittest.TestCase):
         self.assertEqual(sa_roles.ROLES, {**{role: "Architecture" for role in ARCHITECTURE_ROLES},
                                           **{role: "Review" for role in REVIEW_ROLES}})
         self.assertEqual({role: sa_roles.family(role) for role in sa_roles.ROLES},
-                         {"architect": "architect", "architecture-reviewer": "architecture-reviewer",
-                          "architect-reviewer": "architecture-reviewer", **{role: "review" for role in REVIEW_ROLES}})
+                         {"architect": "architect", "architect-reviewer": "architect-reviewer",
+                          **{role: "review" for role in REVIEW_ROLES}})
 
-        for role in ("qa", "dev", "analyst", "", "Reviewer"):
+        for role in ("qa", "dev", "analyst", "", "Reviewer", *RETIRED_ROLES):
             self.assertIsNone(sa_roles.family(role), role)
 
 
@@ -288,27 +301,27 @@ class RoleDefinitionTests(unittest.TestCase):
                          (isolate.INSTRUMENT_TOKEN.pattern, isolate.INSTRUMENT_TOKEN.flags))
 
     def test_a_definition_that_cannot_be_used_is_refused(self) -> None:
-        core = {"agents/reviewer.md": "---\nname: x\n---\n# Reviewer\n\nSee the `testing` rule.\n\n## Output\n\nFindings.\n",
+        core = {"agents/ux-reviewer.md": "---\nname: x\n---\n# Reviewer\n\nSee the `testing` rule.\n\n## Output\n\nFindings.\n",
                 "rules/testing.md": "# Testing\n"}
         cases = {
-            "no output": {"agents/reviewer.md": "# Reviewer\n\nNo answer section.\n"},
-            "instrument left": {"agents/reviewer.md": "# Reviewer\nUse process metrics.\n\n## Output\n"},
-            "phase line left": {"agents/reviewer.md": "# Reviewer\nissue x#1 phase=execute\n\n## Output\n"},
-            "tool path left": {"agents/reviewer.md": "# Reviewer\nRead ~/.claude/rules.\n\n## Output\n"},
-            "codex path left": {"agents/reviewer.md": "# Reviewer\nRead .codex/agents.\n\n## Output\n"},
+            "no output": {"agents/ux-reviewer.md": "# Reviewer\n\nNo answer section.\n"},
+            "instrument left": {"agents/ux-reviewer.md": "# Reviewer\nUse process metrics.\n\n## Output\n"},
+            "phase line left": {"agents/ux-reviewer.md": "# Reviewer\nissue x#1 phase=execute\n\n## Output\n"},
+            "tool path left": {"agents/ux-reviewer.md": "# Reviewer\nRead ~/.claude/rules.\n\n## Output\n"},
+            "codex path left": {"agents/ux-reviewer.md": "# Reviewer\nRead .codex/agents.\n\n## Output\n"},
             "rule with the instrument": {"rules/testing.md": "# Testing\nThe process-metrics records.\n"},
-            "not UTF-8": {"agents/reviewer.md": b"# Reviewer \xff\n\n## Output\n"},
-            "too large": {"agents/reviewer.md": "# Reviewer\n\n## Output\n" + "x" * sa_roles.MAX_DEFINITION},
+            "not UTF-8": {"agents/ux-reviewer.md": b"# Reviewer \xff\n\n## Output\n"},
+            "too large": {"agents/ux-reviewer.md": "# Reviewer\n\n## Output\n" + "x" * sa_roles.MAX_DEFINITION},
         }
 
-        self.assertEqual(sa_roles.load("reviewer", self.fake(core)).rules, (("testing", "# Testing\n"),))
+        self.assertEqual(sa_roles.load("ux-reviewer", self.fake(core)).rules, (("testing", "# Testing\n"),))
 
         for name, files in cases.items():
             with self.subTest(case=name), self.assertRaises(sa_roles.Unusable):
-                sa_roles.load("reviewer", self.fake({**core, **files}))
+                sa_roles.load("ux-reviewer", self.fake({**core, **files}))
 
         with self.assertRaises(sa_roles.Unusable):
-            sa_roles.load("reviewer", mock.Mock(side_effect=OSError("synthetic")))
+            sa_roles.load("ux-reviewer", mock.Mock(side_effect=OSError("synthetic")))
 
     def test_only_the_known_rules_are_cited_once_each_in_order(self) -> None:
         text = "the `testing` rule, the `unknown` rule, the `engineering-principles` rule and the `testing` rule"
@@ -920,12 +933,12 @@ class RoleRunTests(PhaseRunTestCase):
 
     def test_a_reviewer_role_runs_once_and_names_its_role(self) -> None:
         # AC7
-        result = self.role("reviewer", "--story-points", "5")
+        result = self.role("dev-reviewer", "--story-points", "5")
 
         self.assertEqual({key: result[key] for key in ("v", "kind", "status", "reason", "role", "phase", "ai",
                                                        "requested_model", "requested_effort", "effort_basis", "sandbox",
                                                        "base", "diff")},
-                         {"v": 1, "kind": "role", "status": "done", "reason": None, "role": "reviewer", "phase": "Review",
+                         {"v": 1, "kind": "role", "status": "done", "reason": None, "role": "dev-reviewer", "phase": "Review",
                           "ai": "codex", "requested_model": MODEL, "requested_effort": "high", "effort_basis": "estimate",
                           "sandbox": "read_only", "base": self.base, "diff": "embedded"})
         self.assertEqual(result["result"], {"completed": True, "summary": "Reviewed the synthetic change.",
@@ -936,7 +949,7 @@ class RoleRunTests(PhaseRunTestCase):
         self.assert_scratch_removed()
 
     def test_without_story_points_auto_passes_no_effort(self) -> None:
-        result = self.role("security-reviewer")
+        result = self.role("dev-reviewer", "--skill", "secure-code-review")
 
         self.assertEqual((result["requested_effort"], result["effort_basis"]), (None, "no_estimate"))
         self.assertEqual(self.records()[0]["argv"][3:5], ["--effort", "-"])
@@ -992,7 +1005,6 @@ class RoleRunTests(PhaseRunTestCase):
 
     def test_only_a_dev_reviewer_result_names_a_review_skill_also_when_it_does_not_run(self) -> None:
         # F12: additive, in `v: 1`; a role without review skills has no `skill` key.
-        self.assertNotIn("skill", self.role("reviewer"))
         self.assertNotIn("skill", self.role("ux-reviewer"))
         self.write_phases(ARCHITECTURE_LINE)
 
@@ -1024,8 +1036,8 @@ class RoleRunTests(PhaseRunTestCase):
         self.assertIn("Synthetic api finding", prompts["api-review"])
         self.assertNotIn("Synthetic db finding", prompts["api-review"])
 
-    def test_the_architect_reviewer_reviews_with_its_own_skill_like_the_architecture_reviewer(self) -> None:
-        # Issue #144 (AC43): in the family of the architecture-reviewer, always with the `architecture-review` skill.
+    def test_the_architect_reviewer_reviews_the_proposal_with_its_own_skill(self) -> None:
+        # Issue #144 (AC43): in its own family, always with the `architecture-review` skill.
         self.set_mode(answer=architecture_answer(), model=MODEL)
         result = self.role("architect-reviewer", "--proposal", str(self.file("p.md", PROPOSAL)), base=False)
         prompt = self.records()[0]["prompt"]
@@ -1051,8 +1063,9 @@ class RoleRunTests(PhaseRunTestCase):
             "the architecture review": ("dev-reviewer", "architecture-review", closed),
             "an unknown skill": ("dev-reviewer", "nosuch-skill", closed),
             "a path": ("dev-reviewer", "../rules", closed),
-            "a former reviewer": ("reviewer", "change-review", foreign),
-            "a specialized reviewer": ("security-reviewer", "secure-code-review", foreign),
+            # Issue #157: a retired role is refused as a role first.
+            "a former reviewer": ("reviewer", "change-review", RETIRED_ERRORS["reviewer"]),
+            "a specialized reviewer": ("security-reviewer", "secure-code-review", RETIRED_ERRORS["security-reviewer"]),
             "the ux-reviewer": ("ux-reviewer", "ux-review", foreign),
         }
 
@@ -1070,7 +1083,7 @@ class RoleRunTests(PhaseRunTestCase):
 
     def test_the_prompt_has_the_definition_the_rules_the_hand_off_and_the_current_rules(self) -> None:
         # AC8, AC26
-        self.role("reviewer")
+        self.role("dev-reviewer")
         prompt = flat(self.records()[0]["prompt"])
 
         for part in ("The toolkit's testing rule (the toolkit's instructions):", "The toolkit's engineering-principles rule",
@@ -1095,7 +1108,7 @@ class RoleRunTests(PhaseRunTestCase):
             {"id": "F5", **role_finding(title="Refused one"), "resolution": "rejected", "reason": "Synthetic refusal."}]}))
         confirmations = [{"id": "F4", "status": "fixed", "note": "Fixed now."}, {"id": "F5", "status": "unclear", "note": ""}]
         self.set_mode(answer=role_answer(findings=[], confirmations=confirmations), model=MODEL)
-        result = self.role("reviewer", "--previous", str(previous))
+        result = self.role("dev-reviewer", "--previous", str(previous))
 
         self.assertEqual(result["result"]["confirmations"], confirmations)
         prompt = self.records()[0]["prompt"]
@@ -1103,7 +1116,7 @@ class RoleRunTests(PhaseRunTestCase):
         self.assertIn('"resolution": "rejected", "reason": "Synthetic refusal."', prompt)
         self.assertIn('"id": "F1", "status": "fixed"', prompt)
         self.set_mode(answer=role_answer(confirmations=[{"id": "F9", "status": "fixed", "note": ""}]), model=MODEL)
-        self.assert_not_run(self.role("reviewer", "--previous", str(previous)), "bad_output")
+        self.assert_not_run(self.role("dev-reviewer", "--previous", str(previous)), "bad_output")
 
     def test_an_invalid_earlier_findings_file_is_a_usage_error(self) -> None:
         # AC9
@@ -1111,7 +1124,7 @@ class RoleRunTests(PhaseRunTestCase):
                               ("no resolution", {"findings": [{"id": "F1", **role_finding()}]}),
                               ("not an object", [])):
             with self.subTest(case=name):
-                errors = self.role("reviewer", "--previous", str(self.file("bad.json", json.dumps(content))), status=2)["errors"]
+                errors = self.role("dev-reviewer", "--previous", str(self.file("bad.json", json.dumps(content))), status=2)["errors"]
 
                 self.assertTrue(errors.startswith("error: the previous findings are not valid\n"), errors)
 
@@ -1126,17 +1139,17 @@ class RoleRunTests(PhaseRunTestCase):
             "role outside the phases": (["--role", "qa", "--base", self.base], "--role must be a role"),
             "a dev": (["--role", "dev"], "--role must be a role"),
             "no role": (["--base", self.base], "--role must be a role"),
-            "reviewer without base": (["--role", "reviewer"], "missing or unknown arguments"),
+            "reviewer without base": (["--role", "dev-reviewer"], "missing or unknown arguments"),
             "architect with base": (["--role", "architect", "--base", self.base], "--base is not an option of this role"),
             "architect with previous": (["--role", "architect", "--previous", brief], "--previous is not an option"),
-            "reviewer with criteria": (["--role", "reviewer", "--base", self.base, "--criteria", brief],
+            "reviewer with criteria": (["--role", "dev-reviewer", "--base", self.base, "--criteria", brief],
                                        "--criteria is not an option"),
-            "reviewer with proposal": (["--role", "reviewer", "--base", self.base, "--proposal", proposal],
+            "reviewer with proposal": (["--role", "ux-reviewer", "--base", self.base, "--proposal", proposal],
                                        "--proposal is not an option"),
-            "architecture-reviewer without proposal": (["--role", "architecture-reviewer"], "missing or unknown arguments"),
-            "story points outside the scale": (["--role", "reviewer", "--base", self.base, "--story-points", "4"],
+            "architect-reviewer without proposal": (["--role", "architect-reviewer"], "missing or unknown arguments"),
+            "story points outside the scale": (["--role", "dev-reviewer", "--base", self.base, "--story-points", "4"],
                                                "the story points must be"),
-            "unknown option": (["--role", "reviewer", "--base", self.base, "--other", "x"], "missing or unknown arguments"),
+            "unknown option": (["--role", "dev-reviewer", "--base", self.base, "--other", "x"], "missing or unknown arguments"),
         }
 
         for name, (extra, message) in cases.items():
@@ -1146,10 +1159,38 @@ class RoleRunTests(PhaseRunTestCase):
                 self.assertEqual((status, output), (2, ""))
                 self.assertTrue(errors.startswith(f"error: {message}"), errors[:200])
 
-        status, _, errors = self.call("run", "--kind", "review", *common, "--base", self.base, "--role", "reviewer")
+        status, _, errors = self.call("run", "--kind", "review", *common, "--base", self.base, "--role", "dev-reviewer")
         self.assertEqual(status, 2)
         self.assertNotIn("nobody", self.call("run", "--kind", "role", *common, "--role", "nobody")[2])
         self.assert_nothing_started()
+
+    def test_the_retired_roles_are_usage_errors_and_the_ux_reviewer_still_runs(self) -> None:
+        # Issue #157 (AC43, F4): each role of the retired reviewer family is refused with the options it used to take, by
+        # a fixed message that names the run replacing it, and nothing starts; a name that is not exactly a retired one
+        # gets the generic message, which never repeats it; the `ux-reviewer` stays a reviewer role.
+        common = ["--conductor", "claude", "--repo", str(self.repo), "--brief", str(self.brief)]
+        proposal = str(self.file("p.md", PROPOSAL))
+        self.assertEqual(sorted(RETIRED_ERRORS), sorted(RETIRED_ROLES))
+
+        for role in RETIRED_ROLES:
+            extra = ["--proposal", proposal] if role == "architecture-reviewer" else ["--base", self.base]
+
+            with self.subTest(role=role):
+                status, output, errors = self.call("run", "--kind", "role", "--role", role, *common, *extra)
+
+                self.assertEqual((status, output), (2, ""))
+                self.assertEqual(errors.split("\n", 1)[0], RETIRED_ERRORS[role])
+
+        for near in ("Security-Reviewer", "security-reviewer-synthetic", "reviewer ", "nobody-reviewer"):
+            with self.subTest(near=near):
+                status, output, errors = self.call("run", "--kind", "role", "--role", near, *common, "--base", self.base)
+
+                self.assertEqual((status, output, errors.split("\n", 1)[0]), (2, "", OUTSIDE_THE_PHASES))
+                self.assertNotIn(near.strip(), errors.split("\n", 1)[0])
+
+        self.assert_nothing_started()
+        result = self.role("ux-reviewer")
+        self.assertEqual((result["status"], result["role"], result["phase"]), ("done", "ux-reviewer", "Review"))
 
     def test_a_role_whose_phase_no_longer_runs_on_another_ai_starts_nothing(self) -> None:
         # AC13
@@ -1162,13 +1203,13 @@ class RoleRunTests(PhaseRunTestCase):
         for name, prepare in cases.items():
             with self.subTest(case=name):
                 prepare()
-                result = self.role("db-reviewer")
+                result = self.role("dev-reviewer", "--skill", "db-review")
 
                 self.assert_not_run(result, "phase_not_assigned")
-                self.assertEqual((result["role"], result["phase"]), ("db-reviewer", "Review"))
+                self.assertEqual((result["role"], result["phase"]), ("dev-reviewer", "Review"))
 
         self.write_phases(REVIEW_LINE)
-        self.assert_not_run(self.role("reviewer", conductor="codex"), "phase_not_assigned")
+        self.assert_not_run(self.role("dev-reviewer", conductor="codex"), "phase_not_assigned")
         self.assert_not_run(self.role("architect", base=False), "phase_not_assigned")
         self.assert_nothing_started()
 
@@ -1191,20 +1232,20 @@ class RoleRunTests(PhaseRunTestCase):
         for reason, prepare in cases.items():
             with self.subTest(reason=reason):
                 self.setUp()
-                result = self.role("reviewer", **prepare())
+                result = self.role("dev-reviewer", **prepare())
 
                 self.assert_not_run(result, reason)
-                self.assertEqual((result["kind"], result["role"], result["phase"]), ("role", "reviewer", "Review"))
+                self.assertEqual((result["kind"], result["role"], result["phase"]), ("role", "dev-reviewer", "Review"))
                 self.assert_nothing_started()
 
     def test_git_reasons_and_a_change_too_large(self) -> None:
         # AC2, AC12
-        self.assert_not_run(self.role("reviewer", env={**self.env, "PATH": str(self.bin)}), "not_installed")
+        self.assert_not_run(self.role("dev-reviewer", env={**self.env, "PATH": str(self.bin)}), "not_installed")
         failing = {**self.env, "PATH": f"{self.bin}:{_git_wrapper(self.tmp, fail='diff')}:/usr/bin:/bin"}
-        self.assert_not_run(self.role("reviewer", env=failing), "repository_unreadable")
-        self.assert_not_run(self.role("reviewer", patches=(("sa_change", "MAX_FILES", 0),)), "change_too_large")
+        self.assert_not_run(self.role("dev-reviewer", env=failing), "repository_unreadable")
+        self.assert_not_run(self.role("dev-reviewer", patches=(("sa_change", "MAX_FILES", 0),)), "change_too_large")
         git(self.repo, "config", "filter.synthetic.process", "cat")
-        self.assert_not_run(self.role("reviewer"), "unsafe_filters")
+        self.assert_not_run(self.role("dev-reviewer"), "unsafe_filters")
         self.assert_not_run(self.role("architect", base=False), "unsafe_filters")
         self.assert_nothing_started()
 
@@ -1231,7 +1272,7 @@ class RoleRunTests(PhaseRunTestCase):
 
                 self.set_mode(**mode)
 
-                self.assert_not_run(self.role("reviewer"), "bad_output" if name in ("records block", "second validation answer")
+                self.assert_not_run(self.role("dev-reviewer"), "bad_output" if name in ("records block", "second validation answer")
                                     else name)
                 self.assert_scratch_removed()
 
@@ -1241,25 +1282,25 @@ class RoleRunTests(PhaseRunTestCase):
         adapter.write_text(adapter.read_text() + "\n\ndef failure(completed):\n"
                            "    return 'model_unavailable' if completed.returncode == 7 else None\n")
         self.set_mode(exit=7, answer=role_answer())
-        self.assert_not_run(self.role("reviewer"), "model_unavailable")
+        self.assert_not_run(self.role("dev-reviewer"), "model_unavailable")
         self.assert_scratch_removed()
 
         self.setUp()
         self.set_mode(actions=[["sleep", 600]])
-        self.assert_not_run(self.role("reviewer", timeout=1), "timeout")
-        self.assert_not_run(self.role("reviewer", adapters=RUNTIME), "unsafe_tool_home")
+        self.assert_not_run(self.role("dev-reviewer", timeout=1), "timeout")
+        self.assert_not_run(self.role("dev-reviewer", adapters=RUNTIME), "unsafe_tool_home")
 
     def test_the_answer_is_cleaned(self) -> None:
         # AC12
         self.set_mode(answer=role_answer(findings=[role_finding(impact=f"Leaks {'sk-' + 'a' * 40}{BIDI}.")]), model=MODEL)
 
-        self.assertEqual(self.role("reviewer")["result"]["findings"][0]["impact"], "Leaks [redacted].")
+        self.assertEqual(self.role("dev-reviewer")["result"]["findings"][0]["impact"], "Leaks [redacted].")
 
 
 class ArchitectureRoleRunTests(PhaseRunTestCase):
-    """AC10 and AC11: the architect and the architecture-reviewer run by the phase's AI."""
+    """AC10 and AC11: the architect and the architect-reviewer run by the phase's AI."""
 
-    def test_the_architect_returns_a_proposal_usable_by_the_architecture_reviewer(self) -> None:
+    def test_the_architect_returns_a_proposal_usable_by_the_architect_reviewer(self) -> None:
         # AC10, AC11
         self.set_mode(answer=proposal_answer(), model=MODEL)
         result = self.role("architect", base=False)
@@ -1282,21 +1323,21 @@ class ArchitectureRoleRunTests(PhaseRunTestCase):
         self.assertNotIn("<<<PROPOSAL-", prompt)
         proposal = self.file("proposal.md", result["result"]["proposal"])
         self.set_mode(answer=architecture_answer(), model=MODEL)
-        review = self.role("architecture-reviewer", "--proposal", str(proposal), base=False)
+        review = self.role("architect-reviewer", "--proposal", str(proposal), base=False)
 
         self.assertEqual((review["status"], review["result"]["verdict"]), ("done", "approved_with_reservations"))
         self.assertIn("<<<PROPOSAL-", self.records()[1]["prompt"])
         self.assertIn("Architecture proposal to review", self.records()[1]["prompt"])
-        self.assertIn("You run the role architecture-reviewer", self.records()[1]["prompt"])
+        self.assertIn("You run the role architect-reviewer", self.records()[1]["prompt"])
 
     def test_an_escaped_proposal_up_to_1_mib_is_accepted_by_a_role_run(self) -> None:
         # F25: the architect's escaped result is usable unchanged; a second validation keeps its 256 KiB.
         large = self.file("large.md", PROPOSAL + "&lt;" * ((sa_answer.MAX_ESCAPED_PROPOSAL - len(PROPOSAL)) // 4))
         self.set_mode(answer=architecture_answer(), model=MODEL)
 
-        self.assertEqual(self.role("architecture-reviewer", "--proposal", str(large), base=False)["status"], "done")
+        self.assertEqual(self.role("architect-reviewer", "--proposal", str(large), base=False)["status"], "done")
         too_large = self.file("too large.md", "x" * (sa_answer.MAX_ESCAPED_PROPOSAL + 1))
-        errors = self.role("architecture-reviewer", "--proposal", str(too_large), base=False, status=2)["errors"]
+        errors = self.role("architect-reviewer", "--proposal", str(too_large), base=False, status=2)["errors"]
         self.assertTrue(errors.startswith("error: the proposal is too large\n"), errors)
 
     def test_a_revision_gets_the_earlier_proposal(self) -> None:
@@ -1327,13 +1368,13 @@ class ArchitectureRoleRunTests(PhaseRunTestCase):
         self.assertEqual(result["result"], {"completed": False, "summary": "The data model is unknown.", "proposal": "",
                                             "proposal_altered": False})
 
-    def test_the_architecture_reviewer_confirms_its_earlier_findings(self) -> None:
+    def test_the_architect_reviewer_confirms_its_earlier_findings(self) -> None:
         # AC9, AC11
         finding = json.loads(architecture_answer())["findings"][0]
         previous = self.file("previous.json", json.dumps({"findings": [{"id": "F2", **finding, "resolution": "applied"}]}))
         self.set_mode(answer=architecture_answer(confirmations=[{"id": "F2", "status": "not_fixed", "note": "Still."}]),
                       model=MODEL)
-        result = self.role("architecture-reviewer", "--proposal", str(self.file("p.md", PROPOSAL)), "--previous",
+        result = self.role("architect-reviewer", "--proposal", str(self.file("p.md", PROPOSAL)), "--previous",
                            str(previous), base=False)
 
         self.assertEqual(result["result"]["confirmations"], [{"id": "F2", "status": "not_fixed", "note": "Still."}])
@@ -1426,7 +1467,7 @@ class DefinitionReaderTests(PhaseRunTestCase):
         # An interrupted role run of the real command stops the AI too (AC12), from a copy the installation check accepts.
         checkout = self.tmp / "checkout"
 
-        for name in ("second-ai", "settings", "core/agents", "core/rules", "core/skills"):
+        for name in ("second-ai", "settings", "core/agents", "core/rules", "core/skills", "core/reviewers"):
             shutil.copytree(REPO_ROOT / name, checkout / name, ignore=shutil.ignore_patterns("__pycache__"))
 
         script = safe_modes(checkout) / "second-ai" / "second_ai.py"
@@ -1436,7 +1477,7 @@ class DefinitionReaderTests(PhaseRunTestCase):
                    f"m.main = functools.partial(m.main, home={str(self.home)!r}, adapter_directory={str(self.adapters)!r}, "
                    f"timeout_seconds=120); sys.exit(m.process())")
         env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LC_ALL": "C.UTF-8", "TMPDIR": str(self.scratch_base)}
-        arguments = [PYTHON, *OPTIONS, "-c", harness, "run", "--kind", "role", "--role", "reviewer", "--conductor", "claude",
+        arguments = [PYTHON, *OPTIONS, "-c", harness, "run", "--kind", "role", "--role", "dev-reviewer", "--conductor", "claude",
                      "--repo", str(self.repo), "--base", self.base, "--brief", str(self.brief)]
         self.set_mode(answer=role_answer(), model=MODEL)
 
@@ -1515,7 +1556,7 @@ class ScratchLockTests(PhaseRunTestCase):
             live = process.make_scratch(str(self.scratch_base))
             self.addCleanup(process.remove_scratch, live)
 
-            result = self.role("reviewer")
+            result = self.role("dev-reviewer")
 
             self.assertEqual((result["status"], result["leftover_scratch"]), ("done", []))
             self.assertEqual(sorted(os.listdir(self.scratch_base)), [os.path.basename(live.root)])
@@ -1527,7 +1568,7 @@ class OriginTests(PhaseRunTestCase):
     def test_another_origin_is_no_consent(self) -> None:
         git(self.repo, "remote", "set-url", "origin", f"https://{ORIGIN}-fork.git")
 
-        self.assert_not_run(self.role("reviewer"), "no_consent")
+        self.assert_not_run(self.role("dev-reviewer"), "no_consent")
         self.assertEqual(self.plan()["phases"]["Review"]["reason"], "no_consent")
 
 
@@ -1727,8 +1768,8 @@ class InstructionTests(unittest.TestCase):
 
         for phrase in ("For each role that another AI ran in place of its subagent (the phase runs of the `second-ai` skill), "
                        "write that role's lines yourself from the validated result",
-                       "a reviewer role `findings` with at least one finding, otherwise `no_findings`; the `architect`, the "
-                       "`architecture-reviewer` and the `architect-reviewer` `none`; `checks_run` and `checks_blocked` 0",
+                       "a reviewer role `findings` with at least one finding, otherwise `no_findings`; the `architect` and "
+                       "the `architect-reviewer` `none`; `checks_run` and `checks_blocked` 0",
                        "one `finding` line per finding of the result, with its `kind` and `severity` and `test_bug` `false`",
                        "When the main AI's role runs after it, that run has its own `invocation`",
                        "No record says which AI ran a role"):

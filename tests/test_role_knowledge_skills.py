@@ -40,14 +40,20 @@ REVIEW_SKILLS = {
 }
 # The skill each lean agent follows, cited as "the `<skill>` skill".
 LEAN_AGENTS = {
-    **{agent: skill for skill, agent in REVIEW_SKILLS.items()},
-    "architecture-reviewer": "architecture-review",
+    "ux-reviewer": "ux-review",
     "metrics-analyst": "product-metrics",
     "designer": "visual-identity",
     "devops": "devops",
     "tech-writer": "tech-writing",
     "debugger": "debugging",
 }
+# Issue #157 retired the other lean agents of this slice, the reviewers the `dev-reviewer` and the `architect-reviewer`
+# replace; their last definitions are those of the commit below, and their skills keep the knowledge they moved.
+RETIRED_LEAN_AGENTS = {
+    **{agent: skill for skill, agent in REVIEW_SKILLS.items() if agent not in LEAN_AGENTS},
+    "architecture-reviewer": "architecture-review",
+}
+LAST_COMMIT_WITH_RETIRED_AGENTS = "37d2897"
 NEW_SKILLS = (*REVIEW_SKILLS, "architecture-review", "design-review", "product-metrics", "visual-identity", "devops",
               "tech-writing", "debugging")
 ROLE_SOURCES = ("po", "analyst", "architect", "ux", "dev", "qa")
@@ -412,14 +418,21 @@ class MovedKnowledgeTests(unittest.TestCase):
     """AC31 and "move, do not rewrite": every line of each agent before this slice is in the agent or its skill."""
 
     def setUp(self) -> None:
-        if git_show(BEFORE_COMMIT, "core/agents/dev.md") is None:
-            self.skipTest(f"commit {BEFORE_COMMIT} is not available in this clone")
+        for commit in (BEFORE_COMMIT, LAST_COMMIT_WITH_RETIRED_AGENTS):
+            if git_show(commit, "core/agents/dev.md") is None:
+                self.skipTest(f"commit {commit} is not available in this clone")
 
     def test_every_line_of_each_agent_before_this_slice_is_still_found(self) -> None:
-        for path in sorted((REPO_ROOT / "core/agents").glob("*.md")):
-            agent = path.stem
-            skill = LEAN_AGENTS.get(agent)
-            now = read(f"core/agents/{agent}.md") + ("\n" + read(f"core/skills/{skill}/SKILL.md") if skill else "")
+        # A retired agent (issue #157) is read at the last commit that has it; its skill is read as it is now.
+        current = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")}
+
+        self.assertFalse(current & set(RETIRED_LEAN_AGENTS))
+
+        for agent in sorted(current | set(RETIRED_LEAN_AGENTS)):
+            skill = LEAN_AGENTS.get(agent) or RETIRED_LEAN_AGENTS.get(agent)
+            definition = (read(f"core/agents/{agent}.md") if agent in current
+                          else git_show(LAST_COMMIT_WITH_RETIRED_AGENTS, f"core/agents/{agent}.md"))
+            now = definition + ("\n" + read(f"core/skills/{skill}/SKILL.md") if skill else "")
             lines = set(units(now))
             rewritten = REWRITTEN.get(agent, {})
             used = set()

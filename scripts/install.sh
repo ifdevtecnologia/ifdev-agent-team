@@ -16,15 +16,15 @@ usage() {
   cat <<'EOF'
 Usage: scripts/install.sh [--target claude|codex|all]... [--dry-run]
 
-Creates symlinks in $HOME for the items of the chosen targets (claude: fifty-five
+Creates symlinks in $HOME for the items of the chosen targets (claude: forty-eight
 items below ~/.claude, ~/.codex/notify and ~/.local/share/ifdev-agent-team; codex:
-fifty-one items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
+forty-four items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
 both targets share the Codex notify adapter and the settings and second-ai
 runtimes) and records the installed targets in ~/.ifdev-ai-tools/targets. When
 ~/.config/ifdev-agent-team/config.md is absent, it is created from config.example.md
 (mode 0600, in directories created 0700); an existing one is never changed. An unsafe
 home directory or ~/.config only skips it, with a warning; a symlinked, foreign or
-group-writable ~/.config/ifdev-agent-team stops the installer before any change. The twenty-one Codex
+group-writable ~/.config/ifdev-agent-team stops the installer before any change. The fourteen Codex
 custom agents (~/.codex/agents/<role>.toml) are regular-file copies instead,
 because Codex does not load a symlinked one: their checksums are recorded in
 ~/.ifdev-ai-tools/copies, an unmodified copy (or an old link) is updated in place
