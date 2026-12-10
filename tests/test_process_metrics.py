@@ -49,6 +49,7 @@ HISTORICAL_EXAMPLE = "written before the reviewer family was retired"
 RETIRED_ROLE_RECORD = re.compile(r'"role"\s*:\s*"(' + "|".join(sorted(RETIRED_ROLES)) + r')"')
 STATUSES = {
     "backlog",
+    "refinement",
     "to_do",
     "doing",
     "review",

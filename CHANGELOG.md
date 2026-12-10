@@ -408,6 +408,17 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
   only you correct it, by hand, because the toolkit never changes that file. See
   `docs/second-ai.md` and decision record 0009.
+- The `git-workflow` rule's board has a new status, Refinement, between Backlog and To Do: taking an
+  item out of Backlog is still your prioritization decision, to Refinement when its requirements,
+  technical decisions or design still have to be defined, or straight to To Do when it is already
+  refined. Your request to refine an item lets the main agent move it from Refinement to To Do once
+  its acceptance criteria and decisions are confirmed, whether or not delivery is authorized, and it
+  stays in Refinement while a blocking question waits for you.
+  `process-metrics v1` records accept the new `status` value `refinement`, still in `v1`; a reader
+  written before it counts those transition lines as rejected, and no derived time changes (the
+  delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
+  Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
+  on a board without it, the agent reports it, proposes adding it and continues without that move.
 
 ### Removed
 - The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
