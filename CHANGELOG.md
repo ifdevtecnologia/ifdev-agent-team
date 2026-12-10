@@ -409,6 +409,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
   only you correct it, by hand, because the toolkit never changes that file. See
   `docs/second-ai.md` and decision record 0009.
+- The `process-metrics` skill takes its local directory from the toolkit settings: when
+  `PROCESS_METRICS_DIR` is empty or unset, the main agent reads the `- Local directory:` line of
+  the `## Process metrics` section with `toolkit_settings.py get metrics.dir`. When neither gives a
+  directory (set nowhere, not usable or a usage error), the records go to the final report with a
+  single notice, as before, and the directory keeps its rules (absolute, existing, not a symbolic
+  link, outside the repository). The documented extraction command uses the same directory. See
+  `docs/process-metrics.md`.
 
 ### Fixed
 - A record of `~/.ifdev-ai-tools/copies` whose Codex agent copy you replaced with a symbolic link is
