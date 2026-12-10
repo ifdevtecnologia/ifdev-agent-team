@@ -17,14 +17,15 @@ The single source of the `process-metrics v1` format. Published blocks (issue co
 ## Vocabularies
 
 - `role`: `main`, `po`, `metrics-analyst`, `analyst`, `architect`, `architect-reviewer`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, `dev-reviewer`, `devops`, `tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`, `qa`, `other`.
+  `reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer` and `architecture-reviewer` appear only in records written before the reviewer family was retired; new records use `dev-reviewer` and `architect-reviewer` instead.
 - `status`: `backlog`, `to_do`, `doing`, `review`, `to_tests`, `testing`, `to_homologation`, `homologation`, `to_deploy`, `done`, `canceled`.
 - `verdict`, by role:
   - `qa`: `ready`, `ready_with_risks`, `not_ready`;
   - `dev`, `devops`, `tech-writer`: `complete`, `partial`, `blocked`;
-  - `reviewer`, `dev-reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`: `findings`, `no_findings`;
+  - `dev-reviewer`, `ux-reviewer` and, only in records written before the reviewer family was retired, `reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`: `findings`, `no_findings`;
   - every other role: `none`.
 
-  `architect-reviewer` is not a reviewer role: like `architecture-reviewer`, it records the verdict `none` and never a `finding`, `estimate`, `estimate_blocked` or `points` line.
+  `architect-reviewer` is not a reviewer role: like `architecture-reviewer` in earlier records, it records the verdict `none` and never a `finding`, `estimate`, `estimate_blocked` or `points` line.
 
   A `dev` delivery invocation counts in the cycle QA approved: `complete` when its result is `green`, `no checks` or a proposal without delivery authorization; `partial` for a reached limit, `checks not registered`, a failure that does not come from the change or a failure from the change that is not trivial; `blocked` for any `blocked` result (a failed push or authentication, a branch or pull request that does not match the hand-off, or an unaccounted change).
 - `kind`, by record type:
@@ -53,11 +54,11 @@ How to choose `kind`, `severity`, `class`, the test bug fields and `resolution` 
 | `block` | `kind` | `cycle`, `requested_by` | Header and first record of every published block, added by the main agent, never by a role. `cycle` is required with `kind` `cycle` and absent with `planning`; `requested_by` is required with `planning` and absent with `cycle`. |
 | `invocation` | `role`, `cycle`, `verdict`, `checks_run`, `checks_blocked`, `dev_by_main` | `source`, `duration_min` | One per invocation; `cycle` equals its block's header. A role that another AI ran in place of its subagent is one invocation of that role, written by the main agent from the validated result, with `checks_run` and `checks_blocked` 0; the main AI's run of the same role is another. `checks_run` counts the APPLICABLE checks that ran and `checks_blocked` the BLOCKED ones (integers, 0 to 1000). `dev_by_main` is always written `false`, since the main agent never does the Dev work; readers still accept `true` from older records, only with `role` `dev` and then with `source` `declared` and `duration_min` (> 0, at most 10080) required; otherwise both are omitted. |
 | `transition` | `status`, `at` | none | Only moves the main agent makes itself. |
-| `estimate` | `role`, `estimate_min`, `estimate_usd_eq`, `estimate_tokens` | `assumption` | One role's estimate of its own part, with cycle 1 as the premise: `role` is `dev`, `devops`, `qa` or a reviewer role (`reviewer`, `dev-reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`). A story has one `dev-reviewer` estimate and one `dev-reviewer` vote, covering all its runs (one per review skill). `estimate_min` (active AI minutes) > 0 and at most 10080, `estimate_usd_eq` > 0 and at most 10000, `estimate_tokens` integer from 1 to 100000000 (input, cache creation and output, without cache reads). Only in a role's estimation report and in a planning block. |
+| `estimate` | `role`, `estimate_min`, `estimate_usd_eq`, `estimate_tokens` | `assumption` | One role's estimate of its own part, with cycle 1 as the premise: `role` is `dev`, `devops`, `qa` or a reviewer role (`dev-reviewer`, `ux-reviewer`), or, in a record written before the reviewer family was retired, `reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer` or `performance-reviewer`. A story has one `dev-reviewer` estimate and one `dev-reviewer` vote, covering all its runs (one per review skill). `estimate_min` (active AI minutes) > 0 and at most 10080, `estimate_usd_eq` > 0 and at most 10000, `estimate_tokens` integer from 1 to 100000000 (input, cache creation and output, without cache reads). Only in a role's estimation report and in a planning block. |
 | `estimate_blocked` | `role`, `blocked_reason` | none | A role that cannot estimate or vote, with the same `role` values as `points` and no number; a story the role would size above 13 points is `too_large`. Only in a role's estimation report, never in a published block: a round with a blocked estimate publishes nothing. |
 | `points` | `role`, `points` | none | One role's vote of the complexity of the whole story, never of its own part: `role` takes the same values as in `estimate`, or `architect`. Only in a role's estimation report and in a planning block, which holds the final vote of each voter, one per role (the second round when they voted again). |
 | `story_points` | `points`, `basis` | none | The task's story points, derived from the final votes by the main agent, or chosen by the `architect` between the two middle values of a tie (then in its estimation report). At most one in a planning block, and only with `points` lines; none when a tie could not be broken (see the estimation guide). |
-| `finding` | `role`, `cycle`, `id`, `kind`, `severity`, `test_bug` | `criterion`, `criterion_type`, `class`, `evidence`, `root_cause_key`, `classified_by` | One per finding of a reviewer or `qa`: `role` is `qa` or a reviewer role (`reviewer`, `dev-reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`); `cycle` equals its block's header. `id` matches `^F[1-9][0-9]{0,2}$`, a local label in a role's report and issue-wide once published. `test_bug` is a boolean, `true` only with `role` `qa`; then `kind` is `defect`; `class`, `evidence` and `root_cause_key` (matching `^RC[1-9][0-9]{0,2}$`) are required; `criterion` (matching `^AC[1-9][0-9]{0,2}$`) is optional; with `criterion`, exactly one of `criterion_type` and `classified_by` is present, and without it `classified_by` `qa` is present and `criterion_type` absent. With `test_bug` `false` the six optional fields are omitted. |
+| `finding` | `role`, `cycle`, `id`, `kind`, `severity`, `test_bug` | `criterion`, `criterion_type`, `class`, `evidence`, `root_cause_key`, `classified_by` | One per finding of a reviewer or `qa`: `role` is `qa` or a reviewer role (`dev-reviewer`, `ux-reviewer`), or, in a record written before the reviewer family was retired, `reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer` or `performance-reviewer`; `cycle` equals its block's header. `id` matches `^F[1-9][0-9]{0,2}$`, a local label in a role's report and issue-wide once published. `test_bug` is a boolean, `true` only with `role` `qa`; then `kind` is `defect`; `class`, `evidence` and `root_cause_key` (matching `^RC[1-9][0-9]{0,2}$`) are required; `criterion` (matching `^AC[1-9][0-9]{0,2}$`) is optional; with `criterion`, exactly one of `criterion_type` and `classified_by` is present, and without it `classified_by` `qa` is present and `criterion_type` absent. With `test_bug` `false` the six optional fields are omitted. |
 | `resolution` | `id`, `resolution` | `reason` | Added by the main agent only, in a published cycle block, never by a role or in a planning block. `id` names a finding of the same or an earlier block. `reason` is required with `resolution` `rejected` and omitted otherwise. |
 
 ## Never collected
@@ -93,8 +94,8 @@ A synthetic local file with two blocks:
 
 ```text
 {"rec":"block","kind":"cycle","cycle":1}
-{"rec":"invocation","role":"reviewer","cycle":1,"verdict":"findings","checks_run":2,"checks_blocked":0,"dev_by_main":false}
-{"rec":"finding","role":"reviewer","cycle":1,"id":"F1","kind":"defect","severity":"medium","test_bug":false}
+{"rec":"invocation","role":"dev-reviewer","cycle":1,"verdict":"findings","checks_run":2,"checks_blocked":0,"dev_by_main":false}
+{"rec":"finding","role":"dev-reviewer","cycle":1,"id":"F1","kind":"defect","severity":"medium","test_bug":false}
 {"rec":"resolution","id":"F1","resolution":"applied"}
 {"rec":"transition","status":"doing","at":"2026-01-05T15:00:00Z"}
 
@@ -105,7 +106,7 @@ A synthetic local file with two blocks:
 
 ## Examples
 
-Synthetic lines, one per record type and case: a planning header requested through the product owner, an estimate with an assumption, a blocked estimate as it appears in a role's estimation report (never in a published block), a vote and the task's story points of a planning block, a security finding, a reviewer improvement, a test bug on a marked criterion, a test bug classified by `qa`, a `scope_requirement` test bug without a criterion, a `qa` coverage gap that is not a test bug, and resolutions without and with a reason:
+Synthetic lines, one per record type and case: a planning header requested through the product owner, an estimate with an assumption, a blocked estimate as it appears in a role's estimation report (never in a published block), a vote and the task's story points of a planning block, a security finding (a `dev-reviewer` run with the `secure-code-review` skill), an improvement from the review of the whole diff, a test bug on a marked criterion, a test bug classified by `qa`, a `scope_requirement` test bug without a criterion, a `qa` coverage gap that is not a test bug, and resolutions without and with a reason:
 
 ```jsonl
 {"rec":"block","kind":"cycle","cycle":2}
@@ -114,12 +115,12 @@ Synthetic lines, one per record type and case: a planning header requested throu
 {"rec":"invocation","role":"dev","cycle":2,"verdict":"complete","checks_run":4,"checks_blocked":0,"dev_by_main":true,"source":"declared","duration_min":45}
 {"rec":"transition","status":"to_homologation","at":"2026-01-05T16:20:00Z"}
 {"rec":"estimate","role":"dev","estimate_min":45,"estimate_usd_eq":1.5,"estimate_tokens":120000}
-{"rec":"estimate","role":"reviewer","estimate_min":12,"estimate_usd_eq":0.4,"estimate_tokens":30000,"assumption":"assumes_existing_tests"}
+{"rec":"estimate","role":"dev-reviewer","estimate_min":12,"estimate_usd_eq":0.4,"estimate_tokens":30000,"assumption":"assumes_existing_tests"}
 {"rec":"estimate_blocked","role":"qa","blocked_reason":"missing_criteria"}
-{"rec":"points","role":"reviewer","points":5}
+{"rec":"points","role":"dev-reviewer","points":5}
 {"rec":"story_points","points":5,"basis":"median"}
-{"rec":"finding","role":"security-reviewer","cycle":2,"id":"F1","kind":"defect","severity":"high","test_bug":false}
-{"rec":"finding","role":"reviewer","cycle":2,"id":"F2","kind":"improvement","severity":"low","test_bug":false}
+{"rec":"finding","role":"dev-reviewer","cycle":2,"id":"F1","kind":"defect","severity":"high","test_bug":false}
+{"rec":"finding","role":"dev-reviewer","cycle":2,"id":"F2","kind":"improvement","severity":"low","test_bug":false}
 {"rec":"finding","role":"qa","cycle":2,"id":"F3","kind":"defect","severity":"medium","test_bug":true,"criterion":"AC3","criterion_type":"exception","class":"exception","evidence":"failing_test","root_cause_key":"RC1"}
 {"rec":"finding","role":"qa","cycle":2,"id":"F4","kind":"defect","severity":"low","test_bug":true,"criterion":"AC5","class":"alternative","evidence":"reproduction","root_cause_key":"RC2","classified_by":"qa"}
 {"rec":"finding","role":"qa","cycle":2,"id":"F5","kind":"defect","severity":"medium","test_bug":true,"class":"scope_requirement","evidence":"reproduction","root_cause_key":"RC3","classified_by":"qa"}
@@ -139,6 +140,7 @@ issue example-repo#12 phase=execute
 
 - Additive changes keep `v1`: a new optional field, a new vocabulary value or a new `rec` type. A new required field is additive only on a record type never emitted before; every type is emitted now, so none remains. `estimate_blocked`, the optional `assumption` and the planning block's `requested_by` were added before any planning block was emitted, so they kept `v1`. `points` and `story_points` are new `rec` types, so they kept `v1` too; a reader written before them counts them as rejected lines.
 - `dev-reviewer` and `architect-reviewer`, the reviewers generated from the `dev` and `architect` roles, are new `role` values, so they kept `v1`: `dev-reviewer` takes the review verdicts, findings and estimates, like `reviewer`, and `architect-reviewer` takes the verdict `none`, like `architecture-reviewer`. The earlier values stay valid. A reader written before them counts their lines as rejected.
+- The retirement of the reviewer family that these two replace (`reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer` and `architecture-reviewer`) removes no value, so it keeps `v1`: new records no longer use them, and readers still accept them with their verdicts, findings and estimates, so the records written before keep reading the same.
 - Breaking changes need `v2` with a new marker: making a required field optional, renaming or removing a field, or changing its meaning or type.
 - Every new string field declares a closed vocabulary or an ID pattern, never free text, and goes through a privacy review.
 - A reader-rule change that leaves the format as it is keeps `v1` and needs a changelog note, since it can change what a reader derives.

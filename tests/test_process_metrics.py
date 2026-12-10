@@ -39,7 +39,14 @@ GIT_WORKFLOW_BULLET = (
 # The reviewers generated from a role's source (decision record 0011): records accept them before the toolkit installs
 # them; `dev-reviewer` is a reviewer role, and `architect-reviewer` takes `none` like the other roles.
 PAIRED_REVIEWERS = {"dev-reviewer", "architect-reviewer"}
-ROLES = {path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")} | PAIRED_REVIEWERS | {"main", "other"}
+# The reviewer family issue #157 retired: no longer an agent of the toolkit, but its records stay valid on reading.
+RETIRED_ROLES = {"reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer",
+                 "api-reviewer", "architecture-reviewer"}
+ROLES = ({path.stem for path in (REPO_ROOT / "core/agents").glob("*.md")} | PAIRED_REVIEWERS | RETIRED_ROLES
+         | {"main", "other"})
+# A record example with a retired role teaches it for new records, unless the text that introduces it says this label.
+HISTORICAL_EXAMPLE = "written before the reviewer family was retired"
+RETIRED_ROLE_RECORD = re.compile(r'"role"\s*:\s*"(' + "|".join(sorted(RETIRED_ROLES)) + r')"')
 STATUSES = {
     "backlog",
     "to_do",
@@ -122,6 +129,27 @@ TABLE_ROW = re.compile(r"^\| `(?P<rec>[a-z_]+)` \| (?P<required>[^|]*) \| (?P<op
 
 def read(rel: str) -> str:
     return (REPO_ROOT / rel).read_text(encoding="utf-8")
+
+
+def unlabelled_retired_examples(text: str) -> list[tuple[int, str]]:
+    """(line number, role) of each record example that names a retired role while the prose line that introduces it,
+    the nearest one above that is neither blank, a fence nor a record, lacks HISTORICAL_EXAMPLE."""
+    lines = text.split("\n")
+    found = []
+
+    for number, line in enumerate(lines):
+        match = RETIRED_ROLE_RECORD.search(line)
+
+        if match is None:
+            continue
+
+        intro = next((above for above in reversed(lines[:number])
+                      if above.strip() and not above.lstrip().startswith(("{", "```", "~~~"))), "")
+
+        if HISTORICAL_EXAMPLE not in intro:
+            found.append((number + 1, match.group(1)))
+
+    return found
 
 
 def fenced(text: str, *infos: str) -> list[str]:
@@ -743,6 +771,44 @@ class ReferenceTest(unittest.TestCase):
             self.assertIn(f"`{pattern.pattern}`", self.reference)
         for bound in ("1000", "10080", "10000", "100000000"):
             self.assertIn(bound, self.reference)
+
+    def test_issue_157_the_retired_reviewer_roles_stay_valid_without_an_agent(self) -> None:
+        listed = next(line for line in self.reference.splitlines() if line.startswith("- `role`:"))
+        evolution = " ".join(self.reference.split("## Evolution", 1)[1].split())
+
+        self.assertIn("removes no value, so it keeps `v1`", evolution)
+
+        for role in sorted(RETIRED_ROLES):
+            with self.subTest(role=role):
+                self.assertFalse((REPO_ROOT / f"core/agents/{role}.md").exists())
+                self.assertIn(f"`{role}`", listed)
+                verdict = "none" if role == "architecture-reviewer" else "findings"
+                self.assertEqual(record_errors({"rec": "invocation", "role": role, "cycle": 1, "verdict": verdict,
+                                                "checks_run": 0, "checks_blocked": 0, "dev_by_main": False}), [])
+
+    def test_issue_157_no_record_example_teaches_a_retired_role_without_the_historical_label(self) -> None:
+        documents = sorted([*(REPO_ROOT / "core").rglob("*.md"), *(REPO_ROOT / "docs").rglob("*.md"), REPO_ROOT / "README.md"])
+        examples = 0
+
+        for path in documents:
+            text = path.read_text(encoding="utf-8")
+            examples += len(re.findall(r'"role"\s*:', text))
+
+            with self.subTest(document=path.relative_to(REPO_ROOT).as_posix()):
+                self.assertEqual(unlabelled_retired_examples(text), [])
+
+        # Not vacuous: the reference and the skill hold record examples, now with the current reviewer roles.
+        self.assertGreater(examples, 10)
+        self.assertIn('{"rec":"finding","role":"dev-reviewer","cycle":2,"id":"F1"', self.reference)
+
+    def test_issue_157_the_check_accepts_only_an_example_labelled_historical(self) -> None:
+        record = '{"rec":"finding","role":"security-reviewer","cycle":1,"id":"F1"}'
+        unlabelled = f"Synthetic lines:\n\n```jsonl\n{record}\n```\n"
+        labelled = f"A record {HISTORICAL_EXAMPLE}:\n\n````text\n```process-metrics v1\n{record}\n```\n````\n"
+
+        self.assertEqual(unlabelled_retired_examples(unlabelled), [(4, "security-reviewer")])
+        self.assertEqual(unlabelled_retired_examples(labelled), [])
+        self.assertEqual(unlabelled_retired_examples(unlabelled.replace("security-reviewer", "dev-reviewer")), [])
 
     def test_first_line_examples_match_the_grammar(self) -> None:
         examples = [line for line in fenced(self.reference, "text") if line.startswith("issue ")]

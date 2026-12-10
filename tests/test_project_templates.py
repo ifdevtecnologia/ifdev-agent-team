@@ -170,7 +170,7 @@ class ProjectReviewerTemplateTests(ProjectTemplatesTestCase):
         for tool in self.validator.WRITE_TOOLS:
             self.assertNotIn(tool, allowed)
             self.assertIn(tool, blocked)
-        reviewer = self.global_agents()["reviewer"]
+        reviewer = self.global_agents()["dev-reviewer"]
         self.assertEqual(allowed, self.validator.tool_names(reviewer.get("tools")))
         self.assertEqual(blocked, self.validator.tool_names(reviewer.get("disallowedTools")))
 

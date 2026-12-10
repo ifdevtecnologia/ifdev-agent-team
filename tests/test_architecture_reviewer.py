@@ -1,9 +1,11 @@
-"""The `architecture-reviewer` agent (issue #118): its definition, its place in the team and its process-metrics
-records.
+"""The reviewer of the `architect`'s proposal (issue #118): its definition, its place in the team and its
+process-metrics records.
 
-It reviews the `architect`'s proposal right after the Architect. Like the `architect`, it is known to the
-process-metrics role vocabulary with the verdict `none`, and it neither estimates nor records findings: those
-belong to the roles that review a diff.
+It reviews the `architect`'s proposal right after the Architect. Issue #144 generated the `architect-reviewer` from the
+`architect` for this step and issue #157 retired the `architecture-reviewer` it replaced, so these tests follow the
+`architect-reviewer`. Like the `architect`, it is known to the process-metrics role vocabulary with the verdict `none`,
+and it neither estimates nor records findings: those belong to the roles that review a diff. The former name stays
+valid in the records written before.
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ from process_metrics_support import EXTRACTOR_DIR, REPO_ROOT
 
 sys.path.insert(0, str(EXTRACTOR_DIR))
 sys.path.insert(0, str(REPO_ROOT / "benchmark"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import build_targets  # noqa: E402
 import pm_records  # noqa: E402
 from bench import isolate  # noqa: E402
 
@@ -26,16 +30,16 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     tomllib = None
 
-ROLE = "architecture-reviewer"
-CORE = REPO_ROOT / f"core/agents/{ROLE}.md"
+# Issue #144 (AC29): the `architect-reviewer`, generated from the `architect`, takes this step with the skill; issue
+# #157 retired the `architecture-reviewer`.
+ROLE = "architect-reviewer"
+FORMER = "architecture-reviewer"
 # Issue #143: the checks, findings and verdicts moved to the review skill the agent follows.
 SKILL = REPO_ROOT / "core/skills/architecture-review/SKILL.md"
 CLAUDE = REPO_ROOT / f"dist/claude/agents/{ROLE}.md"
 CODEX = REPO_ROOT / f"dist/codex/agents/{ROLE}.toml"
 INSTRUCTIONS = REPO_ROOT / "core/instructions.md"
 GENERATED_INSTRUCTIONS = (REPO_ROOT / "dist/claude/CLAUDE.md", REPO_ROOT / "dist/codex/AGENTS.md")
-# Issue #144 (AC29): the `architect-reviewer`, generated from the `architect`, takes this step with the skill.
-PAIR = "architect-reviewer"
 PLACEMENT = (
     "Whenever it runs, the `architect-reviewer` agent then reviews the proposal, read-only, with the `architecture-review`"
     " skill, given the proposal and its context but not the requester's opinion, and returns numbered findings with a"
@@ -68,16 +72,23 @@ def record(**fields: object) -> str:
     return json.dumps(fields, separators=(",", ":"))
 
 
-def invocation(verdict: str) -> str:
-    return record(rec="invocation", role=ROLE, cycle=1, verdict=verdict, checks_run=0, checks_blocked=0,
+def invocation(verdict: str, role: str = ROLE) -> str:
+    return record(rec="invocation", role=role, cycle=1, verdict=verdict, checks_run=0, checks_blocked=0,
                   dev_by_main=False)
+
+
+def definition() -> str:
+    """The neutral definition of the `architect-reviewer`, as scripts/build_targets.py composes it."""
+    agents = {path.name: read(path) for path in sorted((REPO_ROOT / "core/agents").glob("*.md"))}
+
+    return build_targets.paired_reviewers(REPO_ROOT, agents)[f"{ROLE}.md"][1]
 
 
 class DefinitionTests(unittest.TestCase):
     """AC1 and AC2: a read-only reviewer of the proposal, with its checks, findings and verdicts."""
 
     def setUp(self) -> None:
-        self.text = read(CORE)
+        self.text = definition()
         self.skill = read(SKILL)
 
     def test_ac1_is_a_read_only_agent_named_after_its_file(self) -> None:
@@ -86,13 +97,18 @@ class DefinitionTests(unittest.TestCase):
         self.assertIn(f"name: {ROLE}\n", frontmatter)
         self.assertIn("read_only: true\n", frontmatter)
         self.assertIn("Read-only review.", section(self.text, "## Limits"))
+        self.assertFalse((REPO_ROOT / f"core/agents/{ROLE}.md").exists())
+        self.assertFalse((REPO_ROOT / f"core/agents/{FORMER}.md").exists())
 
     def test_ac1_reviews_the_proposal_without_the_requesters_opinion(self) -> None:
-        intro = flat(self.text[: self.text.index("## How to work")])
+        how = flat(section(self.text, "## How to work"))
 
-        self.assertIn("Receive the `architect`'s proposal", intro)
-        self.assertIn("the prompt should not carry the requester's or the owner's preference among the options", intro)
-        self.assertIn("set it aside, say so in the report and judge only the proposal, the sources and the code", intro)
+        self.assertIn("review of an architecture proposal from the `architect`", flat(self.text.split("---\n")[1]))
+        self.assertIn("for a proposal, the proposal, the objective, the acceptance criteria, the decision to be made and its "
+                      "scope", how)
+        self.assertIn("the prompt should not carry the requester's or the owner's preference", how)
+        self.assertIn("set it aside, say so in the report and judge only the work, the sources and the code", how)
+        self.assertIn("using the `architecture-review` skill", how)
 
     def test_ac1_checks_every_area_of_the_criterion(self) -> None:
         checks = flat(section(self.skill, "## What to evaluate"))
@@ -150,13 +166,20 @@ class GeneratedAgentTests(unittest.TestCase):
 
         self.assertEqual(agent["name"], ROLE)
         self.assertIn("This role is read-only, and Codex does not enforce it", agent["developer_instructions"])
-        self.assertIn("# Architecture reviewer", agent["developer_instructions"])
+        self.assertIn("# Architect reviewer", agent["developer_instructions"])
 
     def test_ac5_both_agents_are_managed_items(self) -> None:
         common = read(REPO_ROOT / "scripts/lib/common.sh")
 
         self.assertIn(f'"dist/claude/agents/{ROLE}.md|.claude/agents/{ROLE}.md|claude"', common)
         self.assertIn(f'"dist/codex/agents/{ROLE}.toml|.codex/agents/{ROLE}.toml|codex"', common)
+        # Issue #157: the agents of the former name are retired items of both targets, with no generated file left.
+        self.assertIn(f'"dist/claude/agents/{FORMER}.md|.claude/agents/{FORMER}.md"', common)
+        self.assertIn(f'"dist/codex/agents/{FORMER}.toml|.codex/agents/{FORMER}.toml"', common)
+        self.assertNotIn(f"|.claude/agents/{FORMER}.md|claude", common)
+        self.assertNotIn(f"|.codex/agents/{FORMER}.toml|codex", common)
+        self.assertFalse((REPO_ROOT / f"dist/claude/agents/{FORMER}.md").exists())
+        self.assertFalse((REPO_ROOT / f"dist/codex/agents/{FORMER}.toml").exists())
 
 
 class PlacementTests(unittest.TestCase):
@@ -173,9 +196,10 @@ class PlacementTests(unittest.TestCase):
                         architect.index(PLACEMENT))
 
         for name, step in steps.items():
-            if name != "Architect":
-                with self.subTest(step=name):
-                    self.assertNotIn(PAIR, step)
+            with self.subTest(step=name):
+                self.assertNotIn(FORMER, step)
+
+                if name != "Architect":
                     self.assertNotIn(ROLE, step)
 
     def test_ac3_runs_in_a_fresh_context_and_is_a_global_agent(self) -> None:
@@ -183,7 +207,8 @@ class PlacementTests(unittest.TestCase):
 
         # Issue #141: every role runs in a fresh context, and the agent list keeps the names only.
         self.assertIn("Every role runs in its own fresh context.", instructions)
-        self.assertRegex(instructions, rf"- Global skills: [^\n]*Global agents: [^\n]*`architect`, `{PAIR}`, ")
+        self.assertRegex(instructions, rf"- Global skills: [^\n]*Global agents: [^\n]*`architect`, `{ROLE}`, ")
+        self.assertNotIn(f"`{FORMER}`", instructions)
 
     def test_ac3_ac4_generated_instructions_carry_the_placement(self) -> None:
         for path in GENERATED_INSTRUCTIONS:
@@ -195,11 +220,13 @@ class ProcessMetricsTests(unittest.TestCase):
     """AC6: known to the role vocabulary with the verdict `none`, outside the estimators and the finding roles."""
 
     def test_ac6_invocation_is_accepted_only_with_the_verdict_none(self) -> None:
-        self.assertTrue(pm_records.parse_line(invocation("none")).valid)
+        # The former name keeps its records valid on reading (issue #157).
+        for role in (ROLE, FORMER):
+            with self.subTest(role=role):
+                self.assertTrue(pm_records.parse_line(invocation("none", role)).valid)
 
-        for verdict in ("findings", "no_findings", "complete", "ready"):
-            with self.subTest(verdict=verdict):
-                self.assertFalse(pm_records.parse_line(invocation(verdict)).valid)
+                for verdict in ("findings", "no_findings", "complete", "ready"):
+                    self.assertFalse(pm_records.parse_line(invocation(verdict, role)).valid)
 
     def test_ac6_finding_and_estimate_lines_are_rejected(self) -> None:
         lines = {
@@ -221,6 +248,7 @@ class ProcessMetricsTests(unittest.TestCase):
 
         self.assertNotIn(ROLE, pm_records.VERDICTS)
         self.assertIn(ROLE, pm_records.VOCABULARIES["role"])
+        self.assertIn(FORMER, pm_records.VOCABULARIES["role"])
 
     def test_ac6_the_skill_limits_finding_lines_to_the_roles_the_reference_allows(self) -> None:
         skill = flat(read(REPO_ROOT / "core/skills/process-metrics/SKILL.md"))
@@ -228,11 +256,14 @@ class ProcessMetricsTests(unittest.TestCase):
         self.assertIn("for `qa` or a reviewer role that the reference allows in `finding` records, one `finding` line",
                       skill)
 
-    def test_ac6_the_agent_has_no_estimation_pointer(self) -> None:
-        # The benchmark removes the instrument from the agents in POINTER_AGENTS and fails closed on any other
-        # mention, so a mention here would need a pointer entry; the role follows the skill instead.
-        self.assertNotIn(ROLE, isolate.POINTER_AGENTS)
-        self.assertIsNone(isolate.INSTRUMENT_TOKEN.search(read(CORE)))
+    def test_ac6_the_agent_names_the_instrument_only_in_the_pointer_the_benchmark_removes(self) -> None:
+        # The benchmark removes the instrument from the agents in POINTER_AGENTS and fails closed on any other mention;
+        # the generated reviewer takes the estimation pointer of the review part (issue #144).
+        text = read(CLAUDE)
+
+        self.assertIn(ROLE, isolate.POINTER_AGENTS)
+        self.assertEqual(len(isolate.POINTER.findall(text)), 1)
+        self.assertIsNone(isolate.INSTRUMENT_TOKEN.search(isolate.POINTER.sub("", text)))
 
 
 if __name__ == "__main__":

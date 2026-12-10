@@ -46,7 +46,7 @@ SANDBOX = {sa_answer.ARCHITECTURE: sa_adapters.READ_ONLY, sa_answer.REVIEW: sa_a
            sa_answer.TESTING: sa_adapters.SCRATCH_WRITE, ROLE: sa_adapters.READ_ONLY}
 # The answer of each family of roles.
 ROLE_SCHEMAS = {sa_roles.REVIEWERS: sa_answer.REVIEW_ROLE, sa_roles.ARCHITECT: sa_answer.PROPOSAL,
-                sa_roles.ARCHITECTURE_REVIEWER: sa_answer.ARCHITECTURE}
+                sa_roles.ARCHITECT_REVIEWER: sa_answer.ARCHITECTURE}
 # Every reason of a `not_run`, in the order the gates and the run can give them (docs/second-ai.md lists them).
 REASONS = (
     "nested", "no_file", "settings_invalid", "off", "same_ai", "phase_ai", "phase_not_assigned", "not_installed",
@@ -320,7 +320,7 @@ def _prompt(request: Request, toplevel: str, described: dict[str, Any], sandbox:
 
 def _role_prompt(request: Request, toplevel: str, described: dict[str, Any], definition: sa_roles.Definition) -> bytes:
     """The prompt of a role run. A reviewer role reads the change since its base; the architect and the
-    architecture-reviewer read HEAD, and their `change` is the digest of HEAD and the proposal given, if any."""
+    architect-reviewer read HEAD, and their `change` is the digest of HEAD and the proposal given, if any."""
     family = sa_roles.family(request.role)
 
     if family == sa_roles.REVIEWERS:

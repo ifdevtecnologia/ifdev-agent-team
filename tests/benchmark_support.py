@@ -69,7 +69,7 @@ except subprocess.TimeoutExpired:
 '''
 
 # Emits a stream-json log and writes synthetic transcripts under $CLAUDE_CONFIG_DIR/projects/ (a main
-# session and one subagent: `reviewer` when the toolkit installed its agents, as in B and C, otherwise
+# session and one subagent: `dev-reviewer` when the toolkit installed its agents, as in B and C, otherwise
 # `general-purpose`, as in A). FAKE_CLAUDE_MODE selects the ending, FAKE_CLAUDE_SCRIPT is a shell
 # command run in the workspace (the agent's "work") and FAKE_CLAUDE_MARKER is free text copied into
 # every text field of the stream and the transcripts.
@@ -89,7 +89,7 @@ argv = sys.argv[1:]
 model = argv[argv.index("--model") + 1] if "--model" in argv else "claude-test-1"
 session = argv[argv.index("--session-id") + 1] if "--session-id" in argv else "00000000-0000-0000-0000-000000000000"
 home = os.environ.get("HOME", "")
-agent_type = "reviewer" if os.path.exists(os.path.join(home, ".claude", "agents", "reviewer.md")) else "general-purpose"
+agent_type = "dev-reviewer" if os.path.exists(os.path.join(home, ".claude", "agents", "dev-reviewer.md")) else "general-purpose"
 def emit(event):
     print(json.dumps(event), flush=True)
 emit({"type": "system", "subtype": "init", "session_id": "x", "claude_code_version": "0.0.0-fake", "cwd": marker})

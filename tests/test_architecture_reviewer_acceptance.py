@@ -1,6 +1,7 @@
-"""QA acceptance tests of the `architecture-reviewer` agent (issue #118), written from its acceptance criteria: the
-generated agents of both targets, the installed managed items and the process-metrics records of the role, through the
-real installer and the real extractor in their own processes. Installs use a temporary HOME passed only to the
+"""QA acceptance tests of the reviewer of the `architect`'s proposal (issue #118), written from its acceptance criteria:
+the generated agents of both targets, the installed managed items and the process-metrics records of the role, through
+the real installer and the real extractor in their own processes. Issue #157 retired the `architecture-reviewer` for the
+`architect-reviewer` of issue #144, which these tests follow. Installs use a temporary HOME passed only to the
 subprocesses; process-metrics inputs are synthetic files in temporary directories."""
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import build_targets  # noqa: E402
 
-ROLE = "architecture-reviewer"
+ROLE = "architect-reviewer"
 CLAUDE_REL = f".claude/agents/{ROLE}.md"
 CODEX_REL = f".codex/agents/{ROLE}.toml"
 CLAUDE_SOURCE = f"dist/claude/agents/{ROLE}.md"

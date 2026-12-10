@@ -80,7 +80,8 @@ class CodexTestCase(InstallerTestCase):
 
 class CodexInstallTests(CodexTestCase):
     def test_install_creates_exactly_the_codex_destinations(self) -> None:
-        self.assertEqual(len(ROLES), 21)
+        # Issue #157: the fourteen agents left once the reviewer family is retired.
+        self.assertEqual(len(ROLES), 14)
         result = self.install(*CODEX)
 
         self.assertEqual(self.links(), self.expected_links(CODEX_LINKED))

@@ -200,8 +200,9 @@ class ExecuteTests(RunnerTestCase):
                 self.assertFalse(meta["instrument_leak"])
                 self.assertEqual(meta["stream"]["instrument_markers"], {"first_lines": 0, "record_blocks": 0, "mentions": 0})
                 self.assertEqual(meta["stream"]["total_cost_usd"], 0.42)
-                # The fake `claude` calls `reviewer` when the toolkit installed its agents (B and C).
-                self.assertEqual(meta["stream"]["subagent_calls"], {"general-purpose" if condition == "A" else "reviewer": 1})
+                # The fake `claude` calls `dev-reviewer` when the toolkit installed its agents (B and C); issue #157
+                # retired the `reviewer` it called before.
+                self.assertEqual(meta["stream"]["subagent_calls"], {"general-purpose" if condition == "A" else "dev-reviewer": 1})
                 self.assertEqual(meta["claude_code_version"], "0.0.0-fake")
                 self.assertLessEqual(meta["agent_started_at_ms"], meta["agent_finished_at_ms"])
                 self.assertFalse(meta["committed"])
