@@ -216,7 +216,7 @@ def _settings_lines(settings: Settings) -> list[str]:
         "The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases,",
         "and a phase's model and effort when Claude conducts, change a session; another AI for the other phases, or a",
         f"phase with Codex conducting, is {NOT_SUPPORTED},",
-        "and the notifications, the process metrics and the benchmark do not read it yet.",
+        "the process metrics take their local directory from it, and the notifications and the benchmark do not read it yet.",
         "",
         "AIs:",
         *(_ai_line(name, settings.ais.get(name, False)) for name in KNOWN_AIS),

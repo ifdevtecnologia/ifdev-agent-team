@@ -84,8 +84,8 @@ Free text, finding descriptions and file locations, code, commands, paths, file 
 
 ## Local file
 
-- Path `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`: `<owner>` and `<repo>` each lowercased, every character outside `a-z`, `0-9` and `-` replaced by `-`, at most 32 characters; `<n>` digits only.
-- `PROCESS_METRICS_DIR` must be absolute, exist, not be a symlink and lie outside the repository (`git rev-parse --show-toplevel`); otherwise use the final report. Avoid synced folders.
+- Path `<local directory>/<owner>/<repo>/<n>.jsonl`: `<owner>` and `<repo>` each lowercased, every character outside `a-z`, `0-9` and `-` replaced by `-`, at most 32 characters; `<n>` digits only.
+- The local directory is `PROCESS_METRICS_DIR` when it is not empty, otherwise the `metrics.dir` setting that the toolkit settings reader prints (see the skill's Destinations); any other exit status of the reader, or a reader that cannot run, means there is none. It must be absolute, exist, not be a symlink and lie outside the repository (`git rev-parse --show-toplevel`); otherwise, or when there is none, use the final report. Avoid synced folders.
 - Create missing subdirectories with mode 0700 and the file with mode 0600, and append to it: valid JSONL, each block starting with its `block` header, no marker line and no fences.
 - There is no automatic retention: the user decides when to delete the file.
 

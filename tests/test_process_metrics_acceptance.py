@@ -11,7 +11,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from test_install import REPO_ROOT, InstallerTestCase, snapshot
 
@@ -160,8 +163,8 @@ class ProcessMetricsSkillAcceptanceTest(unittest.TestCase):
 
     def test_criterion_9_local_file_is_outside_the_repository_and_never_committed(self) -> None:
         reference = read(f"{SOURCE}/references/records-v1.md")
-        self.assertIn("$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl", self.skill)
-        self.assertIn("$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl", reference)
+        self.assertIn("`<local directory>/<owner>/<repo>/<n>.jsonl`", self.skill)
+        self.assertIn("`<local directory>/<owner>/<repo>/<n>.jsonl`", reference)
         self.assertIn("lie outside the repository", reference)
         self.assertIn("Never write records inside the repository or commit them", self.skill)
 
@@ -204,6 +207,80 @@ class ProcessMetricsDocsAcceptanceTest(unittest.TestCase):
         self.assertIn("process-metrics", changed)
         self.assertIn("install.sh", upgrade)
         self.assertIn("`process-metrics: off`", upgrade)
+
+
+class LocalDirectoryFromSettingsAcceptanceTest(unittest.TestCase):
+    """Issue #121: the local directory comes from PROCESS_METRICS_DIR, otherwise from the toolkit settings."""
+
+    READER = "<skill directory>/../../../settings/toolkit_settings.py"
+
+    def setUp(self) -> None:
+        self.skill = read(f"{SOURCE}/SKILL.md")
+        self.destination = next(line for line in self.skill.splitlines() if line.startswith("2. **Local file**"))
+
+    def test_criterion_1_the_variable_first_then_the_settings_reader(self) -> None:
+        variable = self.destination.index("The local directory is `PROCESS_METRICS_DIR` when it is not empty")
+        reader = self.destination.index(f"run `python3 -I -S -B {self.READER} get metrics.dir`")
+        self.assertLess(variable, reader)
+        self.assertIn("with the system's `python3`, outside any virtual environment", self.destination)
+        self.assertIn("and use the path it prints", self.destination)
+        self.assertIn("never read the settings file yourself", self.destination)
+
+    def test_criterion_1_the_relative_path_reaches_the_checkout_reader_through_the_installed_link(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="process-metrics-dir-"))
+        self.addCleanup(shutil.rmtree, home)
+        link = home / ".agents/skills/process-metrics"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(REPO_ROOT / SOURCE)
+        reader = self.READER.replace("<skill directory>", str(link))
+        # A non-empty variable decides, so the settings file of the developer is never read. Without HOME, the reader
+        # takes the home directory from the user database, whatever HOME the test suite runs with.
+        env = {"PATH": os.environ.get("PATH", ""), "PROCESS_METRICS_DIR": "/var/synthetic-metrics"}
+
+        def get(*arguments: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, "-I", "-S", "-B", reader, "get", *arguments], env=env,
+                                  capture_output=True, text=True, timeout=20, check=False)
+
+        result = get("metrics.dir")
+        self.assertEqual((result.returncode, result.stdout), (0, "/var/synthetic-metrics\n"), result.stderr)
+        self.assertEqual(get("metrics.unknown").returncode, 2)
+        env["PROCESS_METRICS_DIR"] = "relative/metrics"
+        result = get("metrics.dir")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, "error: PROCESS_METRICS_DIR must be an absolute and normalized path\n")
+
+    def test_criterion_2_no_directory_goes_to_the_final_report_once_and_the_rules_stay(self) -> None:
+        self.assertIn("Any exit status other than 0, such as 3 (set nowhere), 1 (not usable) or 2 (usage error), or a command that"
+                      " cannot run, means there is no local directory", self.destination)
+        self.assertIn("neither destination above is usable", self.skill)
+        self.assertIn("Without permission to comment or a usable local directory, use the next destination and report it once",
+                      self.skill)
+        self.assertIn("(absolute, existing, not a symlink, outside the repository; directories 0700, file 0600)", self.destination)
+        reference = read(f"{SOURCE}/references/records-v1.md")
+        self.assertIn("It must be absolute, exist, not be a symlink and lie outside the repository", reference)
+        self.assertIn("any other exit status of the reader, or a reader that cannot run, means there is none", reference)
+        self.assertIn("otherwise, or when there is none, use the final report. Avoid synced folders.", reference)
+        self.assertIn("Create missing subdirectories with mode 0700 and the file with mode 0600", reference)
+        self.assertNotIn("$PROCESS_METRICS_DIR/", self.skill + reference)
+
+    def test_criterion_4_docs_and_reader_no_longer_say_the_process_metrics_ignore_the_settings(self) -> None:
+        doc = read("docs/process-metrics.md")
+        self.assertNotIn("$PROCESS_METRICS_DIR/", doc)
+        self.assertIn("The local directory is `PROCESS_METRICS_DIR` when it is not empty, otherwise the `- Local directory:` line", doc)
+        self.assertIn("`toolkit_settings.py get metrics.dir`", doc)
+        self.assertIn('local_dir="${PROCESS_METRICS_DIR:-$(python3 -I -S -B "/path/to/ifdev-agent-team/settings/toolkit_settings.py"'
+                      ' get metrics.dir)}"', doc)
+        self.assertIn('--local-dir "$local_dir"', doc)
+        self.assertIn('  [ -n "$local_dir" ] || exit 1\n', doc)
+        self.assertIn("any exit status of the reader other than 0", doc)
+        self.assertIn("- **Local file:** delete `<local directory>/<owner>/<repo>/<n>.jsonl`", doc)
+        guide = read("docs/second-ai.md")
+        self.assertNotIn("the process metrics and the benchmark start reading", guide)
+        self.assertIn("the process metrics take their local directory from `PROCESS_METRICS_DIR`", guide)
+        reader = read("settings/toolkit_settings.py")
+        self.assertNotIn("the process metrics and the benchmark do not read it yet", reader)
+        self.assertIn("the process metrics take their local directory from it", reader)
+        self.assertIn("toolkit_settings.py get metrics.dir", unreleased().split("### Changed", 1)[1].split("\n### ", 1)[0])
 
 
 if __name__ == "__main__":
