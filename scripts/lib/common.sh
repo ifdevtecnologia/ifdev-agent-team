@@ -406,28 +406,31 @@ is_own_copy() {
   [[ "$actual" == "$recorded" ]]
 }
 
-# True when the copies record holds a line that recorded_checksum ignores (malformed, CRLF or for a
-# path that is not a copied destination), which write_copy_record drops.
+# True when the copies record holds a line that write_copy_record drops: one recorded_checksum
+# ignores (malformed, CRLF or for a path that is not a copied destination) or one whose destination
+# is now a symlink, which is no longer a copy.
 copy_records_need_pruning() {
   local file="$HOME/$COPIES_FILE_REL" line sum rel
   [[ -f "$file" && ! -L "$file" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     sum=${line%% *}
     rel=${line#* }
-    if ! [[ "$line" == *" "* && "$sum" =~ $CHECKSUM_PATTERN ]] || ! is_copied_destination "$rel"; then
+    if ! [[ "$line" == *" "* && "$sum" =~ $CHECKSUM_PATTERN ]] || ! is_copied_destination "$rel" ||
+      [[ -L "$HOME/$rel" ]]; then
       return 0
     fi
   done <"$file"
   return 1
 }
 
-# Prints the well-formed records of copied destinations other than <destination>.
+# Prints the well-formed records of copied destinations other than <destination>, except those
+# whose destination is now a symlink.
 print_other_copy_records() {
   local file="$HOME/$COPIES_FILE_REL" sum rel
   [[ -f "$file" ]] || return 0
   while read -r sum rel || [[ -n "$sum" ]]; do
     rel=${rel%$'\r'}
-    if [[ "$rel" != "$1" && "$sum" =~ $CHECKSUM_PATTERN ]] && is_copied_destination "$rel"; then
+    if [[ "$rel" != "$1" && "$sum" =~ $CHECKSUM_PATTERN && ! -L "$HOME/$rel" ]] && is_copied_destination "$rel"; then
       printf '%s %s\n' "$sum" "$rel"
     fi
   done <"$file"

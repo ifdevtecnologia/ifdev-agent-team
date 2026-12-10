@@ -347,6 +347,9 @@ class CodexAgentCopyTests(CodexTestCase):
     recorded in ~/.ifdev-ai-tools/copies; only a copy that still matches its record is the toolkit's."""
 
     DEV = ".codex/agents/dev.toml"
+    # Copied destinations no item manages (a record from another version or a hand edit).
+    LINKED = ".codex/agents/unlisted-linked.toml"
+    KEPT = ".codex/agents/unlisted-copy.toml"
 
     def records(self) -> dict[str, str]:
         path = self.home / COPIES_STATE
@@ -501,6 +504,36 @@ class CodexAgentCopyTests(CodexTestCase):
         self.assert_ok(result)
         self.assertIn(f"kept (not a link to this repository): ~/{self.DEV}", result.stdout)
         self.assertEqual(snapshot(self.home), before)
+
+    def add_unlisted_records(self) -> dict[str, str]:
+        """Well-formed records of copied destinations no item manages: one whose file was replaced by a
+        symlink to a regular file, one still a regular file. Returns the records written."""
+        target = self.tmp / "elsewhere.toml"
+        target.write_text('name = "elsewhere"\n')
+        (self.home / self.LINKED).parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, self.home / self.LINKED)
+        self.write_home(self.KEPT, 'name = "kept"\n')
+        records = {rel: f"sha256:{hashlib.sha256(rel.encode()).hexdigest()}" for rel in (self.LINKED, self.KEPT)}
+        (self.home / COPIES_STATE).parent.mkdir(parents=True, exist_ok=True)
+        with (self.home / COPIES_STATE).open("a") as state:
+            state.writelines(f"{checksum} {rel}\n" for rel, checksum in records.items())
+        return records
+
+    def test_a_record_whose_destination_became_a_symlink_is_dropped_at_the_next_rewrite(self) -> None:
+        self.install(*CODEX)
+        unlisted = self.add_unlisted_records()
+        self.change_dist()
+
+        result = self.run_script("install.sh")
+
+        self.assert_ok(result)
+        self.assertIn(f"updated: ~/{self.DEV}", result.stdout)
+        records = self.records()
+        self.assertNotIn(self.LINKED, records)
+        self.assertEqual(records[self.KEPT], unlisted[self.KEPT])
+        self.assertEqual(set(records), set(CODEX_COPIED) | {self.KEPT})
+        # Only the record is dropped: the symlink and its target are the user's.
+        self.assertEqual(os.readlink(self.home / self.LINKED), str(self.tmp / "elsewhere.toml"))
 
     def test_current_copy_without_its_record_is_adopted(self) -> None:
         # An interrupted run can leave a current copy behind before its checksum is recorded.

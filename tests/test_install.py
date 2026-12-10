@@ -853,8 +853,10 @@ class RetiredCopyGroupingTests(InstallerTestCase):
 
     def test_a_link_removed_by_one_entry_silences_the_kept_copy_of_the_other(self) -> None:
         # A link at a recorded copy's path: the entry of its source removes it; the other entry would classify the
-        # path as a modified copy (kept-copy) and is silent. Its record survives that run and the next run drops it
-        # (forget-copy, silent). forget-copy never meets remove: it needs the path absent, remove needs a link there.
+        # path as a modified copy (kept-copy) and is silent. Its record survives an install (which removes the retired
+        # link before it rewrites any record) and the next run drops it (forget-copy, silent); an uninstall drops it at
+        # once, because forgetting the managed copies rewrites the record while the path is still a link (issue #69).
+        # forget-copy never meets remove: it needs the path absent, remove needs a link there.
         for source in self.SOURCES:
             for script in ("install.sh", "uninstall.sh"):
                 with self.subTest(source=source, script=script):
@@ -881,11 +883,12 @@ class RetiredCopyGroupingTests(InstallerTestCase):
                     self.assertIn(f"removed retired link: ~/{self.GROUPED}", result.stdout)
                     self.assertNotIn("kept retired copy", result.stdout)
                     self.assertIn("1 retired removed", result.stdout)
-                    self.assertTrue(self.recorded(), "the silenced entry leaves the record for the next run")
 
                     if script == "install.sh":
+                        self.assertTrue(self.recorded(), "the silenced entry leaves the record for the next run")
                         follow_up = self.run_codex(script)
                     else:
+                        self.assertFalse(self.recorded(), "a record of a link is dropped at the next rewrite")
                         # Uninstall forgot the codex target; the next codex run is an install.
                         follow_up = self.run_codex("install.sh")
 
