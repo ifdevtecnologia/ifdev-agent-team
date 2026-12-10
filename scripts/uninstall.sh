@@ -185,17 +185,24 @@ apply_uninstall() {
     # Once removed or kept, a copy is no longer the toolkit's: a later install backs it up.
     case "${PLAN[$i]}" in
       remove | modified | foreign | absent)
-        if [[ "$DRY_RUN" -eq 0 ]] && is_copied_destination "$destination_rel" &&
-          [[ -n "$(recorded_checksum "$destination_rel")" ]]; then
-          write_copy_record "$destination_rel" ""
+        if is_copied_destination "$destination_rel" && [[ -n "$(recorded_checksum "$destination_rel")" ]]; then
+          if [[ "$DRY_RUN" -eq 0 ]]; then
+            write_copy_record "$destination_rel" ""
+          else
+            log "would forget the copy record: ~/$destination_rel"
+          fi
         fi
         ;;
     esac
     i=$((i + 1))
   done
-  if [[ "$DRY_RUN" -eq 0 ]] && list_contains "$SELECTED_TARGETS" codex && copy_records_need_pruning; then
-    # Records nothing new: the rewrite alone drops the malformed lines.
-    write_copy_record "" ""
+  if list_contains "$SELECTED_TARGETS" codex && copy_records_need_pruning; then
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+      # Records nothing new: the rewrite alone drops the malformed and symlinked lines.
+      write_copy_record "" ""
+    else
+      log "would drop the copy records that are malformed or no longer name a copy: ~/$COPIES_FILE_REL"
+    fi
   fi
   apply_retired "$DRY_RUN"
   [[ "$DRY_RUN" -eq 1 ]] || log "done: $removed removed, $RETIRED_REMOVED retired removed"

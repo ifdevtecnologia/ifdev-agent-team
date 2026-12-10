@@ -143,6 +143,18 @@ Lint and coverage notes:
 - **Ruff** runs `ruff check` with the rules in `ruff.toml` (pycodestyle errors, Pyflakes, import order, bugbear and pyupgrade for Python 3.9). Line length (E501) and `ruff format` are not enforced: the formatter would rewrap most files.
 - **Coverage** (`.coveragerc`) measures `scripts/`, `benchmark/`, `process-metrics/`, `second-ai/` and `settings/` with branch coverage and repository-relative paths. It also measures the Python scripts that the tests start as subprocesses (`patch = subprocess`): those inheriting the environment directly, and those started with a minimal environment (`PATH` and `HOME`), which receive only coverage's own `COVERAGE_PROCESS_CONFIG` through `coverage_env()` in `tests/subprocess_coverage.py`, and only under `coverage run`, so a plain test run is unchanged. The validator and installer tests run copies of `scripts/` in temporary fixtures; `[paths]` maps those copies back to `scripts/` when the data is combined. The upgrade tests' clones of other commits and the shell scripts are not measured. No minimum percentage is enforced yet.
 
+### Bash 3.2 and macOS
+
+CI runs only on Linux (`ubuntu-latest`), with a current Bash and GNU utilities, so the Bash 3.2 compatibility of the scripts, the BSD utilities of macOS and its `shasum` (the scripts try `shasum` before `sha256sum`) are not exercised there. Verify them by hand on a Mac before merging a change to `scripts/` that touches the Codex agent copies or their checksums, and say so in the pull request. The tests start the scripts with the first `bash` on `PATH`, so put the system Bash 3.2 first:
+
+```bash
+/bin/bash --version | head -n 1                 # GNU bash, version 3.2.x
+command -v shasum                               # /usr/bin/shasum
+bash32=$(mktemp -d) && ln -s /bin/bash "$bash32/bash"
+PATH="$bash32:$PATH" python3 -m unittest discover -s tests -p 'test_codex_target.py' -v   # copies and checksums
+PATH="$bash32:$PATH" python3 -m unittest discover -s tests -v                             # the whole suite
+```
+
 ### SonarQube Cloud
 
 The `sonar` job runs its steps only when the `SONAR_TOKEN` secret exists, so pull requests from forks (which do not receive the repository's secrets) and repositories without the secret skip the analysis and stay green. It runs in its own job, after `validate`, so the token never shares a runner with the repository's tests and scripts: it only checks out the sources, downloads the coverage report and runs the scanner. `sonar-project.properties` holds the organization and project keys, the analyzed directories (`scripts`, `targets`, `benchmark`, `process-metrics`, `second-ai`, tests in `tests`) and the coverage report path. One-time setup by the repository owner:

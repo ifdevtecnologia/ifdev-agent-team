@@ -264,6 +264,9 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   longer starts them. A reviewer takes only the name, description and read-only flag of its role,
   and the validator refuses any other frontmatter key in a read-only Claude agent and a permission
   mode, hooks or MCP servers in a neutral agent.
+- `docs/development.md` explains how to check the scripts by hand on macOS, with the system Bash
+  3.2 and `shasum`, before merging a change to the Codex agent copies or their checksums: CI runs
+  only on Linux.
 
 ### Changed
 - The `reviewer`, the specialized reviewers and the `architecture-reviewer`, `designer`,
@@ -406,6 +409,18 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
   only you correct it, by hand, because the toolkit never changes that file. See
   `docs/second-ai.md` and decision record 0009.
+
+### Fixed
+- A record of `~/.ifdev-ai-tools/copies` whose Codex agent copy you replaced with a symbolic link is
+  now dropped the next time the installer or the uninstaller rewrites that file, so it no longer
+  stays recorded as the toolkit's copy. Uninstalling the `codex` target rewrites the file for such
+  a record too.
+- `uninstall.sh --dry-run` now also lists the cleanup of `~/.ifdev-ai-tools/copies`: each record
+  of a managed Codex agent copy it would forget (`would forget the copy record: …`) and the
+  malformed records, or records of copies replaced by a symbolic link, it would drop. Records of
+  retired copies are still dropped without being listed. It still changes nothing.
+- `docs/installation.md` now names adopted Codex agent copies as the installer reports them,
+  `adopted:` (`would adopt:` in a dry run), instead of "unchanged".
 
 ### Upgrade
 1. `git pull`, then rerun `./scripts/install.sh` (it is idempotent) to link the new
