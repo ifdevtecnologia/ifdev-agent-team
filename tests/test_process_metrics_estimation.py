@@ -21,6 +21,7 @@ from test_process_metrics import (
     PAIRED_REVIEWERS,
     REFERENCE,
     REPO_ROOT,
+    RETIRED_ROLES,
     ROLES,
     SCHEMA,
     SKILL,
@@ -101,7 +102,8 @@ class AgentPointerTest(unittest.TestCase):
     def test_each_estimator_points_to_the_estimation_mode(self) -> None:
         self.assertEqual(VOTE_ONLY, {"architect"})
 
-        for role in sorted(VOTERS - PAIRED_REVIEWERS):
+        # Issue #157: the retired reviewers keep their records but have no agent left to point.
+        for role in sorted(VOTERS - PAIRED_REVIEWERS - RETIRED_ROLES):
             expected = ESTIMATOR_POINTER + (DEV_POINTER if role in DEV_ROLES else "")
 
             if role in VOTE_ONLY:
@@ -130,8 +132,10 @@ class AgentPointerTest(unittest.TestCase):
                 self.assertNotIn("git status --porcelain", text)
 
         self.assertEqual(VOTERS & PACKAGE_ROLES, set())
-        # A paired reviewer has no source of its own: its pointer comes from the review part (decision record 0011).
-        self.assertEqual((VOTERS | PACKAGE_ROLES) - AGENTS, {"dev-reviewer"})
+        # A paired reviewer has no source of its own: its pointer comes from the review part (decision record 0011); the
+        # retired reviewers (issue #157) have none at all.
+        self.assertEqual(RETIRED_ROLES & AGENTS, set())
+        self.assertEqual((VOTERS | PACKAGE_ROLES) - AGENTS - RETIRED_ROLES, {"dev-reviewer"})
 
     def test_mode_package_and_step_are_defined_once_in_the_guide(self) -> None:
         listed = sorted(path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / "core").rglob("*.md"))

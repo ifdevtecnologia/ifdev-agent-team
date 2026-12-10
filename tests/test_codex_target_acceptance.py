@@ -34,7 +34,15 @@ from test_codex_target import (
     SHARED_ADAPTER,
     CodexTestCase,
 )
-from test_install import ADDED_SINCE_0004, MANAGED, PRE_0004_COMMIT, SETTINGS_JSON, TARGETS_STATE, snapshot
+from test_install import (
+    ADDED_SINCE_0004,
+    MANAGED,
+    PRE_0004_COMMIT,
+    RETIRED_LEGACY,
+    SETTINGS_JSON,
+    TARGETS_STATE,
+    snapshot,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -102,7 +110,7 @@ class InstalledCodexAgentTests(CodexTestCase):
                 else:
                     self.assertNotIn(READ_ONLY_NOTICE, instructions, role)
         # The reviewers are read-only and the writers are not: the split is not vacuous.
-        self.assertIn("reviewer", read_only_roles)
+        self.assertIn("dev-reviewer", read_only_roles)
         self.assertNotIn("dev", read_only_roles)
         self.assertNotIn("qa", read_only_roles)
 
@@ -124,21 +132,21 @@ class CodexBackupTests(CodexTestCase):
         self.assertIn(str(backup), result.stdout)
 
     def test_user_agent_and_skill_at_managed_paths_are_backed_up_and_survive_uninstall(self) -> None:
-        self.write_home(".codex/agents/reviewer.toml", 'name = "my-reviewer"\n')
+        self.write_home(".codex/agents/dev-reviewer.toml", 'name = "my-reviewer"\n')
         self.write_home(".agents/skills/web-dev/SKILL.md", "# my web-dev\n")
 
         result = self.install(*CODEX)
 
         self.assertIn("2 backed up", result.stdout)
         [backup] = self.backup_dirs()
-        self.assertEqual((backup / ".codex/agents/reviewer.toml").read_text(), 'name = "my-reviewer"\n')
+        self.assertEqual((backup / ".codex/agents/dev-reviewer.toml").read_text(), 'name = "my-reviewer"\n')
         self.assertEqual((backup / ".agents/skills/web-dev/SKILL.md").read_text(), "# my web-dev\n")
         self.assertEqual(os.readlink(self.home / ".agents/skills/web-dev"), str(self.repo_real / "core/skills/web-dev"))
 
         self.assert_ok(self.run_script("uninstall.sh"))
 
         self.assertEqual(self.links(), {})
-        self.assertEqual((backup / ".codex/agents/reviewer.toml").read_text(), 'name = "my-reviewer"\n')
+        self.assertEqual((backup / ".codex/agents/dev-reviewer.toml").read_text(), 'name = "my-reviewer"\n')
         self.assertEqual((backup / ".agents/skills/web-dev/SKILL.md").read_text(), "# my web-dev\n")
 
     def test_claude_and_codex_user_files_survive_co_install_and_uninstall_of_both(self) -> None:
@@ -162,13 +170,14 @@ class CodexBackupTests(CodexTestCase):
 
 
 class ClaudeTargetUnchangedTests(CodexTestCase):
-    def test_claude_target_installs_exactly_its_55_destinations_and_no_codex_item(self) -> None:
-        self.assertEqual(len(MANAGED), 55)
+    def test_claude_target_installs_exactly_its_48_destinations_and_no_codex_item(self) -> None:
+        # Issue #157: seven fewer agents once the reviewer family is retired.
+        self.assertEqual(len(MANAGED), 48)
 
         result = self.install("--target", "claude")
 
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn("55 linked", result.stdout)
+        self.assertIn("48 linked", result.stdout)
         for rel in CODEX_ONLY:
             self.assert_absent(self.home / rel)
         self.assert_absent(self.home / ".agents")
@@ -264,13 +273,19 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         settings = {".config": ("dir",), ".config/ifdev-agent-team": ("dir",),
                     ".config/ifdev-agent-team/config.md": ("file", (self.repo / "config.example.md").read_bytes())}
 
+        # Issue #157: the links of the retired reviewers (to their dist/ sources then) are removed.
+        retired = set(RETIRED_LEGACY)
+        self.assertLessEqual(retired, set(before))
+
         result = self.run_script("install.sh")
 
         self.assert_ok(result)
-        self.assertIn(f"{len(added)} linked, 0 copied, 0 backed up, {len(MANAGED) - len(added)} unchanged", result.stdout)
+        self.assertIn(f"{len(added)} linked, 0 copied, 0 backed up, {len(MANAGED) - len(added)} unchanged, "
+                      f"{len(retired)} retired removed", result.stdout)
         self.assertEqual(
             {rel: value for rel, value in snapshot(self.home).items() if not rel.startswith(".ifdev-ai-tools/backups")},
-            {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups")}, **parents, **settings, **added},
+            {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups") and rel not in retired},
+             **parents, **settings, **added},
         )
         self.assert_no_codex_only_items()
         self.assertEqual(self.state(), "claude\n")

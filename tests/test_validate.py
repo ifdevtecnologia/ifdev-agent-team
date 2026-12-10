@@ -189,21 +189,16 @@ def definition(name: str) -> str:
 class FrontmatterTests(ValidatorTestCase):
     def test_read_only_agents_must_block_write_and_edit(self) -> None:
         self.replace("dist/claude/agents/debugger.md", "disallowedTools: Write, Edit", "disallowedTools: Write")
-        self.replace("dist/claude/agents/reviewer.md", "tools: Read, Glob, Grep, Bash", "tools: Read, Glob, Grep, Bash, Edit")
+        self.replace("dist/claude/agents/ux-reviewer.md", "tools: Read, Glob, Grep, Bash", "tools: Read, Glob, Grep, Bash, Edit")
         output = self.assert_fails_with()
         self.assert_reported(output, "dist/claude/agents/debugger.md", "read-only agent must list 'Edit' in disallowedTools")
-        self.assert_reported(output, "dist/claude/agents/reviewer.md", "read-only agent must not allow 'Edit'")
+        self.assert_reported(output, "dist/claude/agents/ux-reviewer.md", "read-only agent must not allow 'Edit'")
 
+    # The read-only roles with a source of their own; the paired reviewers are checked by ReviewPairValidatorTests.
     NEW_READ_ONLY_AGENTS = (
         "dist/claude/agents/analyst.md",
         "dist/claude/agents/architect.md",
-        "dist/claude/agents/architecture-reviewer.md",
         "dist/claude/agents/ux-reviewer.md",
-        "dist/claude/agents/security-reviewer.md",
-        "dist/claude/agents/privacy-reviewer.md",
-        "dist/claude/agents/db-reviewer.md",
-        "dist/claude/agents/performance-reviewer.md",
-        "dist/claude/agents/api-reviewer.md",
         "dist/claude/agents/debugger.md",
     )
 
@@ -299,11 +294,11 @@ class FrontmatterTests(ValidatorTestCase):
         self.assertEqual(output.count("ERROR "), 1, output)
 
     def test_read_only_roles_must_stay_read_only_in_core(self) -> None:
-        self.replace("core/agents/reviewer.md", "read_only: true", "read_only: false")
+        self.replace("core/agents/ux-reviewer.md", "read_only: true", "read_only: false")
         self.build()
         output = self.assert_fails_with()
-        self.assert_reported(output, "core/agents/reviewer.md", "read-only role must set 'read_only: true'")
-        self.assert_reported(output, "dist/claude/agents/reviewer.md", "read-only agent must not allow 'Write'")
+        self.assert_reported(output, "core/agents/ux-reviewer.md", "read-only role must set 'read_only: true'")
+        self.assert_reported(output, "dist/claude/agents/ux-reviewer.md", "read-only agent must not allow 'Write'")
 
     def test_any_agent_marked_read_only_is_checked_in_dist(self) -> None:
         # tech-writer: a writer role without an addendum or extra tools, which a read-only role cannot have.
@@ -328,11 +323,11 @@ class FrontmatterTests(ValidatorTestCase):
         # Issue #112 (AC13): a phase's model and effort come only from the toolkit settings.
         self.replace("core/agents/dev.md", "read_only: false", "read_only: false\nmodel: sonnet")
         self.replace("core/agents/qa.md", "read_only: false", "read_only: false\neffort: high")
-        self.replace("dist/claude/agents/reviewer.md", "\n---\n", "\nmodel: opus\neffort: low\n---\n")
+        self.replace("dist/claude/agents/ux-reviewer.md", "\n---\n", "\nmodel: opus\neffort: low\n---\n")
         output = self.assert_fails_with()
 
         for rel, key in (("core/agents/dev.md", "model"), ("core/agents/qa.md", "effort"),
-                         ("dist/claude/agents/reviewer.md", "model"), ("dist/claude/agents/reviewer.md", "effort")):
+                         ("dist/claude/agents/ux-reviewer.md", "model"), ("dist/claude/agents/ux-reviewer.md", "effort")):
             with self.subTest(rel=rel, key=key):
                 self.assert_reported(output, rel, f"agent key '{key}' does not belong in an agent file (the toolkit settings choose it)")
 
@@ -353,13 +348,13 @@ class FrontmatterTests(ValidatorTestCase):
     def test_name_mismatch_missing_description_and_duplicate_key_fail(self) -> None:
         self.replace("core/skills/work-session/SKILL.md", "name: work-session", "name: other-session")
         self.replace("core/skills/verify-changes/SKILL.md", "description:", "summary:")
-        self.replace("core/agents/reviewer.md", "read_only:", "name: reviewer\nread_only:")
+        self.replace("core/agents/ux-reviewer.md", "read_only:", "name: ux-reviewer\nread_only:")
         output = self.assert_fails_with()
         self.assert_reported(output, "core/skills/work-session/SKILL.md", "name 'other-session' must match 'work-session'")
         self.assert_reported(
             output, "core/skills/verify-changes/SKILL.md", "frontmatter 'description' must be a non-empty string"
         )
-        self.assert_reported(output, "core/agents/reviewer.md", "duplicate frontmatter key 'name'")
+        self.assert_reported(output, "core/agents/ux-reviewer.md", "duplicate frontmatter key 'name'")
 
     def test_invalid_yaml_frontmatter_fails(self) -> None:
         self.write("core/agents/bad-quote.md", '---\nname: bad-quote\ndescription: "unclosed\n---\n')
@@ -385,14 +380,14 @@ class FrontmatterTests(ValidatorTestCase):
         self.assert_reported(output, "core/agents/sequence.md", "frontmatter must be a YAML mapping")
 
     def test_duplicate_definition_names_fail(self) -> None:
-        self.write("core/agents/copy-reviewer.md", definition("reviewer"))
+        self.write("core/agents/copy-reviewer.md", definition("ux-reviewer"))
         self.write("core/skills/alpha/SKILL.md", definition("alpha"))
         self.write("core/skills/copy-alpha/SKILL.md", definition("alpha"))
         output = self.assert_fails_with(
-            "duplicate core agent name 'reviewer'",
+            "duplicate core agent name 'ux-reviewer'",
             "duplicate skill name 'alpha'",
         )
-        self.assert_reported(output, "core/agents/copy-reviewer.md", "name 'reviewer' must match 'copy-reviewer'")
+        self.assert_reported(output, "core/agents/copy-reviewer.md", "name 'ux-reviewer' must match 'copy-reviewer'")
 
     def test_multiline_and_typed_yaml_frontmatter_passes(self) -> None:
         self.write(
@@ -529,7 +524,7 @@ class ManagedItemsTests(ValidatorTestCase):
     NOTIFY_ITEM = '"targets/codex/notify/agent-notify-codex.sh|.codex/notify/agent-notify-codex.sh|claude,codex"'
 
     def test_required_agents_must_be_managed(self) -> None:
-        for agent in ("analyst", "architect", "architecture-reviewer", "ux", "designer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "dev", "devops", "tech-writer", "po", "debugger", "api-reviewer", "metrics-analyst"):
+        for agent in ("analyst", "architect", "architect-reviewer", "ux", "designer", "dev", "dev-reviewer", "devops", "tech-writer", "po", "debugger", "metrics-analyst", "qa"):
             with self.subTest(agent=agent):
                 item = f'  "dist/claude/agents/{agent}.md|.claude/agents/{agent}.md|claude"\n'
                 original = (self.root / self.COMMON).read_text(encoding="utf-8")
@@ -603,10 +598,10 @@ class ManagedItemsTests(ValidatorTestCase):
         self.assert_passes()
 
     def test_retired_destination_colliding_with_managed_destination_fails(self) -> None:
-        self.replace(self.COMMON, self.RETIRED_ITEM, '"claude/agents/old-reviewer.md|.claude/agents/reviewer.md"')
+        self.replace(self.COMMON, self.RETIRED_ITEM, '"claude/agents/old-reviewer.md|.claude/agents/dev-reviewer.md"')
         output = self.assert_fails_with()
         self.assert_reported(
-            output, self.COMMON, "retired destination '.claude/agents/reviewer.md' collides with a managed destination"
+            output, self.COMMON, "retired destination '.claude/agents/dev-reviewer.md' collides with a managed destination"
         )
 
     def test_malformed_retired_entry_and_missing_array_fail(self) -> None:
@@ -652,7 +647,7 @@ class ToolNeutralCoreTests(ValidatorTestCase):
             "core/instructions.md": ("Apply `~/.claude/rules/testing.md`.", "tool home path '~/.claude'"),
             "core/rules/testing.md": ("See ~/.codex/AGENTS.md.", "tool home path '~/.codex'"),
             "core/agents/dev.md": ("Rules in `~/.cursor` apply.", "tool home path '~/.cursor'"),
-            "core/agents/reviewer.md": ("Run `ls $HOME/.claude/agents`.", "tool home path '$HOME/.claude'"),
+            "core/agents/ux-reviewer.md": ("Run `ls $HOME/.claude/agents`.", "tool home path '$HOME/.claude'"),
             "core/skills/safe-refactor/SKILL.md": ('Use "${HOME}/.codex/notify".', "tool home path '${HOME}/.codex'"),
             "core/rules/git-workflow.md": ("Check ${HOME}/.cursor.", "tool home path '${HOME}/.cursor'"),
             "core/skills/work-session/SKILL.md": ("Input: `$ARGUMENTS`.", "$ARGUMENTS placeholder '$ARGUMENTS'"),
@@ -1062,7 +1057,7 @@ class MovedAndTargetItemsTests(ValidatorTestCase):
 
 class CodexTargetTests(ValidatorTestCase):
     COMMON = "scripts/lib/common.sh"
-    AGENT = "dist/codex/agents/reviewer.toml"
+    AGENT = "dist/codex/agents/ux-reviewer.toml"
     POLICY = "core/skills/work-session/agents/openai.yaml"
 
     def test_codex_files_are_required(self) -> None:
@@ -1100,12 +1095,12 @@ class CodexTargetTests(ValidatorTestCase):
 
     @unittest.skipIf(sys.version_info < (3, 11), "tomllib needs Python 3.11+")
     def test_codex_agent_name_description_and_read_only_notice_are_checked(self) -> None:
-        self.replace(self.AGENT, 'name = "reviewer"', 'name = "other"')
+        self.replace(self.AGENT, 'name = "ux-reviewer"', 'name = "other"')
         self.replace(self.AGENT, 'description = "Senior', 'description = "Junior')
         self.replace(self.AGENT, "This role is read-only, and Codex does not enforce it", "This role")
         output = self.assert_fails_with()
-        self.assert_reported(output, self.AGENT, "Codex agent name must be 'reviewer'")
-        self.assert_reported(output, self.AGENT, "Codex agent description must match core/agents/reviewer.md")
+        self.assert_reported(output, self.AGENT, "Codex agent name must be 'ux-reviewer'")
+        self.assert_reported(output, self.AGENT, "Codex agent description must match core/agents/ux-reviewer.md")
         self.assert_reported(output, self.AGENT, "read-only Codex agent must carry the read-only notice in developer_instructions")
 
     def test_codex_agents_must_be_managed_for_the_codex_target(self) -> None:
@@ -1183,7 +1178,7 @@ class RoleAddendumAndInstrumentTests(ValidatorTestCase):
         self.assert_reported(output, "targets/codex/agents/notes.txt", "role addendum must be targets/<tool>/agents/<role>.md for a team role")
 
     def test_an_addendum_for_a_read_only_role_or_a_reviewer_is_refused(self) -> None:
-        for role in ("analyst", "reviewer", "security-reviewer"):
+        for role in ("analyst", "ux-reviewer", "debugger"):
             with self.subTest(role=role):
                 # These sources are read-only, so the generator refuses to build with the addendum (finding E).
                 self.write(f"targets/codex/agents/{role}.md", "Synthetic addendum.\n")
@@ -1272,10 +1267,10 @@ class DelegatedSkillTests(ValidatorTestCase):
         for skill in ("verify-changes", "work-session", "second-ai"):
             with self.subTest(skill=skill):
                 self.setUp()
-                self.append("core/agents/reviewer.md", f"\nThe `{skill}` skill applies.\n")
+                self.append("core/agents/ux-reviewer.md", f"\nThe `{skill}` skill applies.\n")
                 self.build()
                 output = self.assert_fails_with()
-                self.assert_reported(output, "core/agents/reviewer.md", self.REFUSED.format(skill))
+                self.assert_reported(output, "core/agents/ux-reviewer.md", self.REFUSED.format(skill))
 
     def test_a_skill_that_gains_references_fails_the_delegated_role_citing_it(self) -> None:
         self.write("core/skills/web-dev/references/notes.md", "# Synthetic notes\n")
@@ -1340,14 +1335,15 @@ class DelegatedSkillTests(ValidatorTestCase):
     def test_a_skill_named_outside_the_citation_form_fails(self) -> None:
         # The form a role run would silently not send; a backticked name that is not a skill is not concerned.
         message = 'a role another AI may run must name the \'{}\' skill only as "the `{}` skill"'
-        self.replace("core/agents/reviewer.md", "use that skill as that stack's checklist: the `flutter-dev` skill, ",
-                     "use that skill (`flutter-dev`) as that stack's checklist: ")
-        self.append("core/agents/db-reviewer.md", "\nSee the `supabase-dev` or `web-dev` skill and `not-a-skill`.\n")
+        # The `dev`'s Knowledge reaches the `dev-reviewer`, a role another AI may run, so its source is reported.
+        self.replace("core/agents/dev.md", "when the change touches their stack: the `flutter-dev` skill, ",
+                     "when the change touches their stack: `flutter-dev`, ")
+        self.append("core/agents/ux-reviewer.md", "\nSee the `supabase-dev` or `web-dev` skill and `not-a-skill`.\n")
         self.build()
         output = self.assert_fails_with()
-        self.assert_reported(output, "core/agents/reviewer.md", message.format("flutter-dev", "flutter-dev"))
-        self.assert_reported(output, "core/agents/db-reviewer.md", message.format("supabase-dev", "supabase-dev"))
-        self.assert_reported(output, "core/agents/db-reviewer.md", message.format("web-dev", "web-dev"))
+        self.assert_reported(output, "core/agents/dev.md", message.format("flutter-dev", "flutter-dev"))
+        self.assert_reported(output, "core/agents/ux-reviewer.md", message.format("supabase-dev", "supabase-dev"))
+        self.assert_reported(output, "core/agents/ux-reviewer.md", message.format("web-dev", "web-dev"))
         self.assertNotIn("not-a-skill", output)
 
     def test_the_validator_leaves_sys_path_unchanged(self) -> None:

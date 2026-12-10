@@ -41,16 +41,9 @@ SOURCE_ROLES = (
     "po",
     "analyst",
     "architect",
-    "architecture-reviewer",
     "ux",
     "designer",
-    "reviewer",
     "ux-reviewer",
-    "security-reviewer",
-    "privacy-reviewer",
-    "db-reviewer",
-    "performance-reviewer",
-    "api-reviewer",
     "debugger",
     "dev",
     "devops",
@@ -329,21 +322,14 @@ RESERVED_SKILL_NAMES = frozenset({"code-review", "security-review"})
 MANAGED_SKILL_DESTINATION = re.compile(r"^\.(?:claude|agents)/skills/([^/]+)$")
 
 NAME_FORMAT = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-# Read-only roles of the Analyst -> Dev -> Reviewer -> QA team, including the specialized reviewers
-# (QA writes acceptance tests, so it is not one of them): their neutral source must set
+# Read-only roles of the Analyst -> Dev -> Reviewer -> QA team with a source of their own (QA writes acceptance tests,
+# so it is not one of them; the paired reviewers are read-only through their pair): their neutral source must set
 # `read_only: true`, and every generated Claude agent of a read-only role must block Write and
 # Edit and never list them as allowed tools.
 READ_ONLY_ROLES = (
     "analyst",
     "architect",
-    "architecture-reviewer",
-    "reviewer",
     "ux-reviewer",
-    "security-reviewer",
-    "privacy-reviewer",
-    "db-reviewer",
-    "performance-reviewer",
-    "api-reviewer",
     "debugger",
 )
 WRITE_TOOLS = ("Write", "Edit")

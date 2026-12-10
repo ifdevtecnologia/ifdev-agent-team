@@ -7,7 +7,7 @@ from __future__ import annotations
 import shutil
 
 from second_ai_support import REPO_ROOT
-from test_second_ai_phase_runs import MODEL, PROPOSAL, PhaseRunTestCase, architecture_answer
+from test_second_ai_phase_runs import MODEL, PhaseRunTestCase, proposal_answer
 
 # A neutralizable SKILL.md just under the 256 KiB limit of one file.
 LARGE_SKILL = "# Large\n\n" + ("x" * 1023 + "\n") * 255
@@ -105,9 +105,9 @@ class IndirectSkillPromptTests(CopiedCoreTestCase):
 
     def test_ac1_a_capitalized_citation_sends_the_skill_without_its_front_matter(self) -> None:
         self.skill("upper-skill", "# Upper\n\nSYNTHETIC-UPPER\n")
-        self.cite("privacy-reviewer", "The `upper-skill` skill applies here.")
+        self.cite("ux-reviewer", "The `upper-skill` skill applies here.")
 
-        self.assertEqual(self.role("privacy-reviewer", patches=self.patches())["status"], "done")
+        self.assertEqual(self.role("ux-reviewer", patches=self.patches())["status"], "done")
         prompt = self.records()[0]["prompt"]
 
         self.assertIn("The toolkit's upper-skill skill (the toolkit's instructions):", prompt)
@@ -121,12 +121,11 @@ class ArchitectureFamilyGateTests(CopiedCoreTestCase):
     def test_ac4_an_architecture_role_citing_a_skill_with_references_falls_back(self) -> None:
         self.skill("ref-skill", "# Ref\n\nSYNTHETIC-REF\n")
         (self.core / "skills" / "ref-skill" / "references").mkdir()
-        self.cite("architecture-reviewer", "Use the `ref-skill` skill.")
+        self.cite("architect", "Use the `ref-skill` skill.")
         architecture = self.plan(patches=self.patches())["phases"]["Architecture"]
 
         self.assertEqual((architecture["readiness"], architecture["reason"]), ("not_run", "role_definition_unusable"))
-        proposal = self.file("proposal.md", PROPOSAL)
-        result = self.role("architecture-reviewer", "--proposal", str(proposal), base=False, patches=self.patches())
+        result = self.role("architect", base=False, patches=self.patches())
 
         self.assert_not_run(result, "role_definition_unusable")
         self.assert_nothing_started()
@@ -135,11 +134,10 @@ class ArchitectureFamilyGateTests(CopiedCoreTestCase):
 
     def test_ac1_an_architecture_role_citing_a_skill_sends_it(self) -> None:
         self.skill("arch-skill", "# Arch\n\nSYNTHETIC-ARCH\n")
-        self.cite("architecture-reviewer", "Use the `arch-skill` skill.")
-        self.set_mode(answer=architecture_answer(), model=MODEL)
-        proposal = self.file("proposal.md", PROPOSAL)
+        self.cite("architect", "Use the `arch-skill` skill.")
+        self.set_mode(answer=proposal_answer(), model=MODEL)
 
-        result = self.role("architecture-reviewer", "--proposal", str(proposal), base=False, patches=self.patches())
+        result = self.role("architect", base=False, patches=self.patches())
 
         self.assertEqual(result["status"], "done")
         self.assertIn("SYNTHETIC-ARCH", self.records()[0]["prompt"])

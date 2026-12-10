@@ -13,11 +13,10 @@ from ts_schema import AUTO_EFFORT, KNOWN_AIS, RUN_PHASE, AIReference
 # The roles each phase starts, in the order of the team (every agent of the toolkit in exactly one phase).
 PHASE_ROLES = {
     "Analysis": ("po", "metrics-analyst", "analyst"),
-    "Architecture": ("architect", "architect-reviewer", "architecture-reviewer"),
+    "Architecture": ("architect", "architect-reviewer"),
     "Design": ("ux", "designer"),
     "Implementation": ("debugger", "dev", "devops", "tech-writer"),
-    "Review": ("dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
-               "db-reviewer", "performance-reviewer"),
+    "Review": ("dev-reviewer", "ux-reviewer"),
     "Testing": ("qa",),
 }
 # Every reason of a phase that is `not_supported` (docs/second-ai.md lists them).

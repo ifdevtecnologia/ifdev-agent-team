@@ -98,20 +98,15 @@ PACKAGE_POINTER = (
     "When the prompt starts with `issue <repo>#<n> phase=execute`, give each story selected for implementation the"
     " estimation package of the `process-metrics` skill, never minutes, cost or tokens."
 )
+# The pointers of the agents still generated: the reviewers issue #157 retired had one too, and no file to compare now.
 POINTERS = {
     "analyst": (PACKAGE_POINTER, "How to work"),
-    "api-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
     # Issue #112: the architect votes the story points.
     "architect": (ARCHITECT_POINTER, "How to work"),
-    "db-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
     "dev": (DEV_POINTER, "How to work"),
     "devops": (DEV_POINTER, "How to work"),
-    "performance-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
     "po": (PACKAGE_POINTER, "How to work"),
-    "privacy-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
     "qa": (ESTIMATOR_POINTER, "What to do"),
-    "reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
-    "security-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
     "ux-reviewer": (ESTIMATOR_POINTER, "What to evaluate"),
 }
 # One-off sentences, applied before NEUTRAL_WORDING; each must occur exactly once in its file.
@@ -159,32 +154,6 @@ ONE_OFF_WORDING = {
         (
             "`process-metrics` (process records on the task's issue) and",
             "`process-metrics` (process records on the task's issue), `second-ai` (second review by another AI) and",
-        ),
-    ),
-    "agents/db-reviewer.md": (
-        (
-            "read `~/.claude/skills/supabase-dev/SKILL.md` or `~/.claude/skills/java-spring-dev/SKILL.md`",
-            "use the `supabase-dev` or `java-spring-dev` skill",
-        ),
-        # Issue #146: each skill in the citation form a role run by another AI sends.
-        ("use the `supabase-dev` or `java-spring-dev` skill", "use the `supabase-dev` skill or the `java-spring-dev` skill"),
-    ),
-    "agents/reviewer.md": (
-        # Issue #146: each skill in the citation form a role run by another AI sends.
-        (
-            " (`flutter-dev`, `web-dev`, `supabase-dev`, `java-spring-dev`) as that stack's checklist.",
-            " as that stack's checklist: the `flutter-dev` skill, the `web-dev` skill, the `supabase-dev` skill or the `java-spring-dev` skill.",
-        ),
-    ),
-    "agents/security-reviewer.md": (
-        # Issue #146: each skill in the citation form a role run by another AI sends.
-        (
-            " (`flutter-dev`, `web-dev`, `supabase-dev`, `java-spring-dev`) for that stack's pitfalls.",
-            " for that stack's pitfalls: the `flutter-dev` skill, the `web-dev` skill, the `supabase-dev` skill or the `java-spring-dev` skill.",
-        ),
-        (
-            "If the project provides a specialized security or access reviewer in `.claude/agents/`,",
-            "If the project's instructions provide a specialized security or access reviewer,",
         ),
     ),
 }
@@ -419,9 +388,12 @@ FRONTMATTER_WORDING = {
         ("tools: Read, Glob, Grep, Bash, Write, Edit\n", "tools: Read, Glob, Grep, Bash, Write, Edit, Monitor\n"),
     ),
 }
-# Agents created after decision record 0004, with no old file to compare: each is generated like the others, the
-# reviewers generated from the `dev` and the `architect` (issue #144) included.
-AGENTS_ADDED_SINCE_0004 = {"architecture-reviewer.md", *(f"{name}.md" for name in sorted(GENERATED_REVIEWERS))}
+# Agents created after decision record 0004, with no old file to compare: the reviewers generated from the `dev` and
+# the `architect` (issue #144). The `architecture-reviewer`, also created after it, was retired by issue #157.
+AGENTS_ADDED_SINCE_0004 = {f"{name}.md" for name in sorted(GENERATED_REVIEWERS)}
+# Agents of the pre-0004 commit that issue #157 retired: no longer generated, so no longer compared.
+AGENTS_RETIRED_BY_ISSUE_157 = {"reviewer.md", "security-reviewer.md", "privacy-reviewer.md", "db-reviewer.md",
+                               "performance-reviewer.md", "api-reviewer.md"}
 for _agent, (_pointer, _heading) in POINTERS.items():
     ONE_OFF_WORDING[f"agents/{_agent}.md"] = (
         *ONE_OFF_WORDING.get(f"agents/{_agent}.md", ()),
@@ -510,17 +482,21 @@ ISSUE_144_INSTRUCTIONS = (
      "`analyst`, `architect`, `architect-reviewer`, `architecture-reviewer`, `ux`, `designer`, `debugger`, `dev`, "
      "`dev-reviewer`, `devops`,"),
 )
+# Issue #157: the reviewer family the pairs replaced leaves the agent list.
+ISSUE_157_INSTRUCTIONS = (
+    ("`architect-reviewer`, `architecture-reviewer`, `ux`,", "`architect-reviewer`, `ux`,"),
+    ("`tech-writer`, `reviewer`, `ux-reviewer`, `security-reviewer`, `api-reviewer`, `privacy-reviewer`, `db-reviewer`, "
+     "`performance-reviewer` and `qa`;", "`tech-writer`, `ux-reviewer` and `qa`;"),
+)
 ONE_OFF_WORDING["CLAUDE.md"] = (*ONE_OFF_WORDING["CLAUDE.md"], *ISSUE_141_INSTRUCTIONS, *ISSUE_143_INSTRUCTIONS,
-                             *ISSUE_144_INSTRUCTIONS)
+                             *ISSUE_144_INSTRUCTIONS, *ISSUE_157_INSTRUCTIONS)
 # Issue #143: these agents became lean or gained a Knowledge section, so their bodies are no longer compared with the
 # files before decision record 0004: tests/test_role_knowledge_skills.py checks that every line of each agent before
 # that slice is still in the agent or in the skill it follows, and `build_targets.py --check` (FreshnessTest) that
-# dist/ is generated from core/. Their listed edits must still apply to the old files once each. The
-# architecture-reviewer, added after 0004, never had an old body to compare; it is listed for the same reason.
+# dist/ is generated from core/. Their listed edits must still apply to the old files once each.
 AGENTS_RESTRUCTURED_BY_ISSUE_143 = {
-    "analyst.md", "api-reviewer.md", "architect.md", "architecture-reviewer.md", "db-reviewer.md", "debugger.md",
-    "designer.md", "dev.md", "devops.md", "metrics-analyst.md", "performance-reviewer.md", "po.md",
-    "privacy-reviewer.md", "qa.md", "reviewer.md", "security-reviewer.md", "tech-writer.md", "ux-reviewer.md", "ux.md",
+    "analyst.md", "architect.md", "debugger.md", "designer.md", "dev.md", "devops.md", "metrics-analyst.md", "po.md",
+    "qa.md", "tech-writer.md", "ux-reviewer.md", "ux.md",
     # Issue #144: the generated reviewers have no old body either.
     *(f"{name}.md" for name in sorted(GENERATED_REVIEWERS)),
 }
@@ -563,16 +539,19 @@ class GoldenTest(unittest.TestCase):
             # Shallow clones (the CI checkout) do not contain older commits.
             self.skipTest(f"commit {PRE_0004_COMMIT} is not available in this clone")
         self.old_agents = sorted(Path(rel).name for rel in listing.stdout.split())
+        # Issue #157: the agents still generated.
+        self.kept_agents = sorted(set(self.old_agents) - AGENTS_RETIRED_BY_ISSUE_157)
         self.adapter = (REPO_ROOT / "targets/claude/adapter.md").read_text(encoding="utf-8")
         self.footer = (REPO_ROOT / "targets/claude/agent-footer.md").read_text(encoding="utf-8")
 
     def test_the_same_agents_are_generated(self) -> None:
         generated = sorted(p.name for p in (REPO_ROOT / "dist/claude/agents").iterdir())
-        self.assertEqual(sorted({*self.old_agents, *AGENTS_ADDED_SINCE_0004}), generated)
+        self.assertEqual(sorted({*self.kept_agents, *AGENTS_ADDED_SINCE_0004}), generated)
         self.assertEqual(set(self.old_agents) & AGENTS_ADDED_SINCE_0004, set())
+        self.assertLessEqual(AGENTS_RETIRED_BY_ISSUE_157, set(self.old_agents))
 
     def test_agent_frontmatter_including_tool_lists_is_unchanged(self) -> None:
-        for name in self.old_agents:
+        for name in self.kept_agents:
             with self.subTest(agent=name):
                 old = git_show(PRE_0004_COMMIT, f"claude/agents/{name}").decode("utf-8")
                 new = (REPO_ROOT / f"dist/claude/agents/{name}").read_text(encoding="utf-8")
@@ -583,7 +562,7 @@ class GoldenTest(unittest.TestCase):
         claude_md = (REPO_ROOT / "dist/claude/CLAUDE.md").read_text(encoding="utf-8")
         self.assertTrue(claude_md.startswith(self.adapter.rstrip("\n") + "\n\n"))
         self.assertIn("# Global engineering instructions", claude_md)
-        for name in self.old_agents:
+        for name in self.kept_agents:
             with self.subTest(agent=name):
                 agent = (REPO_ROOT / f"dist/claude/agents/{name}").read_text(encoding="utf-8")
                 self.assertTrue(agent.endswith("\n\n" + self.footer))
@@ -605,7 +584,7 @@ class GoldenTest(unittest.TestCase):
         return text[: -len(suffix)] + "\n"
 
     def test_bodies_differ_from_the_old_files_only_by_the_listed_wording_edits(self) -> None:
-        names = ["CLAUDE.md", *(f"agents/{name}" for name in self.old_agents)]
+        names = ["CLAUDE.md", *(f"agents/{name}" for name in self.kept_agents)]
         # Issue #143: every generated agent is excluded explicitly; only CLAUDE.md keeps the body comparison.
         self.assertEqual(AGENTS_RESTRUCTURED_BY_ISSUE_143, {p.name for p in (REPO_ROOT / "dist/claude/agents").iterdir()})
         unused = {pattern for pattern, _ in NEUTRAL_WORDING}
@@ -1086,10 +1065,10 @@ class RoleAddendumTests(GeneratorTestCase):
                 self.assertNotIn("Monitor tool", path.read_text(encoding="utf-8"))
 
     def test_extra_tools_for_a_read_only_role_are_refused(self) -> None:
-        source = (REPO_ROOT / "core/agents/reviewer.md").read_text(encoding="utf-8")
-        with mock.patch.dict(build_targets.CLAUDE_EXTRA_TOOLS, {"reviewer": ("Monitor",)}):
+        source = (REPO_ROOT / "core/agents/ux-reviewer.md").read_text(encoding="utf-8")
+        with mock.patch.dict(build_targets.CLAUDE_EXTRA_TOOLS, {"ux-reviewer": ("Monitor",)}):
             with self.assertRaisesRegex(build_targets.BuildError, "a read-only role cannot get extra tools"):
-                build_targets.claude_agent("core/agents/reviewer.md", source, "")
+                build_targets.claude_agent("core/agents/ux-reviewer.md", source, "")
 
 
 # A paired source and a review part for the fixtures of decision record 0011 (no source sets a pair yet).

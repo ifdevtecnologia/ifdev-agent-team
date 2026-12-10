@@ -25,6 +25,7 @@ from test_install import (
     MANAGED_COUNT,
     MOVED_COUNT,
     PRE_0004_COMMIT,
+    RETIRED_LEGACY,
     SETTINGS_JSON,
     TARGETS_STATE,
     snapshot,
@@ -121,11 +122,17 @@ class GitPullUpgradeTests(unittest.TestCase):
         self.assertIn(HOOK_COMMAND, (self.home / SETTINGS_JSON).read_text())
         self.assertTrue((self.home / ".claude/hooks/agent-notify-hook.sh").is_file())
 
+        # Issue #157: the reviewers retired since then dangle until the installer runs again.
+        for destination in RETIRED_LEGACY:
+            with self.subTest(retired=destination):
+                self.assertTrue((self.home / destination).is_symlink())
+                self.assertFalse((self.home / destination).exists())
+
     def test_after_git_pull_read_only_agents_still_block_write_and_edit(self) -> None:
         self.install_pre_0004_and_pull()
 
         names = read_only_agents(self.repo / "core/agents")
-        self.assertIn("reviewer.md", names)
+        self.assertIn("analyst.md", names)
         for name in names:
             with self.subTest(agent=name):
                 destination = f".claude/agents/{name}"
@@ -149,6 +156,7 @@ class GitPullUpgradeTests(unittest.TestCase):
 
         self.assert_ok(result)
         self.assertEqual(result.stdout.count("would relink: "), MOVED_COUNT)
+        self.assertEqual(result.stdout.count("would remove retired link: "), len(RETIRED_LEGACY))
         self.assertIn("would record targets: claude", result.stdout)
         self.assertEqual(snapshot(self.home), before)
 
@@ -160,7 +168,8 @@ class GitPullUpgradeTests(unittest.TestCase):
 
         self.assert_ok(result)
         linked = MOVED_COUNT + ADDED_COUNT
-        self.assertIn(f"{linked} linked, 0 copied, 0 backed up, {MANAGED_COUNT - linked} unchanged", result.stdout)
+        self.assertIn(f"{linked} linked, 0 copied, 0 backed up, {MANAGED_COUNT - linked} unchanged, "
+                      f"{len(RETIRED_LEGACY)} retired removed", result.stdout)
         self.assertEqual(self.backups(self.home), backups_before)
         fresh_home = self.make_home("fresh home")
         self.assert_ok(self.run_script("install.sh", "--target", "claude", home=fresh_home))
@@ -170,7 +179,7 @@ class GitPullUpgradeTests(unittest.TestCase):
 
         rerun = self.run_script("install.sh")
         self.assert_ok(rerun)
-        self.assertIn(f"0 linked, 0 copied, 0 backed up, {MANAGED_COUNT} unchanged", rerun.stdout)
+        self.assertIn(f"0 linked, 0 copied, 0 backed up, {MANAGED_COUNT} unchanged, 0 retired removed", rerun.stdout)
 
     def test_uninstall_after_upgrade_leaves_nothing_managed(self) -> None:
         self.install_pre_0004_and_pull()
@@ -188,8 +197,8 @@ class GitPullUpgradeTests(unittest.TestCase):
         result = self.run_script("uninstall.sh")
 
         self.assert_ok(result)
-        # Destinations added since 0004 were never linked by the old install.
-        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed", result.stdout)
+        # Destinations added since 0004 were never linked by the old install; the retired ones are removed as such.
+        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, {len(RETIRED_LEGACY)} retired removed", result.stdout)
         self.assert_nothing_managed()
 
     def assert_nothing_managed(self) -> None:

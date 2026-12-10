@@ -1,7 +1,7 @@
 """Validates the second AI's answer (decision record 0008, decision 9 and its amendments of 2026-12-05): one bounded
 JSON object of the closed schema of its kind, a review of a change or of an architecture proposal, or the verification
 of a change against its acceptance criteria, or nothing at all. A role run by another AI (decision record 0010) answers
-with the review of a reviewer role, the proposal of the architect or the review of the architecture-reviewer. It also
+with the review of a reviewer role, the proposal of the architect or the review of the architect-reviewer. It also
 reads the criteria given to a verification and the earlier findings given to a run.
 Text comes out without control, bidirectional or invisible characters, and credential patterns are redacted, because
 the answer may be copied into a pull request. No field approves anything: the verdict of an architecture review is
@@ -18,7 +18,7 @@ from ts_parse import INVISIBLE
 REVIEW = "review"
 ARCHITECTURE = "architecture"
 TESTING = "testing"
-# The answers of the roles run by another AI: a reviewer role, and the architect; the architecture-reviewer answers
+# The answers of the roles run by another AI: a reviewer role, and the architect; the architect-reviewer answers
 # like the review of an architecture proposal.
 REVIEW_ROLE = "review_role"
 PROPOSAL = "proposal"
@@ -27,11 +27,11 @@ MAX_ANSWER = 1024 * 1024
 # amendment of issue #111).
 MAX_TESTING_ANSWER = 3 * 1024 * 1024
 # The architect's answer, and the proposal in it once cleaned: the bound of the --proposal of `run`, so that the
-# proposal can be given unchanged to the architecture-reviewer.
+# proposal can be given unchanged to the architect-reviewer.
 MAX_PROPOSAL_ANSWER = 2 * 1024 * 1024
 MAX_PROPOSAL = 256 * 1024
 # The escaped proposal may grow up to four times ("<" becomes "&lt;"): the bound of the result, and of the --proposal
-# of a role run, so that the architect's result is usable unchanged by the architecture-reviewer.
+# of a role run, so that the architect's result is usable unchanged by the architect-reviewer.
 MAX_ESCAPED_PROPOSAL = 4 * MAX_PROPOSAL
 # The earlier findings of a role run, each with the main agent's resolution and reason besides the finding: 30 findings
 # of about 8,700 characters, each up to 12 bytes once escaped in ASCII, are about 3.1 MB. Up to 60 are accepted (the
@@ -93,7 +93,7 @@ OPTIONAL_TEXT = (str, type(None))
 TOP = {"completed": bool, "summary": str, "findings": list}
 FINDING = {"kind": str, "severity": str, "file": OPTIONAL_TEXT, "line": (int, type(None)), "title": str,
            "explanation": str, "suggestion": str}
-# The verdicts and severities of the architecture-reviewer role, and what it may point to in "specialized_reviewers":
+# The verdicts and severities of the architect-reviewer role, and what it may point to in "specialized_reviewers":
 # the review skills of the diff, and the specialized reviewers they replace (decision record 0011, decision 9), kept in
 # `v: 1`.
 VERDICTS = ("approved", "approved_with_reservations", "redo")

@@ -11,11 +11,19 @@ import shutil
 from unittest import mock
 
 from second_ai_support import REPO_ROOT, engine, module, safe_modes
-from test_second_ai_phase_runs import PhaseRunTestCase, RoleDefinitionTests, flat, read, sa_roles
+from test_second_ai_phase_runs import (
+    MODEL,
+    PhaseRunTestCase,
+    RoleDefinitionTests,
+    flat,
+    proposal_answer,
+    read,
+    sa_roles,
+)
 
 KIB = 1024
 # A synthetic role that cites two skills, one twice, a rule, and a third skill only in its estimation pointer.
-ROLE = ("---\nname: reviewer\ndescription: Synthetic.\n---\n\n# Reviewer\n\n"
+ROLE = ("---\nname: ux-reviewer\ndescription: Synthetic.\n---\n\n# Reviewer\n\n"
         "When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estimation mode of the "
         "`process-metrics` skill in place of your procedure.\n\n"
         "Use the `beta-skill` skill, then the `alpha-skill` skill, the `beta-skill` skill again and the `testing` rule.\n\n"
@@ -27,7 +35,7 @@ RULE = "# Testing\n\nSee the `delta-skill` skill.\n"
 def core_files() -> dict[str, str | bytes]:
     """The synthetic core/ of a reader, keyed as RoleDefinitionTests.fake reads it."""
     return {
-        "agents/reviewer.md": ROLE,
+        "agents/ux-reviewer.md": ROLE,
         "rules/testing.md": RULE,
         "skills/alpha-skill/SKILL.md": SKILL.format(name="alpha-skill"),
         "skills/beta-skill/SKILL.md": SKILL.format(name="beta-skill"),
@@ -55,11 +63,11 @@ class CitedSkillTests(PhaseRunTestCase):
     def test_the_directly_cited_skills_are_sent_neutralized_once_each_in_order(self) -> None:
         # AC1: the pointer's skill is gone once neutralized, so it is never read; skills a skill or a rule cites are not sent.
         asked, reader = recording(core_files())
-        definition = sa_roles.load("reviewer", reader)
+        definition = sa_roles.load("ux-reviewer", reader)
 
         self.assertEqual(definition.skills, (("beta-skill", "# beta-skill\n\nSee the `gamma-skill` skill.\n"),
                                              ("alpha-skill", "# alpha-skill\n\nSee the `gamma-skill` skill.\n")))
-        self.assertEqual(asked, [("agents", "reviewer"), ("rules", "testing"), ("skills", "beta-skill"),
+        self.assertEqual(asked, [("agents", "ux-reviewer"), ("rules", "testing"), ("skills", "beta-skill"),
                                  ("skills", "alpha-skill")])
 
     def test_only_direct_citations_count(self) -> None:
@@ -70,9 +78,9 @@ class CitedSkillTests(PhaseRunTestCase):
 
     def test_a_definition_without_skills_sends_none(self) -> None:
         files = core_files()
-        files["agents/reviewer.md"] = "# Reviewer\n\nThe `alpha-skill` and the skill `beta-skill`.\n\n## Output\n"
+        files["agents/ux-reviewer.md"] = "# Reviewer\n\nThe `alpha-skill` and the skill `beta-skill`.\n\n## Output\n"
 
-        self.assertEqual(sa_roles.load("reviewer", RoleDefinitionTests.fake(files)).skills, ())
+        self.assertEqual(sa_roles.load("ux-reviewer", RoleDefinitionTests.fake(files)).skills, ())
 
     def test_a_skill_that_cannot_be_used_makes_the_definition_unusable(self) -> None:
         # AC3
@@ -95,11 +103,11 @@ class CitedSkillTests(PhaseRunTestCase):
                     files[path] = value
 
             with self.subTest(case=name), self.assertRaises(sa_roles.Unusable):
-                sa_roles.load("reviewer", RoleDefinitionTests.fake(files))
+                sa_roles.load("ux-reviewer", RoleDefinitionTests.fake(files))
 
         files = core_files()
         files["skills/alpha-skill/SKILL.md"] = "x" * sa_roles.MAX_DEFINITION
-        self.assertEqual(len(sa_roles.load("reviewer", RoleDefinitionTests.fake(files)).skills[1][1]),
+        self.assertEqual(len(sa_roles.load("ux-reviewer", RoleDefinitionTests.fake(files)).skills[1][1]),
                          sa_roles.MAX_DEFINITION + 1)
 
     def test_the_total_toolkit_text_is_at_most_one_mib(self) -> None:
@@ -109,17 +117,17 @@ class CitedSkillTests(PhaseRunTestCase):
         last = sa_roles.MAX_TOOLKIT_TEXT - len(role) - 3 * largest
 
         for extra, usable in ((0, True), (1, False)):
-            files = {"agents/reviewer.md": role, **{f"skills/{name}/SKILL.md": "x" * (largest - 1) + "\n" for name in "abc"},
+            files = {"agents/ux-reviewer.md": role, **{f"skills/{name}/SKILL.md": "x" * (largest - 1) + "\n" for name in "abc"},
                      "skills/d/SKILL.md": "x" * (last + extra - 1) + "\n"}
 
             with self.subTest(extra=extra):
                 if usable:
-                    definition = sa_roles.load("reviewer", RoleDefinitionTests.fake(files))
+                    definition = sa_roles.load("ux-reviewer", RoleDefinitionTests.fake(files))
                     sent = [definition.text, *(text for _, text in definition.skills)]
                     self.assertEqual(sum(len(text.encode("utf-8")) for text in sent), sa_roles.MAX_TOOLKIT_TEXT)
                 else:
                     with self.assertRaises(sa_roles.Unusable):
-                        sa_roles.load("reviewer", RoleDefinitionTests.fake(files))
+                        sa_roles.load("ux-reviewer", RoleDefinitionTests.fake(files))
 
     def test_the_prompt_holds_each_cited_skill_between_delimiters(self) -> None:
         # AC1: with the current checkout, the ux-reviewer cites the web-dev skill directly and process-metrics only
@@ -136,33 +144,34 @@ class CitedSkillTests(PhaseRunTestCase):
         self.assertEqual(prompt.count("The toolkit's web-dev skill"), 1)
         self.assertLess(prompt.index("Definition of the role ux-reviewer"), prompt.index("The toolkit's web-dev skill"))
 
-    def test_the_stack_skills_of_the_reviewers_are_sent(self) -> None:
-        # The reviewers cite their stack skills one by one, the only form a role run sends, and their review skill
-        # (issue #143).
-        stacks = {"reviewer": ("change-review", "flutter-dev", "web-dev", "supabase-dev", "java-spring-dev"),
-                  "security-reviewer": ("flutter-dev", "web-dev", "supabase-dev", "java-spring-dev", "secure-code-review"),
-                  "db-reviewer": ("supabase-dev", "java-spring-dev", "db-review")}
+    def test_the_stack_skills_of_the_dev_reviewer_are_sent_with_its_review_skill(self) -> None:
+        # The `dev`'s Knowledge, which its reviewer inherits, cites the stack skills one by one, the only form a role run
+        # sends, and each run adds its own review skill (issues #143 and #144).
+        knowledge = read("core/agents/dev.md").split("\n## Knowledge\n", 1)[1].split("\n## ", 1)[0]
+        inherited = tuple(dict.fromkeys(sa_roles.CITED_SKILL.findall(knowledge)))
+        self.assertLessEqual({"flutter-dev", "web-dev", "supabase-dev", "java-spring-dev"}, set(inherited))
 
-        for role, skills in stacks.items():
-            with self.subTest(role=role):
+        for skill in ("change-review", "secure-code-review", "db-review"):
+            with self.subTest(skill=skill):
                 for report in self.reports.iterdir():
                     report.unlink()
 
-                self.assertEqual(self.role(role)["status"], "done")
+                self.assertEqual(self.role("dev-reviewer", "--skill", skill)["status"], "done")
                 prompt = self.records()[0]["prompt"]
 
-                self.assertEqual(prompt.count("<<<SKILL-"), len(skills))
+                self.assertEqual(prompt.count("<<<SKILL-"), len(inherited) + 1)
 
-                for skill in skills:
-                    self.assertIn(f"The toolkit's {skill} skill (the toolkit's instructions):", prompt)
+                for name in (*inherited, skill):
+                    self.assertIn(f"The toolkit's {name} skill (the toolkit's instructions):", prompt)
 
     def test_a_role_sends_only_the_skills_it_cites(self) -> None:
-        # Issue #143: the privacy-reviewer cites only its review skill.
-        self.assertEqual(self.role("privacy-reviewer")["status"], "done")
+        # Issue #157: the ux-reviewer cites only the web-dev skill and its review skill.
+        self.assertEqual(self.role("ux-reviewer")["status"], "done")
         prompt = self.records()[0]["prompt"]
 
-        self.assertEqual(prompt.count("<<<SKILL-"), 1)
-        self.assertIn("The toolkit's privacy-review skill (the toolkit's instructions):", prompt)
+        self.assertEqual(prompt.count("<<<SKILL-"), 2)
+        self.assertIn("The toolkit's web-dev skill (the toolkit's instructions):", prompt)
+        self.assertIn("The toolkit's ux-review skill (the toolkit's instructions):", prompt)
 
 
 class UnusableSkillGateTests(PhaseRunTestCase):
@@ -203,7 +212,8 @@ class UnusableSkillGateTests(PhaseRunTestCase):
                 self.assertEqual((review["readiness"], review["reason"]), ("not_run", "role_definition_unusable"))
                 self.assert_not_run(self.role("ux-reviewer", patches=self.patches()), "role_definition_unusable")
                 # A role that does not cite the web-dev skill still runs.
-                self.assertEqual(self.role("privacy-reviewer", patches=self.patches())["status"], "done")
+                self.set_mode(answer=proposal_answer(), model=MODEL)
+                self.assertEqual(self.role("architect", base=False, patches=self.patches())["status"], "done")
                 self.assertEqual(len(self.records()), 1)
 
                 for report in self.reports.iterdir():
@@ -294,9 +304,7 @@ class DelegableRolesTests(PhaseRunTestCase):
     """AC5: every role that can be delegated today is usable with the current checkout, through the real reader."""
 
     def test_every_delegable_role_is_usable_with_the_checkout(self) -> None:
-        self.assertEqual(set(sa_roles.ROLES), {"reviewer", "ux-reviewer", "security-reviewer", "api-reviewer",
-                                               "privacy-reviewer", "db-reviewer", "performance-reviewer", "architect",
-                                               "architecture-reviewer", "architect-reviewer", "dev-reviewer"})
+        self.assertEqual(set(sa_roles.ROLES), {"ux-reviewer", "architect", "architect-reviewer", "dev-reviewer"})
 
         with engine() as command:
             roles = module("sa_roles")

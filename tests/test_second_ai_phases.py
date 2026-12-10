@@ -27,14 +27,14 @@ from ts_schema import AIReference, Message  # noqa: E402
 FULL_ID = "synthetic-model-9b"
 ALIASES = ("sonnet", "opus", "haiku", "fable")
 # AC8, as the owner approved it.
-# Issue #144 (AC42): the `architect-reviewer` and the `dev-reviewer` join their phases, and every current role stays.
+# Issue #144 (AC42): the `architect-reviewer` and the `dev-reviewer` join their phases; issue #157 retires the reviewer
+# family they replace.
 PHASE_MAP = {
     "Analysis": ("po", "metrics-analyst", "analyst"),
-    "Architecture": ("architect", "architect-reviewer", "architecture-reviewer"),
+    "Architecture": ("architect", "architect-reviewer"),
     "Design": ("ux", "designer"),
     "Implementation": ("debugger", "dev", "devops", "tech-writer"),
-    "Review": ("dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
-               "db-reviewer", "performance-reviewer"),
+    "Review": ("dev-reviewer", "ux-reviewer"),
     "Testing": ("qa",),
 }
 AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "medium", 5: "high", 8: "high", 13: "xhigh"}
@@ -219,7 +219,7 @@ class PhasePlanTests(EngineTestCase):
 
         self.assertEqual(plan["phases"]["Architecture"], {
             "state": "applied", "ai": "claude", "model": "opus", "effort": "high", "applied_effort": "high",
-            "effort_basis": "fixed", "roles": ["architect", "architect-reviewer", "architecture-reviewer"]})
+            "effort_basis": "fixed", "roles": ["architect", "architect-reviewer"]})
         self.assertEqual(plan["phases"]["Testing"], {
             "state": "applied", "ai": "claude", "model": None, "effort": "low", "applied_effort": "low",
             "effort_basis": "fixed", "roles": ["qa"]})

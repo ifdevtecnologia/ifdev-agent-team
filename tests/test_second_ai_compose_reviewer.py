@@ -252,12 +252,12 @@ class ComposeReviewerTests(unittest.TestCase):
         self.assertEqual(set(sa_roles.PAIRED_REVIEWERS), set(validate.PAIRED_REVIEWERS))
         self.assertEqual((sa_roles.ROLES["dev-reviewer"], sa_roles.family("dev-reviewer")), ("Review", sa_roles.REVIEWERS))
         self.assertEqual((sa_roles.ROLES["architect-reviewer"], sa_roles.family("architect-reviewer")),
-                         ("Architecture", sa_roles.ARCHITECTURE_REVIEWER))
+                         ("Architecture", sa_roles.ARCHITECT_REVIEWER))
         self.assertIn("dev-reviewer", sa_phases.PHASE_ROLES["Review"])
         self.assertIn("architect-reviewer", sa_phases.PHASE_ROLES["Architecture"])
         self.assertEqual(sa_roles.review_skills("dev-reviewer"), sa_roles.DIFF_REVIEW_SKILLS)
         self.assertEqual(sa_roles.review_skills("architect-reviewer"), (None,))
-        self.assertEqual(sa_roles.review_skills("reviewer"), (None,))
+        self.assertEqual(sa_roles.review_skills("ux-reviewer"), (None,))
         self.assertEqual(sa_roles.DIFF_REVIEW_SKILLS[0], build_targets.REVIEW_SKILL_LINE.search(
             (REPO_ROOT / "core/agents/dev.md").read_text(encoding="utf-8")).group(2))
         self.assertNotIn("ux-review", sa_roles.DIFF_REVIEW_SKILLS)
@@ -284,7 +284,7 @@ class ComposeReviewerTests(unittest.TestCase):
                     self.assertIn(sent, [name for name, _ in definition.skills])
 
         for role, skill in (("architect-reviewer", "db-review"), ("dev-reviewer", "ux-review"),
-                            ("dev-reviewer", "architecture-review"), ("reviewer", "change-review")):
+                            ("dev-reviewer", "architecture-review"), ("ux-reviewer", "change-review")):
             with self.subTest(role=role, refused=skill), self.assertRaises(sa_roles.Unusable):
                 sa_roles.load(role, read, skill)
 

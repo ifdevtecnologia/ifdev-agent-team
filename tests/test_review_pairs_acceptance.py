@@ -1,6 +1,7 @@
 """QA acceptance tests of issue #144 (slice S7a of decision record 0011): the `dev-reviewer` and the `architect-reviewer`
-as an installed machine sees them, through the real install.sh and status.sh run with a temporary HOME, the upgrade of a
-machine installed from the commit before this slice, the `dev-reviewer` run by another AI once per review skill through
+as an installed machine sees them, through the real install.sh, status.sh and uninstall.sh run with a temporary HOME,
+the upgrade of a machine installed before the pairs or before the retirement of the reviewers they replace (issue #157,
+slice S7b), the `dev-reviewer` run by another AI once per review skill through
 the engine with the fake AI CLI, also as the real command with its installation check, the `--skill` option's refusals,
 the readiness that `plan` reports for the phases of the pairs, and the trigger of each review skill kept from the flow
 this slice replaces. Synthetic data only; the developer's HOME is never used and no real AI is started."""
@@ -19,16 +20,19 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 
 from second_ai_support import OPTIONS, PYTHON, safe_modes
+from test_install import COPIES_RECORD, links_to_checkout, recorded_copies, snapshot
 from test_second_ai_phase_runs import MODEL, PROPOSAL, PhaseRunTestCase, flat, role_answer
-from test_status import ALL, ALL_ITEMS, StatusTestCase
+from test_status import ALL, StatusTestCase
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # origin/main when this slice started: a machine installed from it has the seven reviewers and no pair.
 BEFORE_PAIRS_COMMIT = "eb4040f"
+# origin/main when issue #157 started: a machine installed from it has the pairs and the seven reviewers.
+BEFORE_RETIREMENT_COMMIT = "37d2897"
 # What the installer fixture copies, as a pull would update it.
 CHECKOUT_PARTS = ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings", "config.example.md")
 PAIRS = ("dev-reviewer", "architect-reviewer")
-# The analyst's condition: until S7b the seven reviewers the pairs replace stay installed in both targets.
+# The seven reviewers the pairs replace, retired by issue #157 in both targets.
 FORMER = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer", "api-reviewer",
           "architecture-reviewer")
 READ_ONLY_NOTICE = "This role is read-only, and Codex does not enforce it"
@@ -49,6 +53,45 @@ SYNTHETIC_VALUE = "synthetic-Value-7f3a"
 def commit_available(commit: str) -> bool:
     return subprocess.run(["git", "-C", str(REPO_ROOT), "cat-file", "-e", f"{commit}^{{commit}}"],
                           capture_output=True).returncode == 0
+
+
+def require_earlier_commits(case: unittest.TestCase, *commits: str) -> None:
+    """Skips <case> where a checkout of an earlier commit cannot be extracted safely or one of <commits> is missing."""
+    if not hasattr(tarfile, "data_filter"):
+        case.skipTest("tarfile extraction filters need Python 3.12+ or a security backport")
+
+    for commit in commits:
+        if not commit_available(commit):
+            case.skipTest(f"commit {commit} is not available in this clone")
+
+
+def replace_checkout(repo: Path, commit: str | None) -> None:
+    """The parts of the fixture's checkout at <repo> as <commit> has them, or as this working tree has them (None), at
+    the same path: what a `git pull` between the two versions changes under the installed links."""
+    for part in CHECKOUT_PARTS:
+        path = repo / part
+
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        elif path.exists() or path.is_symlink():
+            path.unlink()
+
+    if commit is None:
+        for part in CHECKOUT_PARTS:
+            source = REPO_ROOT / part
+
+            if source.is_dir():
+                shutil.copytree(source, repo / part, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+            else:
+                shutil.copy2(source, repo / part)
+
+        return
+
+    archive = subprocess.run(["git", "-C", str(REPO_ROOT), "archive", "--format=tar", commit, *CHECKOUT_PARTS],
+                             capture_output=True, check=True).stdout
+
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(repo, filter="tar")
 
 
 def frontmatter(text: str) -> str:
@@ -82,7 +125,8 @@ def clear_reports(reports: Path) -> None:
 
 
 class InstalledPairsTests(StatusTestCase):
-    """AC22 on a machine: both generated reviewers installed read-only for both targets and reported by status."""
+    """AC22 on a machine: both generated reviewers installed read-only for both targets and reported by status, and none
+    of the seven reviewers they replace (issue #157)."""
 
     def test_ac22_install_all_places_both_reviewers_read_only_and_status_reports_them(self) -> None:
         self.install(*ALL)
@@ -118,93 +162,99 @@ class InstalledPairsTests(StatusTestCase):
                 with self.subTest(status=destination):
                     self.assertEqual(items[destination], "ok")
 
-        # The analyst's condition: the seven reviewers the pairs replace are still installed and reported.
+        # Issue #157: the seven reviewers the pairs replace are neither installed nor reported.
         for former in FORMER:
             for destination in (f".claude/agents/{former}.md", f".codex/agents/{former}.toml"):
                 with self.subTest(former=destination):
-                    self.assertEqual(items[destination], "ok")
+                    self.assertNotIn(destination, items)
+                    self.assert_absent(self.home / destination)
+
+        self.assertEqual(len(list((self.home / ".claude/agents").glob("*.md"))), 14)
+        self.assertEqual(len(list((self.home / ".codex/agents").glob("*.toml"))), 14)
 
 
-class UpgradeFromBeforePairsTests(StatusTestCase):
-    """The Upgrade note: a machine installed from the commit before this slice keeps the seven reviewers and gets the
-    pairs by rerunning the installer, which a status run before the rerun shows as missing. It compares the install of
-    eb4040f with this tree, so S7b (#157) rewrites it when the seven become retired items."""
+class UpgradeAcrossTheRetirementTests(StatusTestCase):
+    """The Upgrade notes of issues #144 and #157 on a machine installed from an earlier commit and updated by a pull: the
+    status before the rerun shows only what the installer will add or update, the rerun adds the pairs when they are
+    missing and removes exactly the links and own copies of the seven retired reviewers, a second run changes nothing,
+    and uninstalling then leaves nothing managed. Each case compares the install of that commit, on a machine with both
+    targets, with this tree; the matrix of targets is RetiredReviewerFamilyTests in tests/test_install.py."""
+
+    # The seven retired reviewers' destinations, which an install of both targets created.
+    RETIRED = [f".claude/agents/{former}.md" for former in FORMER] + [f".codex/agents/{former}.toml" for former in FORMER]
 
     def setUp(self) -> None:
         super().setUp()
+        require_earlier_commits(self, BEFORE_PAIRS_COMMIT, BEFORE_RETIREMENT_COMMIT)
 
-        if not hasattr(tarfile, "data_filter"):
-            self.skipTest("tarfile extraction filters need Python 3.12+ or a security backport")
+    def test_upgrade_notes_the_rerun_adds_the_pairs_removes_the_retired_reviewers_and_a_second_run_changes_nothing(
+            self) -> None:
+        retired = self.RETIRED
 
-        if not commit_available(BEFORE_PAIRS_COMMIT):
-            self.skipTest(f"commit {BEFORE_PAIRS_COMMIT} is not available in this clone")
+        for commit in (BEFORE_RETIREMENT_COMMIT, BEFORE_PAIRS_COMMIT):
+            with self.subTest(commit=commit):
+                shutil.rmtree(self.home)
+                self.make_home()
+                replace_checkout(self.repo, commit)
+                self.install(*ALL)
 
-    def replace_checkout(self, commit: str | None) -> None:
-        """The fixture's checkout as <commit> has it, or as this working tree has it (None), at the same path."""
-        for part in CHECKOUT_PARTS:
-            path = self.repo / part
+                for rel in retired:
+                    self.assertTrue(os.path.lexists(self.home / rel), rel)
 
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
-            elif path.exists() or path.is_symlink():
-                path.unlink()
+                # The pull.
+                replace_checkout(self.repo, None)
+                pending = self.status_unchanged()
+                problems = {rel: state for rel, state in self.items(pending).items() if state != "ok"}
+                # Status reports managed items only: the retired reviewers are not among them.
+                self.assertFalse(set(retired) & set(self.items(pending)))
+                self.assertLessEqual(set(problems.values()), {"missing", "outdated"}, pending.stdout)
+                copied = sum(rel.startswith(".codex/agents/") for rel in problems)
+                kept = {rel: value for rel, value in snapshot(self.home).items()
+                        if rel not in retired and rel not in problems and rel != COPIES_RECORD}
+                records = recorded_copies(self.home) - set(retired)
 
-        if commit is None:
-            for part in CHECKOUT_PARTS:
-                source = REPO_ROOT / part
+                upgrade = self.run_script("install.sh")
 
-                if source.is_dir():
-                    shutil.copytree(source, self.repo / part, symlinks=True,
-                                    ignore=shutil.ignore_patterns("__pycache__"))
-                else:
-                    shutil.copy2(source, self.repo / part)
+                self.assert_ok(upgrade)
+                self.assertEqual(re.findall(r"done: (\d+) linked, (\d+) copied, (\d+) backed up, \d+ unchanged, "
+                                            r"(\d+) retired removed", upgrade.stdout),
+                                 [(str(len(problems) - copied), str(copied), "0", str(len(retired)))])
 
-            return
+                for rel in retired:
+                    kind = "copy" if rel.startswith(".codex/") else "link"
+                    self.assert_absent(self.home / rel)
+                    self.assertEqual(upgrade.stdout.count(f"~/{rel}"), 1, upgrade.stdout)
+                    self.assertIn(f"removed retired {kind}: ~/{rel}", upgrade.stdout)
 
-        archive = subprocess.run(["git", "-C", str(REPO_ROOT), "archive", "--format=tar", commit, *CHECKOUT_PARTS],
-                                 capture_output=True, check=True).stdout
+                self.assertNotIn("kept retired", upgrade.stdout)
+                self.assertEqual({rel: value for rel, value in snapshot(self.home).items() if rel in kept}, kept)
+                # The records lose the retired copies and gain the copies the rerun wrote.
+                self.assertEqual(recorded_copies(self.home),
+                                 records | {rel for rel in problems if rel.startswith(".codex/agents/")})
+                after = self.status_unchanged()
+                self.assert_ok(after)
+                self.assertEqual(set(self.items(after).values()), {"ok"})
 
-        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-            tar.extractall(self.repo, filter="tar")
+                for pair in PAIRS:
+                    self.assertEqual(os.readlink(self.home / ".claude/agents" / f"{pair}.md"),
+                                     str(self.repo_real / "dist/claude/agents" / f"{pair}.md"))
+                    self.assertEqual((self.home / ".codex/agents" / f"{pair}.toml").read_bytes(),
+                                     (self.repo / "dist/codex/agents" / f"{pair}.toml").read_bytes())
 
-    def test_upgrade_note_rerunning_the_installer_adds_the_pairs_and_keeps_the_seven_reviewers(self) -> None:
-        self.replace_checkout(BEFORE_PAIRS_COMMIT)
-        self.install(*ALL)
-        before = {path.name: path.read_bytes() for path in (self.repo / "dist/codex/agents").glob("*.toml")}
-        self.assertFalse(set(f"{pair}.toml" for pair in PAIRS) & set(before))
+                settled = snapshot(self.home)
+                again = self.run_script("install.sh")
 
-        # The pull.
-        self.replace_checkout(None)
-        now = {path.name: path.read_bytes() for path in (self.repo / "dist/codex/agents").glob("*.toml")}
-        changed = sorted(name for name, data in before.items() if name in now and now[name] != data)
-        pending = self.status_unchanged()
+                self.assert_ok(again)
+                self.assertEqual(snapshot(self.home), settled)
+                self.assertRegex(again.stdout, r"done: 0 linked, 0 copied, 0 backed up, \d+ unchanged, 0 retired removed")
 
-        self.assertEqual(pending.returncode, 1, pending.stdout)
-        self.assertEqual(
-            {rel: state for rel, state in self.items(pending).items() if state != "ok"},
-            {**{f".claude/agents/{pair}.md": "missing" for pair in PAIRS},
-             **{f".codex/agents/{pair}.toml": "missing" for pair in PAIRS},
-             **{f".codex/agents/{name}": "outdated" for name in changed}},
-            pending.stdout,
-        )
+                removed = self.run_script("uninstall.sh")
 
-        upgrade = self.run_script("install.sh")
-
-        self.assert_ok(upgrade)
-        self.assertEqual(re.findall(r"done: (\d+) linked, (\d+) copied, (\d+) backed up", upgrade.stdout),
-                         [("2", str(len(PAIRS) + len(changed)), "0")])
-        after = self.status_unchanged()
-        self.assert_ok(after)
-        self.assertEqual(len(self.items(after)), ALL_ITEMS)
-        self.assertEqual(set(self.items(after).values()), {"ok"})
-
-        for role in (*PAIRS, *FORMER):
-            with self.subTest(role=role):
-                self.assertEqual(os.readlink(self.home / ".claude/agents" / f"{role}.md"),
-                                 str(self.repo_real / "dist/claude/agents" / f"{role}.md"))
-                copy = self.home / ".codex/agents" / f"{role}.toml"
-                self.assertFalse(copy.is_symlink())
-                self.assertEqual(copy.read_bytes(), (self.repo / "dist/codex/agents" / f"{role}.toml").read_bytes())
+                self.assert_ok(removed)
+                self.assertIn(", 0 retired removed", removed.stdout)
+                self.assertEqual(links_to_checkout(self.home, self.repo_real), [])
+                self.assertEqual(list((self.home / ".codex/agents").glob("*.toml")), [])
+                self.assert_absent(self.home / COPIES_RECORD)
 
 
 class DevReviewerSkillRunTests(PhaseRunTestCase):

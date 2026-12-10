@@ -51,14 +51,13 @@ APPLIED = "applied when Claude conducts; with another AI conducting, the main ag
 APPLIED_AUTO = ("applied when Claude conducts; the effort follows the task's estimate; with another AI conducting, the main "
                 "agent asks first")
 NOT_ALIAS = "model not supported by Claude Code, which accepts sonnet, opus, haiku or fable; the main agent asks first"
-# Issue #144: the `architect-reviewer` and the `dev-reviewer` join their phases; the roles they replace stay until S7b.
+# Issue #144: the `architect-reviewer` and the `dev-reviewer` join their phases; issue #157 retires the roles they replace.
 ROLES = {
     "Analysis": ["po", "metrics-analyst", "analyst"],
-    "Architecture": ["architect", "architect-reviewer", "architecture-reviewer"],
+    "Architecture": ["architect", "architect-reviewer"],
     "Design": ["ux", "designer"],
     "Implementation": ["debugger", "dev", "devops", "tech-writer"],
-    "Review": ["dev-reviewer", "reviewer", "ux-reviewer", "security-reviewer", "api-reviewer", "privacy-reviewer",
-               "db-reviewer", "performance-reviewer"],
+    "Review": ["dev-reviewer", "ux-reviewer"],
     "Testing": ["qa"],
 }
 AUTO_EFFORTS = {1: "medium", 2: "medium", 3: "medium", 5: "high", 8: "high", 13: "xhigh"}
@@ -289,8 +288,8 @@ class RecordedStoryPointsToEffortAcceptanceTests(RealCommandTestCase):
         self.write_settings(settings_text("- Implementation: Claude, model `sonnet`, effort `auto`"))
         head = {"rec": "block", "kind": "planning", "requested_by": "po"}
         estimates = [{"rec": "estimate", "role": role, "estimate_min": 20, "estimate_usd_eq": 1, "estimate_tokens": 40000}
-                     for role in ("dev", "reviewer", "qa")]
-        votes = [{"rec": "points", "role": role, "points": points} for role, points in (("dev", 8), ("reviewer", 8), ("qa", 5))]
+                     for role in ("dev", "dev-reviewer", "qa")]
+        votes = [{"rec": "points", "role": role, "points": points} for role, points in (("dev", 8), ("dev-reviewer", 8), ("qa", 5))]
         cases = {
             "the median of the votes": ([*votes, {"rec": "story_points", "points": 8, "basis": "median"}], ("high", "estimate")),
             # AC24: story points the votes do not allow are ignored.
