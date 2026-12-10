@@ -52,6 +52,7 @@ VOCABULARIES = {
     "role": ROLES,
     "status": (
         "backlog",
+        "refinement",
         "to_do",
         "doing",
         "review",
