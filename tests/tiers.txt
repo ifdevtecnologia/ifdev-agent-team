@@ -63,6 +63,7 @@ fast test_second_ai_testing_acceptance
 fast test_second_ai_writing
 fast test_second_ai_writing_acceptance
 fast test_test_tiers
+fast test_test_tiers_acceptance
 fast test_toolkit_settings
 fast test_work_tracking_acceptance
 
