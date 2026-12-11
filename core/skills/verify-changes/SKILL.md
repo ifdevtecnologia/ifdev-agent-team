@@ -19,7 +19,7 @@ Work from the repository root. The rule sources are the `testing`, `engineering-
 ## Run
 
 1. Start from metadata: `git status`, then `--stat`/`--name-status` of the staged and unstaged diffs, including new files. Read the relevant diffs and new files next; open lockfiles, generated files and snapshots only as needed, while still checking that dependency changes are consistent.
-2. Classify the impact and each candidate check's applicability as defined in `testing.md`. Map each relevant new/changed behavior to appropriate existing/new tests or to an explicit, justified exception; a coverage percentage alone does not prove this.
+2. Classify the impact and each candidate check's applicability as defined in `testing.md`. Map each relevant new/changed behavior to appropriate existing/new tests or to an explicit, justified exception; a coverage percentage alone does not prove this. When verifying the Dev role's work, check its test-first record (the test written first and its observed failure, or the exception) as defined in `testing.md`, from its report rather than the commit order; when you run this skill on your own work as the Dev role, make sure your report carries it.
 3. Check for regressions in consumers of changed contracts, not only in the changed files.
 4. Run the smallest set that verifies the changed behavior; `all` covers every area present in the repository.
 5. Failure caused by the task: the Dev role fixes it within scope and reruns only the affected checks. When you verify another role's work without holding the Dev role, run checks only in check-only mode, leave `git status` unchanged and send the failure back to that role.
