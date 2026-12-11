@@ -78,6 +78,7 @@ full test_codex_target
 full test_codex_target_acceptance
 full test_estimation_step_acceptance
 full test_install
+full test_metrics_dir_from_settings_acceptance
 full test_process_metrics_acceptance
 full test_process_metrics_extract_acceptance
 full test_process_metrics_report
