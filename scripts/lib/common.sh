@@ -50,6 +50,7 @@ MANAGED_ITEMS=(
   "core/skills/devops|.claude/skills/devops|claude"
   "core/skills/tech-writing|.claude/skills/tech-writing|claude"
   "core/skills/debugging|.claude/skills/debugging|claude"
+  "core/skills/discovery|.claude/skills/discovery|claude"
   # Shared cross-agent notifier plus its Claude hook and opt-in Codex `notify` adapters. The Codex
   # adapter is shared: the claude target has installed it since before targets existed, and the
   # codex target installs it next to its own copy of the notifier, which the adapter prefers.
@@ -104,6 +105,7 @@ MANAGED_ITEMS=(
   "core/skills/devops|.agents/skills/devops|codex"
   "core/skills/tech-writing|.agents/skills/tech-writing|codex"
   "core/skills/debugging|.agents/skills/debugging|codex"
+  "core/skills/discovery|.agents/skills/discovery|codex"
 )
 
 # Sources that moved to a new path (decision record 0004), as "<old source>|<destination>". A
