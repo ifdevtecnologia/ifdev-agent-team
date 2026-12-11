@@ -4,7 +4,7 @@ The installed view: after the real installer runs once for both targets with a t
 subprocess, the hidden `discovery` skill is reachable on both skill paths with its Codex policy, only the installed
 `analyst` and `po` (Claude Markdown and the `developer_instructions` Codex actually loads) cite it and carry their
 discovery step (AC1, AC3, AC6), the installed `analyst` stays read-only in both targets (decision 2), and the installer
-and `status.sh` account for the new item (forty-nine and forty-five items, three shared). The template of the questions
+and `status.sh` account for the new item (forty-six and forty-three items, two shared). The template of the questions
 file is checked in the fast tier, by `test_discovery_template_acceptance`. Expected phrases are literal on purpose.
 """
 
@@ -29,8 +29,8 @@ CITATION = "the `discovery` skill"
 DISCOVERY_AGENTS = {"analyst", "po"}
 SKILL_LINKS = (".claude/skills/discovery", ".agents/skills/discovery")
 READ_ONLY_NOTICE = "This role is read-only, and Codex does not enforce it"
-# 49 claude links + 31 codex links - 3 shared, and the 14 Codex agent copies.
-INSTALL_SUMMARY = "done: 77 linked, 14 copied, 0 backed up, 0 unchanged, 0 retired removed"
+# 46 claude links + 29 codex links - 2 shared, and the 14 Codex agent copies.
+INSTALL_SUMMARY = "done: 73 linked, 14 copied, 0 backed up, 0 unchanged, 0 retired removed"
 
 
 class InstalledDiscoveryTests(CodexTestCase):

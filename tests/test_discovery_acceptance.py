@@ -191,15 +191,14 @@ class DocsTests(unittest.TestCase):
         development = flat(read("docs/development.md"))
         installation = flat(read("docs/installation.md"))
 
-        for phrase in ("(forty-nine links)", "the fifteen hidden skills of the roles' knowledge", "tech-writing,"
-                       " debugging, discovery)", "thirty-one links and fourteen copies", "the twenty-six skills;"
+        for phrase in ("(forty-six links)", "the fifteen hidden skills of the roles' knowledge", "tech-writing,"
+                       " debugging, discovery)", "twenty-nine links and fourteen copies", "the twenty-six skills;"
                        " work-session, delivery and the fifteen role skills have agents/openai.yaml"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, development)
 
-        for phrase in ("forty-nine links for `claude`, and for `codex` thirty-one links",
-                       "(forty-nine for `claude`, including the opt-in Codex notify adapter, and thirty-one for"
-                       " `codex`"):
+        for phrase in ("forty-six links for `claude`, and for `codex` twenty-nine links",
+                       "(forty-six for `claude` and twenty-nine for `codex`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, installation)
 
