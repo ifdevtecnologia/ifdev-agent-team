@@ -6,8 +6,6 @@
 # CI keeps the fast tier within the pull request's target of about 3 to 5 minutes for the whole workflow;
 # when in doubt, `full`.
 
-fast test_agent_notify
-fast test_agent_notify_hook
 fast test_architecture_reviewer
 fast test_benchmark_check_task
 fast test_benchmark_csvio
@@ -78,12 +76,14 @@ full test_codex_target
 full test_codex_target_acceptance
 full test_estimation_step_acceptance
 full test_install
+full test_notifications_removal
 full test_process_metrics_acceptance
 full test_process_metrics_extract_acceptance
 full test_process_metrics_report
 full test_process_metrics_report_acceptance
 full test_process_metrics_report_data_acceptance
 full test_process_metrics_telemetry_acceptance
+full test_remove_notifications_acceptance
 full test_retired_grouping_acceptance
 full test_retired_reviewer_family_acceptance
 full test_review_pairs_acceptance
