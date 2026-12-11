@@ -40,6 +40,7 @@ fast test_process_metrics_readers
 fast test_process_metrics_report_metrics
 fast test_process_metrics_telemetry
 fast test_project_templates
+fast test_question_filter_acceptance
 fast test_refinement_status
 fast test_refinement_status_acceptance
 fast test_review_pair_vocabularies_acceptance
@@ -86,6 +87,7 @@ full test_process_metrics_report
 full test_process_metrics_report_acceptance
 full test_process_metrics_report_data_acceptance
 full test_process_metrics_telemetry_acceptance
+full test_question_filter_installed_acceptance
 full test_retired_grouping_acceptance
 full test_retired_reviewer_family_acceptance
 full test_review_pairs_acceptance
