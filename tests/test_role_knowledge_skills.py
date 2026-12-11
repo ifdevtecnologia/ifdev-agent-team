@@ -166,6 +166,30 @@ REWRITTEN = {
             "whether the change touches secrets, permissions or dependencies so the main agent can start the review with"
             " the `secure-code-review` skill. A check you did not run is not a passing check.",
         ),
+        # Issue #153: a minimal reference to the `testing` rule's test-first cycle.
+        "Add or update automated checks for every new or changed behavior": (
+            "Add or update automated checks for every new or changed behavior, test first where the `testing` rule asks"
+            " for it:",
+            "pipeline and script tests, policy or lint rules, container build and smoke checks, infrastructure"
+            " validation or plan tests, as the project's tooling allows.",
+        ),
+    },
+    "po": {
+        # Issue #125: a recorded assumption also says how to reverse it.
+        "A product document with: problem, users and outcome with success measures": (
+            "A product document with: problem, users and outcome with success measures; epics and user stories with"
+            " acceptance criteria; the prioritized backlog with the method and reasons; dependencies and risks; the"
+            " proposed release cut and what is out; stories that need the Analyst, Architect or UX designer;",
+            "open questions split into blocking (need the user) and recorded assumptions (each with its reason and how"
+            " to reverse it). List every file written.",
+            "The backlog is a proposal for the user to confirm and reprioritize, not an authorization to implement.",
+        ),
+        # Issue #127: the questions file of a discovery is a product artifact.
+        "Write only product artifacts": (
+            "Write only product artifacts (vision notes, personas, epics, stories, backlog, roadmap, questions file)"
+            " inside the output location the main agent named.",
+            "Never edit production code, tests, configuration, dependencies, migrations or the changelog.",
+        ),
     },
     "metrics-analyst": {
         "Plan the instrumentation:": (
@@ -192,6 +216,19 @@ REWRITTEN = {
             "the `safe-refactor` skill when the task is a refactoring",
             "the project's own rules still win",
             "Websites and web applications are built mobile-first, as the `web-dev` skill describes.",
+        ),
+        # Issue #153: the tests come first, in the `testing` rule's red → green → refactor cycle.
+        "Add or update automated tests for every new or changed behavior": (
+            "Work test first, red → green → refactor, as the `testing` rule describes",
+            "for every new or changed behavior, including negative and edge cases",
+        ),
+        "In a delivery invocation, the report the `delivery` skill defines": (
+            "In a delivery invocation, the report the `delivery` skill defines, still ending with the record block your"
+            " prompt asks for, when it asks for one.",
+            "Otherwise, what changed (files and behavior), tests added or updated, the test-first record the `testing`"
+            " rule asks for (or its exception),",
+            "every check you ran with its command and result, and open questions or known limitations. A check you did"
+            " not run is not a passing check.",
         ),
     },
     "architect": {

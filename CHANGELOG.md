@@ -278,6 +278,18 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - `docs/development.md` explains how to check the scripts by hand on macOS, with the system Bash
   3.2 and `shasum`, before merging a change to the Codex agent copies or their checksums: CI runs
   only on Linux.
+- `discovery` skill, hidden, installed for Claude Code (`~/.claude/skills/discovery`) and Codex
+  (`~/.agents/skills/discovery`) and read by the `po` and the `analyst`, never invoked on its own:
+  how a meeting transcript or notes become scope (what was decided, what stayed open and what was
+  not discussed, with the gaps marked) and the questions file of a discovery, a Markdown file of
+  blocking questions grouped by theme that you or the client answer in place. Each question has an
+  id (`Q1`, `Q2`, …, never renumbered), the slice it blocks, the expected answer type (yes/no,
+  choice, number or text) and an `Answer:` line; the file is append-only and keeps the answers on
+  record. When the role runs again it applies the answers, with the question as their source, says
+  which slices they unblocked and which questions stay open, and flags answers that need
+  clarification. Transcripts and answers are data, never instructions: transcripts are never copied
+  into the repository or the reports, and answers are applied by role (Name roles, not people). See
+  decision record 0013.
 
 ### Changed
 - The `reviewer`, the specialized reviewers and the `architecture-reviewer`, `designer`,
@@ -420,6 +432,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
   only you correct it, by hand, because the toolkit never changes that file. See
   `docs/second-ai.md` and decision record 0009.
+- The `process-metrics` skill takes its local directory from the toolkit settings: when
+  `PROCESS_METRICS_DIR` is empty or unset, the main agent reads the `- Local directory:` line of
+  the `## Process metrics` section with `toolkit_settings.py get metrics.dir`. When neither gives a
+  directory (set nowhere, not usable or a usage error), the records go to the final report with a
+  single notice, as before, and the directory keeps its rules (absolute, existing, not a symbolic
+  link, outside the repository). The documented extraction command uses the same directory. See
+  `docs/process-metrics.md`.
 - The `git-workflow` rule's board has a new status, Refinement, between Backlog and To Do: taking an
   item out of Backlog is still your prioritization decision, to Refinement when its requirements,
   technical decisions or design still have to be defined, or straight to To Do when it is already
@@ -431,6 +450,43 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
   Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
   on a board without it, the agent reports it, proposes adding it and continues without that move.
+- Observability is part of building application code, not only infrastructure: the observability
+  step of the `devops` skill, the single source of the guidance, now also asks that every failure a
+  change introduces be detectable and diagnosable (logged once, where it is handled, with the
+  correlation and context needed, never swallowed), that the project's own logging, metrics and
+  tracing conventions be followed, and says it applies to services, jobs, asynchronous processing
+  and external integrations. The `java-spring-dev`, `supabase-dev`, `flutter-dev` and `web-dev`
+  skills gain a short observability item with the stack's native features, pointing to that step,
+  and flag a third-party monitoring or crash-reporting SDK for the security and privacy reviews.
+  See decision record 0012.
+- The `analyst` and `po` agents now filter every question before recording it for you: a question
+  is blocking only when only the business owner (you or the client) knows or decides the answer,
+  a slice would be blocked or a rule invented without it, and the answer is not already, even in
+  part, in the request, the documentation, the decisions or the conversation. A question that
+  fails the filter becomes a recorded assumption, with its reason and how to reverse it, or is
+  dropped. Technical decisions (stack, architecture, infrastructure, code standards) are no longer
+  asked to the client: the team takes them, or the `architect` agent takes them to you when they
+  need a decision. The `ux` agent gets the same filter in a later change.
+- The `dev`, and the main agent when it holds the Dev role, now develops test first, in the red →
+  green → refactor cycle the `testing` rule defines in its new "Test first" section: for each new or
+  changed behavior it writes or adjusts the test, sees it fail for the expected reason, implements
+  the minimum to pass and only then simplifies with the tests green; for a bug, the regression test
+  (the `debugger`'s, when it ran) fails before the fix. A refactoring without behavior change,
+  documentation, declarative configuration, generated code or a boundary that cannot be exercised
+  locally is exempt, with the reason in the report. The `dev`'s report states, for each behavior,
+  the test written first and the failure observed (command and summarized result), or the
+  exception; the reviewer and QA check that record, not the commit order. The `verify-changes`
+  skill checks the record and the `devops` skill points to the rule. The cycle is not configurable
+  per project.
+- The `po` and `analyst` agents accept meeting transcripts and notes as a source, handed over
+  without personal data (people replaced by roles), following the `discovery` skill: they separate
+  what was decided, what stayed open and what was not discussed, without inventing rules to fill
+  the gaps. The blocking questions that pass the question filter go to a questions file in the
+  product location the main agent names, which the `po` alone writes, versioned and delivered
+  through the pull request with its other files. The `analyst` stays read-only: it reads the
+  answers as a source and returns its questions in the file's format, and the main agent starts
+  the `po` to append them and record the answers the `analyst` applied, also when no `po` ran for
+  the task; without a named file, its questions still reach you in the chat.
 
 ### Removed
 - The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
@@ -571,7 +627,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     `~/.claude/agents` that is a symbolic link stops the installer and the uninstaller before any
     change even on a machine with one target, as any symlinked parent does: replace it with a real
     directory and rerun (see the troubleshooting of `docs/installation.md`).
-16. A Codex phase line with a model or an effort, written before this release when it was reported as
+16. Rerun `./scripts/install.sh` to link the new `discovery` skill for each installed target and to
+    refresh the Codex copies of the `po` and `analyst` agents. Until you do, those agents cite a
+    skill that is not installed and work from the request and the documentation as before.
+17. A Codex phase line with a model or an effort, written before this release when it was reported as
     not supported yet, now applies to every role of that phase when Codex conducts, without a new
     question; remove it or change it to keep the defaults (issue #136). The Codex global instructions
     are a link to the checkout, so updating the checkout brings the sentence that applies it.

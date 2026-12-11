@@ -17,7 +17,7 @@ Sources are tool-neutral and live in `core/`; files that only one tool needs liv
 
 The text in `core/` refers to rules, skills and roles by name ("the `testing` rule", "the `web-dev` skill", "the `qa` role"); each target's adapter and agent footer say where that tool finds them (for Claude Code, `~/.claude/rules/<name>.md` and `~/.claude/skills/<name>/SKILL.md`). Agents in `core/agents/` declare `read_only: true` or `false` instead of tool lists; each target maps it to its own permissions.
 
-Installed paths for the `claude` target (forty-eight links):
+Installed paths for the `claude` target (forty-nine links):
 
 ```
 core/
@@ -40,11 +40,11 @@ core/
   skills/process-metrics/            -> ~/.claude/skills/process-metrics (with references/; process records on the issue)
   skills/second-ai/                  -> ~/.claude/skills/second-ai (flow of the second validation by another AI)
   skills/delivery/                   -> ~/.claude/skills/delivery (the Dev's delivery invocation; hidden, agents/openai.yaml)
-  skills/<role skill>/               -> ~/.claude/skills/<role skill> (the fourteen hidden skills of the roles' knowledge,
+  skills/<role skill>/               -> ~/.claude/skills/<role skill> (the fifteen hidden skills of the roles' knowledge,
                                         each with agents/openai.yaml and no references/: change-review, secure-code-review,
                                         privacy-review, db-review, api-review, performance-review, ux-review,
                                         architecture-review, design-review, product-metrics, visual-identity, devops,
-                                        tech-writing, debugging)
+                                        tech-writing, debugging, discovery)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (reads and checks the toolkit settings file,
                                         decision record 0009; shared with codex; see docs/second-ai.md)
 second-ai/                           -> ~/.local/share/ifdev-agent-team/second-ai (runtime of the second validation: check, which is
@@ -92,13 +92,13 @@ sonar-project.properties             SonarQube Cloud analysis settings
                                      suite with coverage and SonarQube Cloud weekly or on demand
 ```
 
-Installed paths for the `codex` target (thirty links and fourteen copies; the notify adapter and the `settings` and `second-ai` runtimes are shared with `claude`):
+Installed paths for the `codex` target (thirty-one links and fourteen copies; the notify adapter and the `settings` and `second-ai` runtimes are shared with `claude`):
 
 ```
 dist/codex/AGENTS.md                 -> ~/.codex/AGENTS.md (Codex adapter + core/instructions.md + the three rules)
 dist/codex/agents/<role>.toml        => ~/.codex/agents/<role>.toml (copied, not linked: Codex does not load a
                                         symlinked agent; one per role, fourteen; checksums in ~/.ifdev-ai-tools/copies)
-core/skills/<name>/                  -> ~/.agents/skills/<name> (the twenty-five skills; work-session, delivery and the fourteen role skills have agents/openai.yaml)
+core/skills/<name>/                  -> ~/.agents/skills/<name> (the twenty-six skills; work-session, delivery and the fifteen role skills have agents/openai.yaml)
 scripts/agent-notify.sh              -> ~/.codex/notify/agent-notify.sh (shared notifier)
 targets/codex/notify/agent-notify-codex.sh -> ~/.codex/notify/agent-notify-codex.sh (shared with claude)
 settings/                            -> ~/.local/share/ifdev-agent-team/settings (shared with claude)

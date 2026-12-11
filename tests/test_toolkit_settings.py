@@ -538,7 +538,7 @@ class CheckTests(CommandTestCase):
 The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases
 when Claude conducts, and a phase's model and effort when Claude or Codex conducts, change a session; another
 AI for the other phases, or for any phase with Codex conducting, is not supported yet,
-and the notifications, the process metrics and the benchmark do not read it yet.
+the process metrics take their local directory from it, and the notifications and the benchmark do not read it yet.
 
 AIs:
 - Claude: on (executable not found)

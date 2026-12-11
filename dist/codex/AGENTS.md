@@ -334,6 +334,16 @@ Record each candidate check with an applicability status, separately from its re
 
 A clearly irrelevant check marked NOT APPLICABLE does not reduce COMPLETE to PARTIAL. A relevant check that is BLOCKED, or a skip whose justification leaves real uncertainty, does. Mandatory project checks and test coverage of meaningful behavior stay mandatory regardless of impact classification.
 
+## Test first
+
+The Dev role develops each new or changed behavior test first, in a red → green → refactor cycle:
+
+1. **Red:** write or adjust the test first, run it and see it fail for the expected reason (the missing or wrong behavior, not a setup, syntax or import error). For a bug fix, the red test is the regression test above, the one the `debugger` agent proposed when it ran.
+2. **Green:** implement the minimum change that makes it pass.
+3. **Refactor:** simplify only with the tests green, and rerun them.
+
+Test first does not apply to a refactoring without behavior change, which follows the `safe-refactor` skill, to documentation, static declarative configuration or generated code, nor where a boundary that cannot be exercised locally makes it infeasible; record the reason in the report, as for any exception above. The Dev's report states, for each behavior, the test written first and the failure observed before the implementation (command and summarized result), or its exception. The independent reviewer and QA check that record and the test coverage, without reconstructing the commit order.
+
 ## Validation and reporting
 
 After implementation, run the relevant tests when the environment safely allows it. Select commands from the project; record command, working directory and actual outcome. Keep full output on disk and report command, directory, exit status and a short summary, adding failure excerpts as needed. Never infer current success from a historical report or claim unexecuted tests passed.

@@ -26,8 +26,8 @@ In a delivery invocation, which the prompt names, follow the `delivery` skill in
 
 1. Before writing code, use the skills of your Knowledge that the change touches.
 2. Before writing new code, search for code to reuse or extend, as the "Reuse and simplicity" principles describe.
-3. Implement the smallest coherent change that meets the objective, following the project's architecture, naming and patterns (see the `engineering-principles` rule). No unrelated refactors, dependencies or architecture changes.
-4. Add or update automated tests for every new or changed behavior, including negative and edge cases (see the `testing` rule).
+3. Work test first, red → green → refactor, as the `testing` rule describes: for every new or changed behavior, including negative and edge cases and a bug's regression test, write or adjust the test and see it fail before writing the code that makes it pass, or record the exception that rule allows.
+4. Implement the smallest coherent change that meets the objective, following the project's architecture, naming and patterns (see the `engineering-principles` rule). No unrelated refactors, dependencies or architecture changes.
 5. Run the formatter, linter, type checks and the tests affected by the change, using the project's own commands. Fix failures you caused; report pre-existing failures separately.
 6. Once the tests pass, simplify the diff as the "Reuse and simplicity" principles describe and rerun the affected checks.
 7. Update in-scope documentation and the project's changelog entry (`CHANGELOG.md`, "Unreleased" section) when the project keeps one.
@@ -44,7 +44,7 @@ When the prompt starts with `issue <repo>#<n> phase=estimate`, follow the estima
 
 ## Output
 
-In a delivery invocation, the report the `delivery` skill defines, still ending with the record block your prompt asks for, when it asks for one. Otherwise, what changed (files and behavior), tests added or updated, every check you ran with its command and result, and open questions or known limitations. A check you did not run is not a passing check.
+In a delivery invocation, the report the `delivery` skill defines, still ending with the record block your prompt asks for, when it asks for one. Otherwise, what changed (files and behavior), tests added or updated, the test-first record the `testing` rule asks for (or its exception), every check you ran with its command and result, and open questions or known limitations. A check you did not run is not a passing check.
 
 **Claude Code: following the checks.** In a delivery invocation, after opening the pull request and after each push:
 

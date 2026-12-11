@@ -16,9 +16,9 @@ usage() {
   cat <<'EOF'
 Usage: scripts/install.sh [--target claude|codex|all]... [--dry-run]
 
-Creates symlinks in $HOME for the items of the chosen targets (claude: forty-eight
+Creates symlinks in $HOME for the items of the chosen targets (claude: forty-nine
 items below ~/.claude, ~/.codex/notify and ~/.local/share/ifdev-agent-team; codex:
-forty-four items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
+forty-five items below ~/.codex, ~/.agents/skills and ~/.local/share/ifdev-agent-team;
 both targets share the Codex notify adapter and the settings and second-ai
 runtimes) and records the installed targets in ~/.ifdev-ai-tools/targets. When
 ~/.config/ifdev-agent-team/config.md is absent, it is created from config.example.md
