@@ -26,6 +26,8 @@ fast test_claude_hooks
 fast test_context_budget
 fast test_context_budget_acceptance
 fast test_finding_classification_acceptance
+fast test_observability_source
+fast test_observability_source_acceptance
 fast test_orchestration_acceptance
 fast test_orchestration_text
 fast test_process_metrics
