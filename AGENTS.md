@@ -29,6 +29,8 @@ bash scripts/validate.sh
 python3 -m unittest discover -s tests -v
 ```
 
+The full suite above is each task's gate: CI runs only the fast tier on pull requests (`bash scripts/fast_tests.sh`) and the full suite weekly, so classify every new test module in `tests/tiers.txt` (see [docs/development.md](docs/development.md#test-tiers)).
+
 Do not weaken validator checks to make content pass. Do not open or add files that look like secrets; test fixtures are synthetic and generated in temporary directories.
 
 ## Git
