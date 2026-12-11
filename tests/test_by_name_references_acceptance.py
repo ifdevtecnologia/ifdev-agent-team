@@ -149,14 +149,14 @@ class InstalledClaudeByNameReferencesTests(ByNameReferenceTestCase):
         # it by path. Every one is cited by an installed agent or, for the review skills of a diff that a `dev-reviewer`
         # run takes in place of its own (issue #157 retired the reviewers that cited them), named in the review step,
         # from which the main agent gives each run its review skill; except `design-review`, which the `ux` pair will
-        # cite (decision record 0011, slice S8).
+        # cite (decision record 0011, slice S8). Issue #127 adds `discovery`, cited by the `po` and the `analyst`.
         cited = {name for path in (self.home / ".claude/agents").glob("*.md")
                  for name in re.findall(r"\b[Tt]he `([a-z-]+)` skill\b", path.read_text(encoding="utf-8"))}
         step = claude_md.split("5. **Reviewer**", 1)[1].split("\n6. **QA**", 1)[0]
         given = set(re.findall(r"^   - `([a-z-]+)`", step, re.MULTILINE))
         role_skills = {name for name in installed_skills - skills
                        if "disable-model-invocation: true" in (self.home / ".claude/skills" / name / "SKILL.md").read_text(encoding="utf-8")}
-        self.assertEqual(len(role_skills), 14)
+        self.assertEqual(len(role_skills), 15)
         self.assertLessEqual(given, role_skills)
         self.assertEqual(role_skills - cited - given, {"design-review"})
         self.assertEqual(skills | role_skills, installed_skills)

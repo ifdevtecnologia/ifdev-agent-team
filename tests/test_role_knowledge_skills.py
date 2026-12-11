@@ -177,6 +177,12 @@ REWRITTEN = {
             " to reverse it). List every file written.",
             "The backlog is a proposal for the user to confirm and reprioritize, not an authorization to implement.",
         ),
+        # Issue #127: the questions file of a discovery is a product artifact.
+        "Write only product artifacts": (
+            "Write only product artifacts (vision notes, personas, epics, stories, backlog, roadmap, questions file)"
+            " inside the output location the main agent named.",
+            "Never edit production code, tests, configuration, dependencies, migrations or the changelog.",
+        ),
     },
     "metrics-analyst": {
         "Plan the instrumentation:": (
