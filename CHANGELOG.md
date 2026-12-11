@@ -419,6 +419,14 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
   Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
   on a board without it, the agent reports it, proposes adding it and continues without that move.
+- The `analyst` and `po` agents now filter every question before recording it for you: a question
+  is blocking only when only the business owner (you or the client) knows or decides the answer,
+  a slice would be blocked or a rule invented without it, and the answer is not already, even in
+  part, in the request, the documentation, the decisions or the conversation. A question that
+  fails the filter becomes a recorded assumption, with its reason and how to reverse it, or is
+  dropped. Technical decisions (stack, architecture, infrastructure, code standards) are no longer
+  asked to the client: the team takes them, or the `architect` agent takes them to you when they
+  need a decision. The `ux` agent gets the same filter in a later change.
 
 ### Removed
 - The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
