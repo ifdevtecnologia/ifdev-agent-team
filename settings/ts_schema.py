@@ -42,18 +42,31 @@ class KnownAI(NamedTuple):
     efforts: tuple[str, ...] = ()
     executable: str = ""
     # The models its tool accepts for a role it starts while it conducts; empty when it cannot apply a phase's
-    # model and effort to its roles yet.
+    # model and effort to its roles yet, or when it takes any model (`any_phase_model`).
     phase_models: tuple[str, ...] = ()
     tool: str = ""
     # The phases whose roles another AI may run in place of this AI's own while it conducts (decision record 0010):
     # the phase line names that AI, and the engine's `run --kind role` starts it.
     delegates_phases: tuple[str, ...] = ()
+    # Whether its tool takes any model for a role it starts while it conducts: a slug of the account's catalog, which
+    # only the call accepts or refuses, so it is never checked offline and `phase_models` stays empty (issue #136).
+    any_phase_model: bool = False
+
+    def applies_phases(self) -> bool:
+        """Whether it applies a phase's model and effort to the roles it starts while it conducts."""
+        return self.any_phase_model or bool(self.phase_models)
+
+    def refuses_phase_model(self, model: str | None) -> bool:
+        """Whether a phase's <model> is known, offline, not to be one its tool accepts."""
+        return model is not None and not self.any_phase_model and model not in self.phase_models
 
 
 # Keyed by display name, as written in the file. Claude's efforts come from its help output. Codex's were verified
 # on 2026-12-04 with codex-cli 0.167.2: its models list low to max, most also ultra, and the API also lists minimal;
 # a model that does not accept the effort ends the run with an error (exit_error). Claude Code's Agent tool accepted only
-# these model aliases on 2026-12-06 and refused a full model id before starting the subagent.
+# these model aliases on 2026-12-06 and refused a full model id before starting the subagent. Codex's spawn_agent took a
+# `model` and a `reasoning_effort` per call with codex-cli 0.175.0, refusing an unknown model or an effort the model does
+# not support at that call.
 KNOWN_AIS = {
     "Claude": KnownAI(
         capabilities=frozenset({RUN_PHASE}),
@@ -67,6 +80,7 @@ KNOWN_AIS = {
         capabilities=frozenset({RUN_PHASE, SECOND_ARCHITECTURE, SECOND_REVIEW, SECOND_TESTING}),
         efforts=("minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
         executable="codex",
+        any_phase_model=True,
     ),
     "Cursor": KnownAI(),
     "Antigravity": KnownAI(),

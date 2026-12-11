@@ -16,6 +16,8 @@
   names another AI runs that phase's roles in place of the conducting AI's.
 - **Amended by:** the amendment of 2026-12-09 (issue #140, decided by the owner on 2026-12-07): the
   band of the effort `auto`.
+- **Amended by:** the amendment of 2026-12-10 (issue #136, acceptance criteria confirmed for implementation on
+  2026-12-10): a phase's model and effort also apply when Codex conducts, with any model slug.
 
 ## Context
 
@@ -196,6 +198,43 @@ fixed effort never changes). The band stays in one place, `AUTO_EFFORTS` in
 still cites the earlier band: only the owner corrects it, by hand, because the toolkit never
 changes that file. No setting, section, managed item or installer step is added. The status of
 this record stays Accepted.
+
+**Amendment (2026-12-10, issue #136).** With Codex conducting, a phase line that names Codex applies
+its model and effort to every role of the phase that the main agent starts, like a Claude line with
+Claude Code conducting (amendment of 2026-12-06). It lifts the limit that amendment left for #136.
+
+1. **Any model, never checked offline.** Codex has no closed list of aliases: its model is a slug of
+   the account's catalog, which only the call accepts or refuses. The registry says so explicitly
+   (`any_phase_model` on `KnownAI`, with `phase_models` empty), instead of reading an empty
+   `phase_models` as "cannot apply yet". So a Codex line is `applied` with the model byte-exact,
+   never `not_supported` (`model_not_alias` stays Claude's), and `check` reports it as `applied when
+   Codex conducts; with another AI conducting, the main agent asks first`. Every effort of the
+   registry stays valid, `minimal` included; `auto` follows the same band. The model is never
+   converted. Rejected: a list of Codex models (it would go stale with each account and release)
+   and a partial state with a warning.
+2. **Applied by instruction, through `spawn_agent`.** Verified with codex-cli 0.175.0 in an isolated
+   home (`codex debug prompt-input`, no login or model call): `spawn_agent` takes `model` ("Model
+   override for the new agent") and `reasoning_effort` ("Omit to inherit the parent effort") per
+   call, applies them only with `fork_turns: "none"` and when the applicable `AGENTS.md`
+   instructions ask for them, and refuses an unknown model (``Unknown model `…` for spawn_agent``) or
+   an effort the model does not support (``Reasoning effort `…` is not supported for model `…` ``)
+   at that call. The Codex adapter of the global instructions runs `plan` before the first role of
+   each task and passes `model` and `applied_effort` of an applied phase as those two parameters, on
+   the `spawn_agent` call that already starts every role with `fork_turns: "none"`, leaving out a
+   null one and never converting either; a refused value means the role does not start and is
+   reported, never retried with another value or none. The `second-ai` skill, installed for Codex
+   too, keeps the rest, the report of each start with its phase, model (`not confirmed`), effort and
+   basis included, and its refusal rule now names the effort too. No agent file changes: the validator still refuses any key
+   other than `name`, `description` and `developer_instructions` in a Codex agent.
+3. **What stays.** With Codex conducting, a line that names Claude stays `not_supported_yet`, and a
+   Review or Architecture line that names Codex is `applied`, never `another_ai` (Codex delegates no
+   phase, 0010). With Claude Code conducting, every state is unchanged. `plan` stays `v` 1. The
+   always-loaded Codex text grows by 389 bytes (~97 estimated tokens; `dist/codex/AGENTS.md` 42718
+   to 43107 bytes), so the Codex adapter's size budget goes from 1024 to 1400 bytes (0004); the
+   Claude text is unchanged.
+
+No setting, section, managed item or installer step is added. The status of this record stays
+Accepted.
 
 ### `get` contract
 

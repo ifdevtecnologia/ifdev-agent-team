@@ -37,6 +37,18 @@ SKILLS = (
     *ROLE_SKILLS,
 )
 SHARED_ADAPTER = ".codex/notify/agent-notify-codex.sh"
+# Issue #136: the sentence the Codex adapter adds (AC8, AC9) and the report line of each role start, which comes from the
+# `second-ai` skill installed for Codex (AC15).
+ADAPTER_SENTENCE = (
+    "Before the first role of each task, run the `plan` of the `second-ai` skill; at every start of a role of a phase it "
+    "reports as `applied`, pass that phase's `model` and `applied_effort` as the `model` and `reasoning_effort` of "
+    "`spawn_agent`, leaving out a null one, never converting either; a refused value means that role does not start: "
+    "report it, never retry with another value or none."
+)
+REPORT_LINE = (
+    "Report each role start of a phase with a line: the phase, the requested model, its confirmation (`not confirmed` "
+    "while the tool does not report the model a subagent ran), the effort and, for `auto`, the level applied and its basis"
+)
 # Installed as regular-file copies: Codex does not load a symlinked custom agent (ELOOP).
 CODEX_COPIED = {f".codex/agents/{role}.toml": f"dist/codex/agents/{role}.toml" for role in ROLES}
 CODEX_LINKED = {
@@ -1023,6 +1035,44 @@ class CodexByNameReferenceTests(CodexTestCase):
             self.assertIn(adapter_term, adapter)
         for rule in sorted((self.repo / "core/rules").glob("*.md")):
             self.assertIn(rule.read_text(encoding="utf-8"), agents_md, rule.name)
+
+
+class CodexPhaseLineAdapterTests(unittest.TestCase):
+    """Issue #136 (AC8, AC9, AC15): the Codex adapter makes the main agent apply an `applied` phase through `spawn_agent`,
+    as codex-cli 0.175.0 takes it, and the Claude text stays without Codex's wording."""
+
+    def read(self, rel: str) -> str:
+        return (Path(__file__).resolve().parent.parent / rel).read_text(encoding="utf-8")
+
+    def test_the_adapter_and_the_generated_instructions_hold_the_sentence(self) -> None:
+        adapter = self.read("targets/codex/adapter.md")
+
+        self.assertIn(ADAPTER_SENTENCE, adapter)
+        self.assertIn(ADAPTER_SENTENCE, self.read("dist/codex/AGENTS.md"))
+        # Before the wait for checks, after the paths of the instructions.
+        self.assertLess(adapter.index("`.codex/` directory."), adapter.index(ADAPTER_SENTENCE))
+        self.assertLess(adapter.index(ADAPTER_SENTENCE), adapter.index("When the `dev` reports `checks not registered`"))
+        # Every role, phase line or not, starts with `fork_turns: "none"`, which `spawn_agent` needs for both overrides.
+        self.assertLess(adapter.index('using that custom agent and `fork_turns: "none"`'), adapter.index(ADAPTER_SENTENCE))
+
+    def test_the_report_line_reaches_codex_through_the_installed_skill(self) -> None:
+        self.assertIn("second-ai", SKILLS)
+        self.assertIn(REPORT_LINE, self.read("core/skills/second-ai/SKILL.md"))
+        self.assertNotIn("not confirmed", self.read("targets/codex/adapter.md"))
+
+    def test_codex_never_gets_a_phase_run_or_claude_wording(self) -> None:
+        agents_md = self.read("dist/codex/AGENTS.md")
+
+        # Codex delegates no phase (decision record 0010) and has no Agent tool.
+        self.assertNotIn("another_ai", agents_md)
+        self.assertNotIn("Agent tool", self.read("targets/codex/adapter.md"))
+
+    def test_the_claude_text_stays_without_codex_wording(self) -> None:
+        claude = self.read("dist/claude/CLAUDE.md")
+
+        for term in ("reasoning_effort", "spawn_agent", "not confirmed"):
+            with self.subTest(term=term):
+                self.assertNotIn(term, claude)
 
 
 class CodexPromptInputTests(CodexTestCase):

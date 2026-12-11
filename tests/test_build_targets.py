@@ -952,7 +952,9 @@ class CommittedCodexOutputTests(unittest.TestCase):
                 self.assertEqual(build_targets.CODEX_READ_ONLY_NOTICE in instructions, fields["read_only"] == "true")
 
     def test_the_codex_adapter_and_footer_stay_small(self) -> None:
-        self.assertLess(len((REPO_ROOT / "targets/codex/adapter.md").read_bytes()), 1024)
+        # Issue #136 (decision record 0009, amendment of 2026-12-10): the phase-line sentence takes the Codex adapter past
+        # the 1 KB of decision record 0004, so its budget is 1400 bytes.
+        self.assertLess(len((REPO_ROOT / "targets/codex/adapter.md").read_bytes()), 1400)
         self.assertLessEqual(len((REPO_ROOT / "targets/codex/agent-footer.md").read_text(encoding="utf-8").splitlines()), 3)
 
 

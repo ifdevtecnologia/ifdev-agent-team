@@ -215,8 +215,8 @@ class PhaseStateTests(unittest.TestCase):
 
         self.assertEqual(sa_phases.entry("Review", AIReference("Codex", None, None), "Codex", None),
                          {"state": "principal", "ai": "codex"})
-        self.assertEqual(sa_phases.entry("Review", AIReference("Codex", "m", None), "Codex", None)["state"],
-                         "not_supported_yet")
+        # Issue #136: Codex conducting applies its own Review line, never delegating it.
+        self.assertEqual(sa_phases.entry("Review", AIReference("Codex", "m", None), "Codex", None)["state"], "applied")
         self.assertEqual(sa_phases.entry("Architecture", AIReference("Claude", "opus", None), "Codex", None)["state"],
                          "not_supported_yet")
         self.assertEqual(sa_phases.entry("Review", AIReference("Claude", "opus", "high"), "Claude", None)["state"], "applied")
@@ -918,9 +918,11 @@ class CheckTests(CommandTestCase):
             "and when this AI conducts; otherwise the main agent asks first)",
             "- Design: Codex (runs only when this AI conducts; with another AI conducting, not supported yet)",
             "- Implementation: the principal AI",
+            # Issue #136: with a model or an effort, Codex conducting applies them.
             "- Review: Codex, model synthetic-model-2, effort auto (runs the roles in place of the main AI's when Claude "
-            "conducts, in an allowed project; otherwise the main agent asks first)",
-            "- Testing: Codex, effort low (not supported yet)",
+            "conducts, in an allowed project, and applied when this AI conducts; otherwise the main agent asks first)",
+            "- Testing: Codex, effort low (applied when Codex conducts; with another AI conducting, the main agent asks "
+            "first)",
         ])
 
     def test_a_claude_line_is_unchanged(self) -> None:
