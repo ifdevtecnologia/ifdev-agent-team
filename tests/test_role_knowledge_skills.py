@@ -167,6 +167,17 @@ REWRITTEN = {
             " the `secure-code-review` skill. A check you did not run is not a passing check.",
         ),
     },
+    "po": {
+        # Issue #125: a recorded assumption also says how to reverse it.
+        "A product document with: problem, users and outcome with success measures": (
+            "A product document with: problem, users and outcome with success measures; epics and user stories with"
+            " acceptance criteria; the prioritized backlog with the method and reasons; dependencies and risks; the"
+            " proposed release cut and what is out; stories that need the Analyst, Architect or UX designer;",
+            "open questions split into blocking (need the user) and recorded assumptions (each with its reason and how"
+            " to reverse it). List every file written.",
+            "The backlog is a proposal for the user to confirm and reprioritize, not an authorization to implement.",
+        ),
+    },
     "metrics-analyst": {
         "Plan the instrumentation:": (
             "Avoid personal data in events; when some is unavoidable, flag it for the review with the `privacy-review`"
