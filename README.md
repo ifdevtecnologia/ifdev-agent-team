@@ -11,7 +11,7 @@ One reviewed, versioned set of **global** defaults: a delivery process (Analyze 
 - 🧭 **A team process**: who runs when, from requirements to a pull request a human merges ([`core/instructions.md`](core/instructions.md)).
 - 📏 **Three rules**, defined once: [engineering principles](core/rules/engineering-principles.md), [testing](core/rules/testing.md) and the [Git workflow](core/rules/git-workflow.md).
 - 👥 **Fourteen agents**, each started in a fresh context, read-only where it should be ([`core/agents/`](core/agents/)); the reviewers of the `dev` and the `architect` are generated from their role, with the same knowledge.
-- 🧰 **Twenty-five skills**: local verification, work sessions, safe refactoring, end-to-end tests, process metrics, the second validation and stack guidance, plus hidden skills that hold the Dev's delivery and each role's review checklists and knowledge.
+- 🧰 **Twenty-six skills**: local verification, work sessions, safe refactoring, end-to-end tests, process metrics, the second validation and stack guidance, plus hidden skills that hold the Dev's delivery and each role's review checklists and knowledge.
 - 🔒 **A safe installer**: symlinks instead of copies (except the Codex custom agents, which Codex only loads as regular files), backups instead of deletion, a dry run, no elevated privileges.
 
 ## 🧭 How the team works

@@ -16,8 +16,8 @@ from test_install import LEGACY_SOURCES, MANAGED, REPO_ROOT, InstallerTestCase, 
 
 ALL = ("--target", "all")
 CLAUDE_ITEMS = len(MANAGED)
-# The codex target owns forty-two items, two of them shared with claude (the two runtimes).
-CODEX_ITEMS = 42
+# The codex target owns forty-three items, two of them shared with claude (the two runtimes).
+CODEX_ITEMS = 43
 ALL_ITEMS = CLAUDE_ITEMS + CODEX_ITEMS - 2
 ITEM_LINE = re.compile(r"^(\S+)\s+~/(\S+)$")
 

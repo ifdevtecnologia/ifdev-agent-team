@@ -1,4 +1,4 @@
-**Codex.** Each role named below is the custom agent of the same name, `~/.codex/agents/<name>.toml`: start a role in a fresh context with `spawn_agent`, using that custom agent and `fork_turns: "none"`, and pass it the objective, the acceptance criteria and the scope. A fork with the full history is not an independent review. Codex does not enforce read-only roles: they are read-only by instruction, and any file a read-only role edits is reported. The named rules (`engineering-principles`, `testing`, `git-workflow`) are the sections after the team process in this file; skills live in `~/.agents/skills/<name>/`. The global instructions are this file, `~/.codex/AGENTS.md`; the project's instructions are its `AGENTS.md` plus its `.codex/` directory. When the `dev` reports `checks not registered`, wait with one shell command that waits 60 seconds before each query of `gh pr checks <pr> --json name --jq length`, for up to 5 minutes; with checks, start one `dev` to continue, else report `no checks`.
+**Codex.** Each role named below is the custom agent of the same name, `~/.codex/agents/<name>.toml`: start a role in a fresh context with `spawn_agent`, using that custom agent and `fork_turns: "none"`, and pass it the objective, the acceptance criteria and the scope. A fork with the full history is not an independent review. Codex does not enforce read-only roles: they are read-only by instruction, and any file a read-only role edits is reported. The named rules (`engineering-principles`, `testing`, `git-workflow`) are the sections after the team process in this file; skills live in `~/.agents/skills/<name>/`. The global instructions are this file, `~/.codex/AGENTS.md`; the project's instructions are its `AGENTS.md` plus its `.codex/` directory. Before the first role of each task, run the `plan` of the `second-ai` skill; at every start of a role of a phase it reports as `applied`, pass that phase's `model` and `applied_effort` as the `model` and `reasoning_effort` of `spawn_agent`, leaving out a null one, never converting either; a refused value means that role does not start: report it, never retry with another value or none. When the `dev` reports `checks not registered`, wait with one shell command that waits 60 seconds before each query of `gh pr checks <pr> --json name --jq length`, for up to 5 minutes; with checks, start one `dev` to continue, else report `no checks`.
 
 # Global engineering instructions
 
@@ -333,6 +333,16 @@ Record each candidate check with an applicability status, separately from its re
 - **BLOCKED:** relevant but cannot run safely in this environment (missing tool, service or permission).
 
 A clearly irrelevant check marked NOT APPLICABLE does not reduce COMPLETE to PARTIAL. A relevant check that is BLOCKED, or a skip whose justification leaves real uncertainty, does. Mandatory project checks and test coverage of meaningful behavior stay mandatory regardless of impact classification.
+
+## Test first
+
+The Dev role develops each new or changed behavior test first, in a red → green → refactor cycle:
+
+1. **Red:** write or adjust the test first, run it and see it fail for the expected reason (the missing or wrong behavior, not a setup, syntax or import error). For a bug fix, the red test is the regression test above, the one the `debugger` agent proposed when it ran.
+2. **Green:** implement the minimum change that makes it pass.
+3. **Refactor:** simplify only with the tests green, and rerun them.
+
+Test first does not apply to a refactoring without behavior change, which follows the `safe-refactor` skill, to documentation, static declarative configuration or generated code, nor where a boundary that cannot be exercised locally makes it infeasible; record the reason in the report, as for any exception above. The Dev's report states, for each behavior, the test written first and the failure observed before the implementation (command and summarized result), or its exception. The independent reviewer and QA check that record and the test coverage, without reconstructing the commit order.
 
 ## Validation and reporting
 

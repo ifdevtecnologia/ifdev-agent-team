@@ -1,8 +1,9 @@
 """The phases of `plan` (decision record 0009, amendment of issue #112, and decision record 0010): for each phase line,
 whether the conducting AI applies its model and effort to the roles of that phase, whether another AI runs those roles
 in its place, and the effort that `auto` takes from the task's story points. Only the conducting AI's own tool can
-apply them, and only with a model it accepts; another AI gets the model exactly as written. Nothing is converted, and
-nothing here starts a process or reads a file: `plan` adds the readiness of a phase run by another AI (sa_run)."""
+apply them, and only with a model it accepts (any model, for a tool that checks it only at the call); another AI gets
+the model exactly as written. Nothing is converted, and nothing here starts a process or reads a file: `plan` adds the
+readiness of a phase run by another AI (sa_run)."""
 
 from __future__ import annotations
 
@@ -61,15 +62,15 @@ def entry(phase: str, reference: AIReference | None, conductor: str, story_point
         return {"state": ANOTHER_AI, "ai": reference.name.lower(), "model": reference.model, "effort": reference.effort,
                 "applied_effort": applied_effort, "effort_basis": basis, "roles": list(PHASE_ROLES[phase])}
 
-    models = KNOWN_AIS[conductor].phase_models
+    conducting = KNOWN_AIS[conductor]
 
-    if reference.name != conductor or not models:
+    if reference.name != conductor or not conducting.applies_phases():
         return {"state": "not_supported_yet", "ai": reference.name.lower(), "model": reference.model,
                 "effort": reference.effort}
 
     roles = list(PHASE_ROLES[phase])
 
-    if reference.model is not None and reference.model not in models:
+    if conducting.refuses_phase_model(reference.model):
         return {"state": "not_supported", "reason": "model_not_alias", "ai": reference.name.lower(),
                 "model": reference.model, "effort": reference.effort, "roles": roles}
 

@@ -50,6 +50,7 @@ MANAGED_ITEMS=(
   "core/skills/devops|.claude/skills/devops|claude"
   "core/skills/tech-writing|.claude/skills/tech-writing|claude"
   "core/skills/debugging|.claude/skills/debugging|claude"
+  "core/skills/discovery|.claude/skills/discovery|claude"
   # Reader of the toolkit settings and runtime of the second validation, the same for every tool
   # (decision records 0008 and 0009). They are kept out of ~/.config/ifdev-agent-team, the owner's
   # directory, which no item may touch: install.sh only creates config.md there when it is absent.
@@ -97,6 +98,7 @@ MANAGED_ITEMS=(
   "core/skills/devops|.agents/skills/devops|codex"
   "core/skills/tech-writing|.agents/skills/tech-writing|codex"
   "core/skills/debugging|.agents/skills/debugging|codex"
+  "core/skills/discovery|.agents/skills/discovery|codex"
 )
 
 # Sources that moved to a new path (decision record 0004), as "<old source>|<destination>". A

@@ -23,7 +23,13 @@ fast test_build_targets
 fast test_claude_hooks
 fast test_context_budget
 fast test_context_budget_acceptance
+fast test_dev_test_first_acceptance
+fast test_discovery
+fast test_discovery_acceptance
+fast test_discovery_template_acceptance
 fast test_finding_classification_acceptance
+fast test_observability_source
+fast test_observability_source_acceptance
 fast test_orchestration_acceptance
 fast test_orchestration_text
 fast test_process_metrics
@@ -36,6 +42,7 @@ fast test_process_metrics_readers
 fast test_process_metrics_report_metrics
 fast test_process_metrics_telemetry
 fast test_project_templates
+fast test_question_filter_acceptance
 fast test_refinement_status
 fast test_refinement_status_acceptance
 fast test_review_pair_vocabularies_acceptance
@@ -72,10 +79,14 @@ full test_benchmark_isolate
 full test_benchmark_runner
 full test_by_name_references_acceptance
 full test_codex_copy_records_acceptance
+full test_codex_phase_lines_acceptance
 full test_codex_target
 full test_codex_target_acceptance
+full test_dev_test_first_installed_acceptance
+full test_discovery_installed_acceptance
 full test_estimation_step_acceptance
 full test_install
+full test_metrics_dir_from_settings_acceptance
 full test_notifications_removal
 full test_process_metrics_acceptance
 full test_process_metrics_extract_acceptance
@@ -83,6 +94,7 @@ full test_process_metrics_report
 full test_process_metrics_report_acceptance
 full test_process_metrics_report_data_acceptance
 full test_process_metrics_telemetry_acceptance
+full test_question_filter_installed_acceptance
 full test_remove_notifications_acceptance
 full test_retired_grouping_acceptance
 full test_retired_reviewer_family_acceptance

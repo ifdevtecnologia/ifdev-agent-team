@@ -32,7 +32,7 @@ The clone location is free: links point to wherever the repository lives, so kee
 | `claude` (Claude Code) | subagents of the same name | enforced (edit tools blocked) | supported |
 | `codex` (OpenAI Codex CLI) | custom agents started with `spawn_agent` and `fork_turns: "none"` | by instruction only | supported; custom agent registration still needs a manual check in a Codex session |
 
-The exact items of each target are listed in [development.md](development.md#layout): forty-five links for `claude`, and for `codex` twenty-eight links plus the fourteen agent copies (the `settings` and `second-ai` runtimes are shared by both).
+The exact items of each target are listed in [development.md](development.md#layout): forty-six links for `claude`, and for `codex` twenty-nine links plus the fourteen agent copies (the `settings` and `second-ai` runtimes are shared by both).
 
 ## What the installer guarantees
 
@@ -117,7 +117,7 @@ The exit status is 0 when everything is `ok`, 1 when something needs attention (
 
 ## What the toolkit owns
 
-The repository owns only the linked items of the installed targets (forty-five for `claude` and twenty-eight for `codex`; two of them are shared) and the Codex agent copies that still match their recorded checksum (fourteen); in `~/.claude/settings.json`, only the three hook entries earlier versions added, which it removes. It does not version or manage the base Codex `config.toml`, the rest of `~/.claude/settings.json`, or other Claude or Codex permissions, authentication, caches, plugins, histories, built-in or third-party skills, or project trust configuration; those stay machine-local and untouched, except a skill or other item already at one of the managed paths, which is moved to the backups as described above (rename it and restore it from the backup if you want to keep it). Installing and uninstalling never change permissions, sandbox settings or command authority.
+The repository owns only the linked items of the installed targets (forty-six for `claude` and twenty-nine for `codex`; two of them are shared) and the Codex agent copies that still match their recorded checksum (fourteen); in `~/.claude/settings.json`, only the three hook entries earlier versions added, which it removes. It does not version or manage the base Codex `config.toml`, the rest of `~/.claude/settings.json`, or other Claude or Codex permissions, authentication, caches, plugins, histories, built-in or third-party skills, or project trust configuration; those stay machine-local and untouched, except a skill or other item already at one of the managed paths, which is moved to the backups as described above (rename it and restore it from the backup if you want to keep it). Installing and uninstalling never change permissions, sandbox settings or command authority.
 
 ## Troubleshooting
 

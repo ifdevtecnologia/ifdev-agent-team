@@ -14,6 +14,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CORE = REPO_ROOT / "core"
 INSTRUCTIONS = CORE / "instructions.md"
 TARGETS = ("claude", "codex")
+# The size budget of each adapter: 1 KB (decision record 0004), 1400 bytes for Codex since issue #136.
+ADAPTER_BUDGET = {"claude": 1024, "codex": 1400}
 # The phrases that let the main agent implement, fix or deliver, or that tied the records to it doing the Dev work.
 OLD_PHRASES = (
     "may implement itself",
@@ -320,7 +322,7 @@ class ToolNeutralityTests(unittest.TestCase):
                 self.assertIn("waits 60 seconds before each query of `gh pr checks <pr> --json name --jq length`", adapter)
                 # A: one continuation with checks, `no checks` without them.
                 self.assertIn("with checks, start one `dev` to continue, else report `no checks`.", adapter)
-                self.assertLess(len(adapter.encode("utf-8")), 1024)
+                self.assertLess(len(adapter.encode("utf-8")), ADAPTER_BUDGET[target])
 
 
 if __name__ == "__main__":

@@ -344,8 +344,9 @@ class PlanListsOnlyTheRemainingRolesAcceptanceTests(PhaseRunTestCase):
                             self.assertEqual(entry["roles"], self.REMAINING[phase], entry)
 
         # Not vacuous: with Claude conducting, the two delegated phases of the first and third settings and the six
-        # applied phases of the second list their roles; the other conductors list none.
-        self.assertEqual(listed, 10)
+        # applied phases of the second list their roles; with Codex conducting (issue #136), its own lines are applied, the
+        # two of the first settings and the six of the third; Cursor and Antigravity list none.
+        self.assertEqual(listed, 18)
         self.write_phases(REVIEW_LINE, ARCHITECTURE_LINE)
         phases = self.plan("claude")["phases"]
 

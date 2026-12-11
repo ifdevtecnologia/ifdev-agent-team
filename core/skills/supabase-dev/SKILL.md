@@ -30,6 +30,7 @@ Apply this on top of what the project defines, which wins when it is more specif
 ## Edge Functions, storage and auth
 
 - Edge Functions validate input, verify the caller's JWT unless the function is meant to be public, return clear error codes and read secrets only from the function's environment.
+- Observability, following the observability step of the `devops` skill: Edge Functions write structured log entries (for example one JSON object per line) with the request's id and the context of each error they handle. Reading the logs of a hosted project is a remote step. A third-party monitoring SDK is a new dependency and a data flow to a third party: flag it to the main agent for the `secure-code-review` and `privacy-review` skills.
 - Create private buckets unless public access is intended; access goes through storage policies or signed URLs with short expiry.
 - Auth settings, redirect URLs and email templates live in configuration; changing them on a remote project is a remote step.
 

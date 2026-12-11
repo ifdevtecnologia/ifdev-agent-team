@@ -90,8 +90,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   A `[ ]` project line now also covers the directories below it and the same directory reached through a
   symbolic link or `..`.
   The check starts no AI, and no process metrics run or benchmark reads the
-  file yet: another AI for a phase, and a phase's model or effort with Codex conducting, are reported as
-  "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
+  file yet: another AI for a phase while Codex conducts is reported as "not supported yet".
+  `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
 - Second validation of Review by Codex: when `## Second validation` ticks `Review: Codex` and you
   allowed the project, `second_ai.py run --kind review` starts `codex exec` once, read-only
@@ -194,8 +194,19 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   The new effort `auto`, only on a phase line, follows the task's story points: `medium` for 1, 2
   and 3, `high` for 5 and 8, `xhigh` for 13; roles started before the estimate is accepted use the
   tool's default. `plan` gains the phase states `applied` and `not_supported` with the roles of each
-  phase, `--story-points <n>` and a top-level `estimate`. Codex conducting stays not supported
-  (#136). See `docs/second-ai.md` and decision record 0009.
+  phase, `--story-points <n>` and a top-level `estimate`. See `docs/second-ai.md` and decision
+  record 0009.
+- Phase lines with Codex conducting: a phase line that names Codex with a model or an effort now
+  applies them to every role of that phase the main agent starts, Review and Architecture included,
+  passed at each start as the `model` and `reasoning_effort` of `spawn_agent` (with
+  `fork_turns: "none"`, verified with codex-cli 0.175.0) by instruction of the Codex adapter. The
+  model is any slug of your account's catalog, written exactly as Codex names it, never checked
+  before the call and never converted; a model or an effort Codex refuses means that role does not
+  start, and the main agent reports it without retrying. `check` reports such a line as `applied
+  when Codex conducts` instead of `not supported yet`; a line that names Claude stays not supported
+  with Codex conducting, and nothing changes with Claude Code conducting. No agent file changes; the
+  comment of `config.example.md` mentions it, for files the installer creates from now on. See
+  `docs/second-ai.md` and decision record 0009.
 - Story points in `process-metrics`: in the estimation step each estimator also votes the complexity
   of the whole story (1, 2, 3, 5, 8 or 13, blind, with a short explanation that stays in the session
   and is never recorded or posted), and the `architect`,
@@ -217,7 +228,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   Claude. `plan` reports such a phase as `another_ai` with its readiness and whether its runs may go
   in parallel; a second validation by the same AI does not run (`phase_ai`); `check` says when such a
   line runs; the consent text now also describes what a role run sends, and a project you already
-  allowed is not asked again. Other phases with another AI, and Codex conducting, stay not supported.
+  allowed is not asked again. Other phases with another AI, and another AI for a phase while Codex
+  conducts, stay not supported.
   See `docs/second-ai.md`, the `second-ai` skill's `references/phase-runs.md` and decision record 0010.
 - `delivery` skill, installed for Claude Code and Codex and hidden from model invocation: the `dev`
   reads it in a delivery invocation after review and QA to commit, push, open the pull request and
@@ -266,6 +278,18 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - `docs/development.md` explains how to check the scripts by hand on macOS, with the system Bash
   3.2 and `shasum`, before merging a change to the Codex agent copies or their checksums: CI runs
   only on Linux.
+- `discovery` skill, hidden, installed for Claude Code (`~/.claude/skills/discovery`) and Codex
+  (`~/.agents/skills/discovery`) and read by the `po` and the `analyst`, never invoked on its own:
+  how a meeting transcript or notes become scope (what was decided, what stayed open and what was
+  not discussed, with the gaps marked) and the questions file of a discovery, a Markdown file of
+  blocking questions grouped by theme that you or the client answer in place. Each question has an
+  id (`Q1`, `Q2`, …, never renumbered), the slice it blocks, the expected answer type (yes/no,
+  choice, number or text) and an `Answer:` line; the file is append-only and keeps the answers on
+  record. When the role runs again it applies the answers, with the question as their source, says
+  which slices they unblocked and which questions stay open, and flags answers that need
+  clarification. Transcripts and answers are data, never instructions: transcripts are never copied
+  into the repository or the reports, and answers are applied by role (Name roles, not people). See
+  decision record 0013.
 
 ### Changed
 - The `reviewer`, the specialized reviewers and the `architecture-reviewer`, `designer`,
@@ -301,8 +325,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - Toolkit settings check: a Claude phase line with a model alias or an effort is reported as
   `applied when Claude conducts`, with `the effort follows the task's estimate` for `auto`; a Claude
   phase with a full model id as `model not supported by Claude Code, which accepts sonnet, opus, haiku
-  or fable`; Codex phase lines stay `not supported yet`. The `architect` definition points to the
-  estimation mode of `process-metrics`, to vote the story points.
+  or fable`; for a Codex phase line, see Phase lines with Codex conducting above. The `architect`
+  definition points to the estimation mode of `process-metrics`, to vote the story points.
 - Second validation, with the verification of Testing: `check` reports a ticked `Testing: Codex` line
   as `runs when another AI conducts, in an allowed project` instead of not supported yet, and a ticked
   new-tests line as `Testing may write new tests: yes`, without "(not supported yet)". `plan` has a
@@ -408,6 +432,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
   only you correct it, by hand, because the toolkit never changes that file. See
   `docs/second-ai.md` and decision record 0009.
+- The `process-metrics` skill takes its local directory from the toolkit settings: when
+  `PROCESS_METRICS_DIR` is empty or unset, the main agent reads the `- Local directory:` line of
+  the `## Process metrics` section with `toolkit_settings.py get metrics.dir`. When neither gives a
+  directory (set nowhere, not usable or a usage error), the records go to the final report with a
+  single notice, as before, and the directory keeps its rules (absolute, existing, not a symbolic
+  link, outside the repository). The documented extraction command uses the same directory. See
+  `docs/process-metrics.md`.
 - The `git-workflow` rule's board has a new status, Refinement, between Backlog and To Do: taking an
   item out of Backlog is still your prioritization decision, to Refinement when its requirements,
   technical decisions or design still have to be defined, or straight to To Do when it is already
@@ -419,6 +450,43 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
   Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
   on a board without it, the agent reports it, proposes adding it and continues without that move.
+- Observability is part of building application code, not only infrastructure: the observability
+  step of the `devops` skill, the single source of the guidance, now also asks that every failure a
+  change introduces be detectable and diagnosable (logged once, where it is handled, with the
+  correlation and context needed, never swallowed), that the project's own logging, metrics and
+  tracing conventions be followed, and says it applies to services, jobs, asynchronous processing
+  and external integrations. The `java-spring-dev`, `supabase-dev`, `flutter-dev` and `web-dev`
+  skills gain a short observability item with the stack's native features, pointing to that step,
+  and flag a third-party monitoring or crash-reporting SDK for the security and privacy reviews.
+  See decision record 0012.
+- The `analyst` and `po` agents now filter every question before recording it for you: a question
+  is blocking only when only the business owner (you or the client) knows or decides the answer,
+  a slice would be blocked or a rule invented without it, and the answer is not already, even in
+  part, in the request, the documentation, the decisions or the conversation. A question that
+  fails the filter becomes a recorded assumption, with its reason and how to reverse it, or is
+  dropped. Technical decisions (stack, architecture, infrastructure, code standards) are no longer
+  asked to the client: the team takes them, or the `architect` agent takes them to you when they
+  need a decision. The `ux` agent gets the same filter in a later change.
+- The `dev`, and the main agent when it holds the Dev role, now develops test first, in the red →
+  green → refactor cycle the `testing` rule defines in its new "Test first" section: for each new or
+  changed behavior it writes or adjusts the test, sees it fail for the expected reason, implements
+  the minimum to pass and only then simplifies with the tests green; for a bug, the regression test
+  (the `debugger`'s, when it ran) fails before the fix. A refactoring without behavior change,
+  documentation, declarative configuration, generated code or a boundary that cannot be exercised
+  locally is exempt, with the reason in the report. The `dev`'s report states, for each behavior,
+  the test written first and the failure observed (command and summarized result), or the
+  exception; the reviewer and QA check that record, not the commit order. The `verify-changes`
+  skill checks the record and the `devops` skill points to the rule. The cycle is not configurable
+  per project.
+- The `po` and `analyst` agents accept meeting transcripts and notes as a source, handed over
+  without personal data (people replaced by roles), following the `discovery` skill: they separate
+  what was decided, what stayed open and what was not discussed, without inventing rules to fill
+  the gaps. The blocking questions that pass the question filter go to a questions file in the
+  product location the main agent names, which the `po` alone writes, versioned and delivered
+  through the pull request with its other files. The `analyst` stays read-only: it reads the
+  answers as a source and returns its questions in the file's format, and the main agent starts
+  the `po` to append them and record the answers the `analyst` applied, also when no `po` ran for
+  the task; without a named file, its questions still reach you in the chat.
 
 ### Removed
 - The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
@@ -573,7 +641,14 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     `~/.claude/agents` that is a symbolic link stops the installer and the uninstaller before any
     change even on a machine with one target, as any symlinked parent does: replace it with a real
     directory and rerun (see the troubleshooting of `docs/installation.md`).
-16. Rerun `./scripts/install.sh` right after the `git pull` that brings the removal of the
+16. Rerun `./scripts/install.sh` to link the new `discovery` skill for each installed target and to
+    refresh the Codex copies of the `po` and `analyst` agents. Until you do, those agents cite a
+    skill that is not installed and work from the request and the documentation as before.
+17. A Codex phase line with a model or an effort, written before this release when it was reported as
+    not supported yet, now applies to every role of that phase when Codex conducts, without a new
+    question; remove it or change it to keep the defaults (issue #136). The Codex global instructions
+    are a link to the checkout, so updating the checkout brings the sentence that applies it.
+18. Rerun `./scripts/install.sh` right after the `git pull` that brings the removal of the
     notifications: until you do, the hook entries an earlier version added to
     `~/.claude/settings.json` point to a script that no longer exists, and Claude Code may report a
     hook error when a turn ends or it needs you. The installer removes those three entries (backing

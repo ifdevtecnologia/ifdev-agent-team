@@ -90,7 +90,7 @@ Free text, finding descriptions and file locations, code, commands, paths, file 
 ## Where records go
 
 1. **A new comment on the issue**, only with the mode `on`, when delivery is authorized and posting works. Comments carry the marker `<!-- process-metrics v1 -->` followed by a `jsonl` block that starts with its `block` header. Without delivery authorization, the main agent proposes the comment with the commits and publishes nothing.
-2. **A local file** `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`, with the mode `local`, or with `on` when the comment failed. `PROCESS_METRICS_DIR` must be an absolute, existing directory that is not a symlink and lies outside every repository (for example a directory under your home); avoid synced folders. Subdirectories are created with mode 0700 and the file with 0600. The file holds plain JSON lines, each block starting with its header. Local blocks have no trustworthy creation time.
+2. **A local file** `<local directory>/<owner>/<repo>/<n>.jsonl`, with the mode `local`, or with `on` when the comment failed. The local directory is `PROCESS_METRICS_DIR` when it is not empty, otherwise the `- Local directory:` line of the `## Process metrics` section of your [toolkit settings](second-ai.md#settings) file, which the agent reads with `toolkit_settings.py get metrics.dir`; when neither gives a usable directory (any exit status of the reader other than 0, such as 3 when it is set nowhere, 1 when it is not usable and 2 on a usage error, or a reader that cannot run), the records go to the final report, with a single notice. The local directory must be an absolute, existing directory that is not a symlink and lies outside every repository (for example a directory under your home); avoid synced folders. Subdirectories are created with mode 0700 and the file with 0600. The file holds plain JSON lines, each block starting with its header. Local blocks have no trustworthy creation time.
 3. **The main agent's final report**, in the comment layout, marked "not published", when the mode is not chosen yet or neither destination above is usable.
 
 v1 assumes one posting account per issue: have a single GitHub account post the records for an issue.
@@ -122,7 +122,7 @@ The config is the key that links the aliases back to repositories and accounts: 
 
 A subagent prompt names a repository without its owner, so two configured repositories whose sanitized names are equal (two owners' `api`, or `my.app` and `my-app`) leave the transcripts of both unlinked (`ambiguous_repository`): put them in separate runs, each with its own config.
 
-**2. Export and extract** every repository of the config in one run. Replace the repositories in the first `for` list, the project directories in the second one (see [Local telemetry](#local-telemetry); remove that loop if you do not want it) and the checkout path (bash or zsh). For another config, such as a client's, change `config` and `out` together, with its repositories, project directories and `PROCESS_METRICS_DIR`: the earlier `invocations.csv` is taken from `out`. The output goes to a directory of its own, and the exports are removed whether or not the extraction works:
+**2. Export and extract** every repository of the config in one run. Replace the repositories in the first `for` list, the project directories in the second one (see [Local telemetry](#local-telemetry); remove that loop if you do not want it) and the checkout path (bash or zsh). For another config, such as a client's, change `config` and `out` together, with its repositories, project directories and `local_dir`: the earlier `invocations.csv` is taken from `out`. The output goes to a directory of its own, and the exports are removed whether or not the extraction works:
 
 ```bash
 (
@@ -132,6 +132,8 @@ A subagent prompt names a repository without its owner, so two configured reposi
   trap 'exit 1' HUP INT TERM
   config="$HOME/.config/process-metrics/config.json"
   out="$HOME/process-metrics-csv"
+  local_dir="${PROCESS_METRICS_DIR:-$(python3 -I -S -B "/path/to/ifdev-agent-team/settings/toolkit_settings.py" get metrics.dir)}"
+  [ -n "$local_dir" ] || exit 1
   set --
   n=0
   for repository in "OWNER/REPO" "OWNER/OTHER-REPO"; do
@@ -145,7 +147,7 @@ A subagent prompt names a repository without its owner, so two configured reposi
   if [ -f "$out/invocations.csv" ]; then
     set -- "$@" --previous "$out/invocations.csv"
   fi
-  python3 "/path/to/ifdev-agent-team/process-metrics/pm_extract.py" "$@" --config "$config" --out "$out" --local-dir "$PROCESS_METRICS_DIR"
+  python3 "/path/to/ifdev-agent-team/process-metrics/pm_extract.py" "$@" --config "$config" --out "$out" --local-dir "$local_dir"
 )
 ```
 
@@ -153,7 +155,7 @@ Each run replaces the five CSV files in `--out`, so a run with one repository dr
 
 The export is one JSON page per line. It asks for no title, no issue body, no URL and, of an issue that mentions another, only its number, and the `--jq` filter blanks the body of every comment that does not start with the records' marker, so ordinary comments do not reach the disk; it also drops the mentions made by pull requests and from other repositories. The export still holds the logins of those who commented, labelled an issue or mentioned it in another issue of the repository, label names, the numbers of those issues and the bodies of marker comments by anyone. When GitHub answers with GraphQL errors, `gh` may print that page unfiltered; the command then fails and the file is removed. Treat the export as confidential and do not keep copies. Set `TMPDIR` if your temporary directory is inside a repository or synced.
 
-`--local-dir` is optional; omit it when you have no local files. Use it with the exports of all of its repositories: an issue of a repository without an export still gets rows, with its board, labels and closing unknown, and the summary counts those repositories (`local_repositories_without_export`). `--local-dir` must hold only files of repositories in the config, so it mixes every repository in it into the run: keep a separate `PROCESS_METRICS_DIR` and run (config and `--out`) for each client.
+`local_dir` is `PROCESS_METRICS_DIR` when it is not empty, otherwise the `metrics.dir` of your toolkit settings; when neither gives one, the command stops before exporting anything. `--local-dir` is optional; remove it and the two `local_dir` lines when you have no local files. Use it with the exports of all of its repositories: an issue of a repository without an export still gets rows, with its board, labels and closing unknown, and the summary counts those repositories (`local_repositories_without_export`). `--local-dir` must hold only files of repositories in the config, so it mixes every repository in it into the run: keep a separate local directory (`local_dir`) and run (config and `--out`) for each client.
 
 Every input is checked before anything is written. The same inputs give byte-identical files, with mode 0600. Exit status:
 
@@ -334,7 +336,7 @@ There is no automatic retention; you decide. In normal operation the agent never
 - **Comments:** delete the comments that start with `<!-- process-metrics v1 -->` on the issue (GitHub web interface, or the GitHub API for issue comments).
 - **Extraction files:** deleting a comment or a local file leaves its copy in the CSV files and in any export you kept: extract again (the files are replaced) or delete them. The same goes for the `escaped-defect` label: the row leaves `escaped_defects.csv` with the next extraction. Removing the label does not erase its history or the mention from the issue timeline. The documented command removes its exports; delete any other one, since it names the accounts that commented on, labelled or mentioned the issues. The extractor never copies or deletes a transcript. Delete the five CSV files when you no longer need them, and the config with them. The monthly reports (`report-YYYY-MM.*.md`) are copies of those numbers, with aliases and issue numbers: after removing data, every report written from an extraction that had it must be written again or deleted, of any month, since the trend repeats earlier months and the funnel, link and defect counters cover all the files. A run that stops leaves the earlier reports in place.
 - **Measured rows:** `--previous` keeps them without a time limit, and deleting a transcript, a comment or an issue does not remove them. Add the issue to `skip_issues` and extract again: that is the durable way, since it also drops rows that come back from a transcript or a private copy. Lines deleted from `invocations.csv` by hand (in a text editor; a spreadsheet rewrites the cells, and the file is then refused) come back from both. Delete or clean every private copy too. `issue_not_loaded` rows are kept as well, so an issue removed from the export still has its rows. After removing a repository from the config, the extraction stops with `unconfigured_alias` until you delete its lines from the file.
-- **Local file:** delete `$PROCESS_METRICS_DIR/<owner>/<repo>/<n>.jsonl`, or the whole directory.
+- **Local file:** delete `<local directory>/<owner>/<repo>/<n>.jsonl` (`PROCESS_METRICS_DIR`, or else the `metrics.dir` of your toolkit settings), or the whole directory.
 
 Deleting a comment does not recall what already left GitHub: notification e-mails sent to the issue's subscribers, webhook deliveries and, on public repositories, public event archives and mirrors.
 
