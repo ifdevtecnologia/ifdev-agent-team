@@ -25,6 +25,7 @@ fast test_build_targets
 fast test_claude_hooks
 fast test_context_budget
 fast test_context_budget_acceptance
+fast test_dev_test_first_acceptance
 fast test_discovery
 fast test_discovery_acceptance
 fast test_discovery_template_acceptance
@@ -82,6 +83,7 @@ full test_by_name_references_acceptance
 full test_codex_copy_records_acceptance
 full test_codex_target
 full test_codex_target_acceptance
+full test_dev_test_first_installed_acceptance
 full test_discovery_installed_acceptance
 full test_estimation_step_acceptance
 full test_install

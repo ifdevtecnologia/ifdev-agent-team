@@ -455,6 +455,17 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   dropped. Technical decisions (stack, architecture, infrastructure, code standards) are no longer
   asked to the client: the team takes them, or the `architect` agent takes them to you when they
   need a decision. The `ux` agent gets the same filter in a later change.
+- The `dev`, and the main agent when it holds the Dev role, now develops test first, in the red →
+  green → refactor cycle the `testing` rule defines in its new "Test first" section: for each new or
+  changed behavior it writes or adjusts the test, sees it fail for the expected reason, implements
+  the minimum to pass and only then simplifies with the tests green; for a bug, the regression test
+  (the `debugger`'s, when it ran) fails before the fix. A refactoring without behavior change,
+  documentation, declarative configuration, generated code or a boundary that cannot be exercised
+  locally is exempt, with the reason in the report. The `dev`'s report states, for each behavior,
+  the test written first and the failure observed (command and summarized result), or the
+  exception; the reviewer and QA check that record, not the commit order. The `verify-changes`
+  skill checks the record and the `devops` skill points to the rule. The cycle is not configurable
+  per project.
 - The `po` and `analyst` agents accept meeting transcripts and notes as a source, handed over
   without personal data (people replaced by roles), following the `discovery` skill: they separate
   what was decided, what stayed open and what was not discussed, without inventing rules to fill
