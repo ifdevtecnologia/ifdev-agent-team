@@ -37,7 +37,7 @@ python3 -m unittest discover -s tests -v
 
 Add an entry under **Unreleased** in `CHANGELOG.md` for every user-visible change; a change that adds, moves or retires a managed item also adds an **Upgrade** note telling installed machines to rerun `./scripts/install.sh`.
 
-All must pass locally; CI runs the same commands, with the tests under coverage (see [Validation and tests](docs/development.md#validation-and-tests)). Fix ShellCheck and Ruff findings instead of disabling them; an intentional exception is an inline disable comment with its reason.
+All must pass locally, the full test suite included: on pull requests CI runs the lint, the validator and only the fast test tier, and the full suite with coverage runs weekly (see [Test tiers](docs/development.md#test-tiers)). Classify a new test module in `tests/tiers.txt`. Fix ShellCheck and Ruff findings instead of disabling them; an intentional exception is an inline disable comment with its reason.
 
 ## Commits and pull requests
 
