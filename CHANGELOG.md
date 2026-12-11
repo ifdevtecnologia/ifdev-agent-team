@@ -90,8 +90,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   A `[ ]` project line now also covers the directories below it and the same directory reached through a
   symbolic link or `..`.
   The check starts no AI and no notification, process metrics run or benchmark reads the
-  file yet: another AI for a phase, and a phase's model or effort with Codex conducting, are reported as
-  "not supported yet". `second_ai.py check` runs the same check. See `docs/second-ai.md` and
+  file yet: another AI for a phase while Codex conducts is reported as "not supported yet".
+  `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
 - Second validation of Review by Codex: when `## Second validation` ticks `Review: Codex` and you
   allowed the project, `second_ai.py run --kind review` starts `codex exec` once, read-only
@@ -194,8 +194,19 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   The new effort `auto`, only on a phase line, follows the task's story points: `medium` for 1, 2
   and 3, `high` for 5 and 8, `xhigh` for 13; roles started before the estimate is accepted use the
   tool's default. `plan` gains the phase states `applied` and `not_supported` with the roles of each
-  phase, `--story-points <n>` and a top-level `estimate`. Codex conducting stays not supported
-  (#136). See `docs/second-ai.md` and decision record 0009.
+  phase, `--story-points <n>` and a top-level `estimate`. See `docs/second-ai.md` and decision
+  record 0009.
+- Phase lines with Codex conducting: a phase line that names Codex with a model or an effort now
+  applies them to every role of that phase the main agent starts, Review and Architecture included,
+  passed at each start as the `model` and `reasoning_effort` of `spawn_agent` (with
+  `fork_turns: "none"`, verified with codex-cli 0.175.0) by instruction of the Codex adapter. The
+  model is any slug of your account's catalog, written exactly as Codex names it, never checked
+  before the call and never converted; a model or an effort Codex refuses means that role does not
+  start, and the main agent reports it without retrying. `check` reports such a line as `applied
+  when Codex conducts` instead of `not supported yet`; a line that names Claude stays not supported
+  with Codex conducting, and nothing changes with Claude Code conducting. No agent file changes; the
+  comment of `config.example.md` mentions it, for files the installer creates from now on. See
+  `docs/second-ai.md` and decision record 0009.
 - Story points in `process-metrics`: in the estimation step each estimator also votes the complexity
   of the whole story (1, 2, 3, 5, 8 or 13, blind, with a short explanation that stays in the session
   and is never recorded or posted), and the `architect`,
@@ -217,7 +228,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   Claude. `plan` reports such a phase as `another_ai` with its readiness and whether its runs may go
   in parallel; a second validation by the same AI does not run (`phase_ai`); `check` says when such a
   line runs; the consent text now also describes what a role run sends, and a project you already
-  allowed is not asked again. Other phases with another AI, and Codex conducting, stay not supported.
+  allowed is not asked again. Other phases with another AI, and another AI for a phase while Codex
+  conducts, stay not supported.
   See `docs/second-ai.md`, the `second-ai` skill's `references/phase-runs.md` and decision record 0010.
 - `delivery` skill, installed for Claude Code and Codex and hidden from model invocation: the `dev`
   reads it in a delivery invocation after review and QA to commit, push, open the pull request and
@@ -301,8 +313,8 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - Toolkit settings check: a Claude phase line with a model alias or an effort is reported as
   `applied when Claude conducts`, with `the effort follows the task's estimate` for `auto`; a Claude
   phase with a full model id as `model not supported by Claude Code, which accepts sonnet, opus, haiku
-  or fable`; Codex phase lines stay `not supported yet`. The `architect` definition points to the
-  estimation mode of `process-metrics`, to vote the story points.
+  or fable`; for a Codex phase line, see Phase lines with Codex conducting above. The `architect`
+  definition points to the estimation mode of `process-metrics`, to vote the story points.
 - Second validation, with the verification of Testing: `check` reports a ticked `Testing: Codex` line
   as `runs when another AI conducts, in an allowed project` instead of not supported yet, and a ticked
   new-tests line as `Testing may write new tests: yes`, without "(not supported yet)". `plan` has a
@@ -548,6 +560,10 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     `~/.claude/agents` that is a symbolic link stops the installer and the uninstaller before any
     change even on a machine with one target, as any symlinked parent does: replace it with a real
     directory and rerun (see the troubleshooting of `docs/installation.md`).
+16. A Codex phase line with a model or an effort, written before this release when it was reported as
+    not supported yet, now applies to every role of that phase when Codex conducts, without a new
+    question; remove it or change it to keep the defaults (issue #136). The Codex global instructions
+    are a link to the checkout, so updating the checkout brings the sentence that applies it.
 
 ## 0.2.0 - 2026-11-12
 

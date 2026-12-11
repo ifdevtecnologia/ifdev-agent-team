@@ -78,7 +78,11 @@ class PhaseStateAcceptanceTests(PhaseRunTestCase):
         codex = self.plan(conductor="codex")["phases"]
 
         self.assertEqual(codex["Review"], {"state": "principal", "ai": "codex"})
-        self.assertEqual(codex["Architecture"]["state"], "not_supported_yet")
+        # Issue #136: Codex applies its own Architecture line, and never makes it `another_ai`.
+        self.assertEqual(codex["Architecture"], {"state": "applied", "ai": "codex", "model": None, "effort": "high",
+                                                 "applied_effort": "high", "effort_basis": "fixed",
+                                                 "roles": ["architect", "architect-reviewer"]})
+        self.assertEqual(set(codex["Architecture"]) & READINESS_KEYS, set())
 
         for conductor in ("cursor", "antigravity"):
             with self.subTest(conductor=conductor):

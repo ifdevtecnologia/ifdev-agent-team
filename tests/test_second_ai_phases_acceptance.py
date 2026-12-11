@@ -146,11 +146,13 @@ class CheckInItsOwnProcessAcceptanceTests(RealCommandTestCase):
             f"- Design: Claude, model haiku ({APPLIED})",
             f"- Implementation: Claude, effort auto ({APPLIED_AUTO})",
             f"- Review: Claude, model {FULL_ID}, effort medium ({NOT_ALIAS})",
-            "- Testing: Codex, effort low (not supported yet)",
+            # Issue #136: a Codex line applies when Codex conducts.
+            "- Testing: Codex, effort low (applied when Codex conducts; with another AI conducting, the main agent asks "
+            "first)",
         ])
         flat = " ".join(output.split())
         # AC6: the header no longer says a phase's model or effort is unsupported with Claude conducting.
-        self.assertIn("a phase's model and effort when Claude conducts, change a session", flat)
+        self.assertIn("a phase's model and effort when Claude or Codex conducts, change a session", flat)
         self.assertNotIn("a model or an effort for a phase is not supported yet", flat)
 
     def test_ac5_a_phase_with_only_its_ai_keeps_the_previous_output(self) -> None:
@@ -196,17 +198,21 @@ class PlanInItsOwnProcessAcceptanceTests(RealCommandTestCase):
             "Testing": {"state": "not_supported_yet", "ai": "codex", "model": None, "effort": "low"},
         })
 
-    def test_ac10_with_codex_conducting_no_phase_is_applied(self) -> None:
+    def test_ac10_with_codex_conducting_no_claude_phase_is_applied(self) -> None:
         self.write_settings(settings_text(*EVERY_STATE))
         phases = self.plan(conductor="codex")["phases"]
 
         self.assertEqual(phases["Analysis"], {"state": "principal", "ai": None})
 
-        for phase in ("Architecture", "Design", "Implementation", "Review", "Testing"):
+        for phase in ("Architecture", "Design", "Implementation", "Review"):
             with self.subTest(phase=phase):
                 self.assertEqual(phases[phase]["state"], "not_supported_yet")
                 self.assertNotIn("roles", phases[phase])
                 self.assertNotIn("applied_effort", phases[phase])
+
+        # Issue #136: the Codex line is Codex's own when it conducts.
+        self.assertEqual(phases["Testing"], {"state": "applied", "ai": "codex", "model": None, "effort": "low",
+                                             "applied_effort": "low", "effort_basis": "fixed", "roles": ROLES["Testing"]})
 
     def test_ac8_every_phase_lists_the_approved_roles_in_order(self) -> None:
         self.write_settings(settings_text(*(f"- {phase}: Claude, model `fable`, effort `auto`" for phase in ts_schema.PHASES)))

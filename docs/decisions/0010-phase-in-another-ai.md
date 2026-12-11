@@ -29,7 +29,9 @@ beside a role, never in its place.
    place of the second validation's line: the Git identity, the project, the adapter, the definitions of the
    phase's roles (`role_definition_unusable`), the executable, `unsafe_git_config` and `unsafe_filters`. Other phases
    naming another AI, and any phase line with Codex conducting, keep their states. Rejected: reusing `applied` with an
-   executor (the skill would pass a Codex model to Claude Code's Agent tool) and a `v: 2`.
+   executor (the skill would pass a Codex model to Claude Code's Agent tool) and a `v: 2`. (Note, issue #136: with
+   Codex conducting, a line that names Codex, Review and Architecture included, is now `applied`, as 0009's amendment
+   of 2026-12-10 says; Codex still delegates no phase, so no state of this record changes.)
 2. **A new second-validation reason.** A Review or Architecture second validation whose AI already runs that phase's
    roles does not run, with `phase_ai`, decided from the settings and the registry only. `same_ai` keeps its meaning
    (the conducting AI); the Testing second validation is unchanged. Rejected: reusing `same_ai`.
@@ -85,7 +87,8 @@ beside a role, never in its place.
 
 ## Revisit when
 
-- Another conducting AI can delegate phases (#136), or another adapter can run them.
+- Another conducting AI can delegate phases, or another adapter can run them (#136 only let Codex apply its own phase
+  lines).
 - The records can name the AI that ran a role (#116).
 - A new Codex version: repeat the parallel check.
 - The owner asks for other phases run by another AI.

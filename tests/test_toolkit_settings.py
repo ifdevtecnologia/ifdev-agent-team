@@ -535,9 +535,9 @@ class CheckTests(CommandTestCase):
 
         self.assertEqual(self.check(0), f"""\
 {SHOWN}: valid
-The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases,
-and a phase's model and effort when Claude conducts, change a session; another AI for the other phases, or a
-phase with Codex conducting, is not supported yet,
+The second validations of Architecture, Review and Testing, another AI for the Review and Architecture phases
+when Claude conducts, and a phase's model and effort when Claude or Codex conducts, change a session; another
+AI for the other phases, or for any phase with Codex conducting, is not supported yet,
 and the notifications, the process metrics and the benchmark do not read it yet.
 
 AIs:
@@ -616,9 +616,11 @@ For the last three sections, an environment variable that is set and not empty w
 
         output = self.check(0)
 
-        # #113: Review and Architecture naming Codex run when Claude conducts (test_second_ai_phase_runs.py).
+        # #113: Review and Architecture naming Codex run when Claude conducts (test_second_ai_phase_runs.py); #136: a
+        # Codex line with a model or an effort applies when Codex conducts (test_second_ai_phases.py).
         for line in (f"- {phase}: Codex, effort low" for phase in ts_schema.PHASES if phase not in ("Architecture", "Review")):
-            self.assertIn(f"\n{line} (not supported yet)\n", output)
+            self.assertIn(f"\n{line} (applied when Codex conducts; with another AI conducting, the main agent asks first)\n",
+                          output)
 
         # #111 AC1: the second validation of Testing runs, and so do the tests it proposes (slice S2).
         self.assertIn("\n- Testing: Codex (runs when another AI conducts, in an allowed project)\n", output)

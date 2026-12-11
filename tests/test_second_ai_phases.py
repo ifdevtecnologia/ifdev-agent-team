@@ -42,6 +42,12 @@ APPLIED = "applied when Claude conducts; with another AI conducting, the main ag
 APPLIED_AUTO = ("applied when Claude conducts; the effort follows the task's estimate; with another AI conducting, the main "
                 "agent asks first")
 NOT_ALIAS = "model not supported by Claude Code, which accepts sonnet, opus, haiku or fable; the main agent asks first"
+# Issue #136.
+CODEX_APPLIED = "applied when Codex conducts; with another AI conducting, the main agent asks first"
+CODEX_APPLIED_AUTO = ("applied when Codex conducts; the effort follows the task's estimate; with another AI conducting, the "
+                      "main agent asks first")
+# Model slugs of an account's catalog, as a user may write them: none is ever checked or converted.
+CODEX_SLUGS = ("codex-model-name", "Opus", "sonnet", FULL_ID, "vendor/model:1.5-preview", "x")
 STORY_POINTS_USAGE = "error: the story points must be 1, 2, 3, 5, 8 or 13\n"
 
 
@@ -109,8 +115,8 @@ class PhaseLineCheckTests(CommandTestCase):
         output = self.phases_output("- Review: Claude, model `sonnet`, effort `auto`", "- Testing: Codex, effort `auto`")
 
         self.assertIn(f"\n- Review: Claude, model sonnet, effort auto ({APPLIED_AUTO})\n", output)
-        # Codex conducting is #136: its phase lines stay not supported.
-        self.assertIn("\n- Testing: Codex, effort auto (not supported yet)\n", output)
+        # Issue #136: a Codex line applies when Codex conducts.
+        self.assertIn(f"\n- Testing: Codex, effort auto ({CODEX_APPLIED_AUTO})\n", output)
 
     def test_auto_on_a_second_validation_line_refuses_the_file(self) -> None:
         # AC3
@@ -144,9 +150,12 @@ class PhaseLineCheckTests(CommandTestCase):
 
         self.assertNotIn("a model or an effort for a phase is not supported yet", output)
         # #113 AC6: another AI for Review and Architecture runs with Claude conducting.
+        # Issue #136: a phase's model and effort also apply with Codex conducting.
         self.assertIn("The second validations of Architecture, Review and Testing, another AI for the Review and "
-                      "Architecture phases, and a phase's model and effort when Claude conducts, change a session; another AI "
-                      "for the other phases, or a phase with Codex conducting, is not supported yet", output)
+                      "Architecture phases when Claude conducts, and a phase's model and effort when Claude or Codex "
+                      "conducts, change a session; another AI for the other phases, or for any phase with Codex conducting, "
+                      "is not supported yet", output)
+        self.assertNotIn("a phase with Codex conducting, is not supported yet", output)
 
 
 class PhaseEngineTests(unittest.TestCase):
@@ -182,8 +191,13 @@ class PhaseEngineTests(unittest.TestCase):
              {"state": "not_supported_yet", "ai": "codex", "model": None, "effort": "low"}),
             (AIReference("Claude", "opus", "auto"), "Codex",
              {"state": "not_supported_yet", "ai": "claude", "model": "opus", "effort": "auto"}),
+            # Issue #136: Codex applies its own line, with any model.
             (AIReference("Codex", "codex-model-name", "high"), "Codex",
-             {"state": "not_supported_yet", "ai": "codex", "model": "codex-model-name", "effort": "high"}),
+             {"state": "applied", "ai": "codex", "model": "codex-model-name", "effort": "high", "applied_effort": "high",
+              "effort_basis": "fixed", "roles": ["qa"]}),
+            (AIReference("Codex", None, None), "Codex", {"state": "principal", "ai": "codex"}),
+            (AIReference("Codex", "m", None), "Cursor",
+             {"state": "not_supported_yet", "ai": "codex", "model": "m", "effort": None}),
             (AIReference("Claude", "Opus", "high"), "Claude",
              {"state": "not_supported", "reason": "model_not_alias", "ai": "claude", "model": "Opus", "effort": "high",
               "roles": ["qa"]}),
@@ -199,9 +213,7 @@ class PhaseEngineTests(unittest.TestCase):
         self.assertEqual(sa_phases.PHASE_REASONS, ("model_not_alias",))
 
 
-class PhasePlanTests(EngineTestCase):
-    """AC7, AC9 to AC12, AC21, AC22 and AC25: the phases and the estimate of `plan`."""
-
+class PhasePlanTestCase(EngineTestCase):
     def write_phases(self, *lines: str) -> None:
         phases = "".join(f"{line}\n" for line in lines)
         self.write_settings(self.settings_text().replace("## Second validation", f"## Phases\n{phases}\n## Second validation"))
@@ -211,6 +223,10 @@ class PhasePlanTests(EngineTestCase):
         self.assertEqual((status, errors), (0, ""), output)
 
         return json.loads(output)
+
+
+class PhasePlanTests(PhasePlanTestCase):
+    """AC7, AC9 to AC12, AC21, AC22 and AC25: the phases and the estimate of `plan`."""
 
     def test_an_alias_and_an_effort_are_applied_to_the_roles_of_the_phase(self) -> None:
         # AC7
@@ -315,6 +331,141 @@ class PhasePlanTests(EngineTestCase):
         self.assert_nothing_started()
 
 
+class CodexPhaseRegistryTests(unittest.TestCase):
+    """Issue #136: the registry says, explicitly, that Codex applies a phase with any model, never checked offline."""
+
+    def test_each_ai_says_whether_and_with_which_models_it_applies_a_phase(self) -> None:
+        claude, codex = ts_schema.KNOWN_AIS["Claude"], ts_schema.KNOWN_AIS["Codex"]
+
+        self.assertTrue(claude.applies_phases())
+        self.assertFalse(claude.any_phase_model)
+        self.assertTrue(codex.applies_phases())
+        self.assertTrue(codex.any_phase_model)
+        # Any model is not an empty list read as "cannot apply yet".
+        self.assertEqual(codex.phase_models, ())
+
+        for name in ("Cursor", "Antigravity"):
+            with self.subTest(name=name):
+                self.assertFalse(ts_schema.KNOWN_AIS[name].applies_phases())
+
+    def test_only_a_closed_list_refuses_a_model(self) -> None:
+        claude, codex = ts_schema.KNOWN_AIS["Claude"], ts_schema.KNOWN_AIS["Codex"]
+
+        for model in CODEX_SLUGS:
+            with self.subTest(model=model):
+                self.assertFalse(codex.refuses_phase_model(model))
+                self.assertEqual(claude.refuses_phase_model(model), model not in ALIASES)
+
+        for ai in (claude, codex):
+            self.assertFalse(ai.refuses_phase_model(None))
+
+
+class CodexPhaseCheckTests(CommandTestCase):
+    """Issue #136, AC11 and AC12: what the check says of a Codex phase line."""
+
+    def phase_lines(self, *lines: str) -> list[str]:
+        self.write(f"{HEAD}## Phases\n" + "".join(f"{line}\n" for line in lines))
+
+        return self.check(0).split("Phases (the principal AI is the one that conducts the session):\n", 1)[1] \
+            .split("\n\n", 1)[0].splitlines()
+
+    def test_a_codex_line_with_a_model_or_an_effort_is_applied_when_codex_conducts(self) -> None:
+        lines = self.phase_lines("- Analysis: Codex, model `vendor/model:1.5-preview`, effort `high`",
+                                 "- Design: Codex, model `Opus`", "- Implementation: Codex, effort `minimal`",
+                                 "- Testing: Codex, effort `auto`")
+
+        self.assertEqual(lines, [
+            f"- Analysis: Codex, model vendor/model:1.5-preview, effort high ({CODEX_APPLIED})",
+            "- Architecture: the principal AI",
+            # Never compared with Claude's aliases.
+            f"- Design: Codex, model Opus ({CODEX_APPLIED})",
+            # AC12: every effort of the registry stays valid; only the call knows the model's.
+            f"- Implementation: Codex, effort minimal ({CODEX_APPLIED})",
+            "- Review: the principal AI",
+            f"- Testing: Codex, effort auto ({CODEX_APPLIED_AUTO})",
+        ])
+        self.assertNotIn("not supported", "\n".join(lines))
+
+    def test_review_and_architecture_lines_say_both_conductors(self) -> None:
+        lines = self.phase_lines("- Architecture: Codex, effort `high`", "- Review: Codex, model `codex-model-name`")
+
+        self.assertIn("- Architecture: Codex, effort high (runs the roles in place of the main AI's when Claude conducts, in "
+                      "an allowed project, and applied when this AI conducts; otherwise the main agent asks first)", lines)
+        self.assertIn("- Review: Codex, model codex-model-name (runs the roles in place of the main AI's when Claude "
+                      "conducts, in an allowed project, and applied when this AI conducts; otherwise the main agent asks "
+                      "first)", lines)
+
+    def test_an_ai_only_line_and_the_claude_messages_are_unchanged(self) -> None:
+        lines = self.phase_lines("- Design: Codex", "- Implementation: Claude, model `opus`",
+                                 f"- Testing: Claude, model `{FULL_ID}`")
+
+        self.assertIn("- Design: Codex (runs only when this AI conducts; with another AI conducting, not supported yet)", lines)
+        self.assertIn(f"- Implementation: Claude, model opus ({APPLIED})", lines)
+        self.assertIn(f"- Testing: Claude, model {FULL_ID} ({NOT_ALIAS})", lines)
+
+
+class CodexPhasePlanTests(PhasePlanTestCase):
+    """Issue #136, AC1 to AC6, AC12 and AC13: the phases of `plan` with Codex conducting."""
+
+    def test_a_model_and_a_fixed_effort_are_applied_byte_exact_in_every_phase(self) -> None:
+        # AC1, AC4, AC6
+        for model in CODEX_SLUGS:
+            with self.subTest(model=model):
+                self.write_phases(*(f"- {phase}: Codex, model `{model}`, effort `high`" for phase in ts_schema.PHASES))
+                phases = self.phases(conductor="codex")["phases"]
+
+                self.assertEqual(phases, {phase: {
+                    "state": "applied", "ai": "codex", "model": model, "effort": "high", "applied_effort": "high",
+                    "effort_basis": "fixed", "roles": list(roles)} for phase, roles in PHASE_MAP.items()})
+
+    def test_only_an_effort_or_only_a_model(self) -> None:
+        # AC2, AC12
+        self.write_phases("- Implementation: Codex, effort `minimal`", "- Testing: Codex, model `codex-model-name`")
+        phases = self.phases(conductor="codex")["phases"]
+
+        self.assertEqual(phases["Implementation"], {
+            "state": "applied", "ai": "codex", "model": None, "effort": "minimal", "applied_effort": "minimal",
+            "effort_basis": "fixed", "roles": list(PHASE_MAP["Implementation"])})
+        self.assertEqual(phases["Testing"], {
+            "state": "applied", "ai": "codex", "model": "codex-model-name", "effort": None, "applied_effort": None,
+            "effort_basis": None, "roles": ["qa"]})
+
+    def test_auto_follows_the_same_band_as_claude(self) -> None:
+        # AC3
+        self.write_phases("- Review: Codex, model `codex-model-name`, effort `auto`")
+        entry = self.phases(conductor="codex")["phases"]["Review"]
+
+        self.assertEqual((entry["state"], entry["effort"], entry["applied_effort"], entry["effort_basis"]),
+                         ("applied", "auto", None, "no_estimate"))
+
+        for points, effort in AUTO_EFFORTS.items():
+            with self.subTest(points=points):
+                entry = self.phases("--story-points", str(points), conductor="codex")["phases"]["Review"]
+
+                self.assertEqual((entry["effort"], entry["applied_effort"], entry["effort_basis"]), ("auto", effort, "estimate"))
+
+    def test_a_claude_line_stays_not_supported_yet(self) -> None:
+        # AC5
+        self.write_phases("- Design: Claude, model `opus`, effort `high`", "- Testing: Claude, effort `auto`")
+        phases = self.phases("--story-points", "5", conductor="codex")["phases"]
+
+        self.assertEqual(phases["Design"], {"state": "not_supported_yet", "ai": "claude", "model": "opus", "effort": "high"})
+        self.assertEqual(phases["Testing"], {"state": "not_supported_yet", "ai": "claude", "model": None, "effort": "auto"})
+
+    def test_review_and_architecture_naming_codex_stay_another_ai_with_claude_conducting(self) -> None:
+        # AC13 (#113), AC6
+        self.write_phases("- Architecture: Codex, effort `high`", "- Review: Codex, model `codex-model-name`")
+
+        claude = self.phases()["phases"]
+        codex = self.phases(conductor="codex")["phases"]
+
+        for phase in ("Architecture", "Review"):
+            with self.subTest(phase=phase):
+                self.assertEqual(claude[phase]["state"], sa_phases.ANOTHER_AI)
+                self.assertEqual(codex[phase]["state"], "applied")
+                self.assertNotIn("readiness", codex[phase])
+
+
 class PhaseInstructionTests(unittest.TestCase):
     """AC14 to AC20, AC23 to AC26 and F4, F5, F8: what makes the main agent apply the phase lines."""
 
@@ -335,7 +486,8 @@ class PhaseInstructionTests(unittest.TestCase):
             "ask the user once, before that phase, whether the conducting AI may run it as usual. A yes runs its roles with "
             "neither parameter; without an answer, that phase is not run",
             # AC17
-            "that role does not start. Report it, and never retry with another model or without one",
+            "A model or an effort the tool refuses when a role starts: that role does not start. Report it, and never retry "
+            "with another value or without one",
             # AC18
             "its work is delegated, as always, to the `debugger`, the `dev` (or the `devops` holding the Dev role) and the `tech-writer`",
             # AC21, AC23, F5
@@ -377,8 +529,9 @@ class PhaseInstructionTests(unittest.TestCase):
         self.assertIn(sentence, adapter)
         self.assertLess(len(adapter.encode("utf-8")), 1024)
         self.assertIn(sentence, read("dist/claude/CLAUDE.md"))
-        # Codex conducting is #136: no trigger there yet.
-        self.assertNotIn("applied_effort", read("dist/codex/AGENTS.md"))
+        # Issue #136: Codex's own wording stays out of the Claude text (tests/test_codex_target.py covers the Codex one).
+        self.assertNotIn("reasoning_effort", read("dist/claude/CLAUDE.md"))
+        self.assertNotIn("spawn_agent", read("dist/claude/CLAUDE.md"))
 
     def test_the_guide_documents_the_map_the_states_and_the_option(self) -> None:
         guide = read("docs/second-ai.md")
@@ -414,11 +567,60 @@ class PhaseInstructionTests(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertIn(part, unreleased)
 
+    def test_the_documents_record_codex_conducting(self) -> None:
+        # Issue #136, AC11 and AC14.
+        guide = flat(read("docs/second-ai.md"))
+
+        for part in (f"**A Codex phase with a model or an effort:** `{CODEX_APPLIED}`",
+                     "`, and applied when this AI conducts` with one",
+                     "Codex as the `model` and `reasoning_effort` of `spawn_agent`, which applies them only to a role started "
+                     "with `fork_turns: \"none\"` (verified with codex-cli 0.175.0)",
+                     "it is a slug of your account's catalog, Codex has no closed list of aliases, and nothing checks it "
+                     "before the call",
+                     "A model or an effort the tool refuses at the call means that role does not start"):
+            with self.subTest(part=part):
+                self.assertIn(part, guide)
+
+        self.assertNotIn("**A Codex phase with a model or an effort:** `not supported yet`", guide)
+        decision = read("docs/decisions/0009-toolkit-settings.md")
+        amendment = flat(decision.split("**Amendment (2026-12-10, issue #136).**", 1)[1].split("### ", 1)[0])
+
+        self.assertIn("**Amended by:** the amendment of 2026-12-10 (issue #136", decision.split("## Context", 1)[0])
+
+        for part in ("a slug of the account's catalog", "codex-cli 0.175.0", "`any_phase_model`", "`reasoning_effort`",
+                     "`fork_turns: \"none\"`", "never retried with another value or none", "`not confirmed`",
+                     "The status of this record stays Accepted."):
+            with self.subTest(part=part):
+                self.assertIn(part, amendment)
+
+        self.assertIn("(Note, issue #136:", read("docs/decisions/0010-phase-in-another-ai.md"))
+        targets = read("docs/decisions/0004-tool-agnostic-targets.md")
+        self.assertIn("issue #136", targets.split("## Context", 1)[0])
+        self.assertIn("under 1 KB each, the Codex one under 1400 bytes since 0009's amendment of 2026-12-10", targets)
+        unreleased = read("CHANGELOG.md").split("\n## ", 2)[1]
+        entry = flat(unreleased.split("- Phase lines with Codex conducting:", 1)[1].split("\n- ", 1)[0])
+
+        for part in ("`reasoning_effort` of `spawn_agent`", "codex-cli 0.175.0", "any slug of your account's catalog"):
+            with self.subTest(part=part):
+                self.assertIn(part, entry)
+
+        self.assertNotIn("Codex phase lines stay `not supported yet`", flat(unreleased))
+        # No managed item is added or moved, but a Codex line written earlier changes behavior: one Upgrade note, in the
+        # form of note 10 for Claude.
+        upgrade = flat(unreleased.split("### Upgrade", 1)[1])
+        self.assertEqual(upgrade.count("#136"), 1)
+        self.assertIn("A Codex phase line with a model or an effort, written before this release when it was reported as "
+                      "not supported yet, now applies to every role of that phase when Codex conducts, without a new "
+                      "question; remove it or change it to keep the defaults (issue #136).", upgrade)
+
     def test_the_example_file_shows_an_alias_and_auto(self) -> None:
         example = read("config.example.md")
 
         self.assertIn("<!-- - Architecture: Claude, model `opus`, effort `high` -->", example)
         self.assertIn("<!-- - Review: Claude, model `sonnet`, effort `auto` -->", example)
+        # Issue #136.
+        self.assertIn("With Codex conducting, a Codex phase passes any model of your account's catalog, checked only when a "
+                      "role starts.", example)
 
 
 if __name__ == "__main__":

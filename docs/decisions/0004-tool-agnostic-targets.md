@@ -7,6 +7,8 @@
 - **Labels:** **[V]** verified locally in a temporary HOME; **[D]** documented (0003 sources); **[A]** assumption.
 - **Amended by:** 0011 (issue #142, accepted on 2026-12-07 under the owner's overnight authorization): generated
   agents: review pairs from one source, per-role target addenda and nine agents.
+- **Amended by:** 0009's amendment of 2026-12-10 (issue #136): the Codex adapter note stays under 1400 bytes instead
+  of 1 KB, to hold the sentence that applies the phase lines through `spawn_agent`.
 
 ## Context
 
@@ -61,7 +63,7 @@ scripts/agent-notify.sh       shared notifier (unchanged path)
 - `core/` refers by **name**: "the `testing` rule", "the `web-dev` skill", "the global instructions", "the `reviewer` role". The three rules are always in the main agent's context in every target (Claude rules dir, inside Codex `AGENTS.md`, inside the Cursor paste), so names need no path.
 - Each target appends `targets/<tool>/agent-footer.md` (2–3 lines) to every generated agent, saying where a role finds named rules and skills in that tool: Claude `~/.claude/rules/<name>.md` and skills by name; Codex and Cursor: the rules are in the global instructions, skills by name.
 - `instructions.md` defines once "project instructions": `AGENTS.md` plus the tool's project files (for example `CLAUDE.md` and `.claude/`, `.codex/`, `.cursor/rules/`); agents and skills say "the project's instructions". `$ARGUMENTS` becomes "the request that invoked this skill"; "subagent", "Agent tool" and "Skill tool" become "start the role in a fresh context" and "use the skill".
-- **Adapter notes** (`targets/<tool>/adapter.md`, under 1 KB each, first in each generated global file): Claude: roles are subagents of the same name, read-only enforced. Codex: start a role with `spawn_agent` using the custom agent of the same name and `fork_turns: "none"`, passing objective, criteria and scope; a full-history fork is not an independent review; read-only roles are read-only by instruction, and any edit by one is reported. Cursor: delegate to the subagent of the same name (read-only roles have `readonly: true`). The fallback for a tool without fresh contexts (say "independent review not performed", report PARTIAL, or a new session per role with a written hand-off) is neutral and lives in `instructions.md`.
+- **Adapter notes** (`targets/<tool>/adapter.md`, under 1 KB each, the Codex one under 1400 bytes since 0009's amendment of 2026-12-10, first in each generated global file): Claude: roles are subagents of the same name, read-only enforced. Codex: start a role with `spawn_agent` using the custom agent of the same name and `fork_turns: "none"`, passing objective, criteria and scope; a full-history fork is not an independent review; read-only roles are read-only by instruction, and any edit by one is reported. Cursor: delegate to the subagent of the same name (read-only roles have `readonly: true`). The fallback for a tool without fresh contexts (say "independent review not performed", report PARTIAL, or a new session per role with a written hand-off) is neutral and lives in `instructions.md`.
 - Validator: no `~/.claude/`, `~/.codex/` or `~/.cursor/` paths, `$ARGUMENTS` or "Skill tool"/"Agent tool" in `core/`; global references are resolved through the item table's destinations instead of the fixed `claude/` prefix.
 
 ### 3. Targets, items and state
