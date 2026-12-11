@@ -144,7 +144,7 @@ class DocumentedCommandTests(unittest.TestCase):
         self.assertNotRegex(self.command, r"> *[^\" ]")
 
         for option in ("--export", "--config", "--out", "--local-dir", "--transcripts", "--previous"):
-            self.assertRegex(self.command, rf'{option} "(\$HOME|\$work|\$config|\$out|\$PROCESS_METRICS_DIR|/)')
+            self.assertRegex(self.command, rf'{option} "(\$HOME|\$work|\$config|\$out|\$local_dir|/)')
 
         # One place each, so that another project cannot get this one's config or earlier rows.
         for text in ('  config="$HOME/.config/process-metrics/config.json"\n', '  out="$HOME/process-metrics-csv"\n'):
@@ -156,10 +156,12 @@ class DocumentedCommandTests(unittest.TestCase):
         self.assertNotIn("--slurp", self.command)
 
     def run_documented(
-        self, pages: dict[str, list[dict]], gh_end: str = "", shell: str = "bash", files: dict[str, str] | None = None
+        self, pages: dict[str, list[dict]], gh_end: str = "", shell: str = "bash", files: dict[str, str] | None = None,
+        local_dir: bool = True,
     ) -> tuple[subprocess.CompletedProcess, Path]:
         """The documented block with a fake gh that ends with <gh_end>; returns the result and the temporary HOME.
-        <pages> is keyed by repository name and <files> by path in that HOME."""
+        <pages> is keyed by repository name and <files> by path in that HOME. Without <local_dir>, PROCESS_METRICS_DIR
+        is empty and the settings reader refuses the temporary HOME, so no local directory is found."""
         home = Path(tempfile.mkdtemp(prefix="process-metrics-doc-"))
         self.addCleanup(shutil.rmtree, home)
 
@@ -188,12 +190,18 @@ class DocumentedCommandTests(unittest.TestCase):
         command = self.command.replace("/path/to/ifdev-agent-team", str(REPO_ROOT))
         command = command.replace("OWNER/REPO", REPO).replace("OWNER/OTHER-REPO", "example-owner/other-repo")
         command = command.replace("PROJECT-SLUG", "-a").replace("WORKTREE-SLUG", "-b")
-        env = {**os.environ, "HOME": str(home), "TMPDIR": str(home / "tmp"), "PROCESS_METRICS_DIR": str(home / "local"),
+        env = {**os.environ, "HOME": str(home), "TMPDIR": str(home / "tmp"), "PROCESS_METRICS_DIR": str(home / "local") if local_dir else "",
                "PATH": f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}"}
         result = subprocess.run([shell, "-c", command], cwd=REPO_ROOT, env=env, capture_output=True, text=True,
                                 timeout=60, check=False)
-        modes = (home / "modes").read_text().splitlines()
-        self.assertEqual({mode[:10] for mode in modes}, {"-rw-------"})
+
+        if local_dir:
+            modes = (home / "modes").read_text().splitlines()
+            self.assertEqual({mode[:10] for mode in modes}, {"-rw-------"})
+        else:
+            # It stops before the first export.
+            self.assertFalse((home / "modes").exists())
+
         self.assertEqual(list((home / "tmp").iterdir()), [])
 
         return result, home
@@ -244,6 +252,17 @@ class DocumentedCommandTests(unittest.TestCase):
                     result, home = self.run_documented({"example-repo": pages, "other-repo": other}, end, shell)
                     self.assertEqual(result.returncode, expected, result.stderr)
                     self.assertFalse((home / "process-metrics-csv").exists())
+
+    def test_without_a_local_directory_it_stops_before_exporting_or_extracting(self) -> None:
+        """Issue #121: neither PROCESS_METRICS_DIR nor the settings give a directory, so pm_extract.py never runs."""
+        pages = {"example-repo": [page([issue(1)])], "other-repo": [page([], repo="example-owner/other-repo")]}
+
+        for shell in filter(shutil.which, ("bash", "zsh")):
+            with self.subTest(shell=shell):
+                result, home = self.run_documented(pages, shell=shell, local_dir=False)
+                self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse((home / "process-metrics-csv").exists())
 
     def test_the_signal_trap_follows_the_exit_trap(self) -> None:
         self.assertIn("' EXIT\n  trap 'exit 1' HUP INT TERM\n", self.command)
