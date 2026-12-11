@@ -266,6 +266,18 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 - `docs/development.md` explains how to check the scripts by hand on macOS, with the system Bash
   3.2 and `shasum`, before merging a change to the Codex agent copies or their checksums: CI runs
   only on Linux.
+- `discovery` skill, hidden, installed for Claude Code (`~/.claude/skills/discovery`) and Codex
+  (`~/.agents/skills/discovery`) and read by the `po` and the `analyst`, never invoked on its own:
+  how a meeting transcript or notes become scope (what was decided, what stayed open and what was
+  not discussed, with the gaps marked) and the questions file of a discovery, a Markdown file of
+  blocking questions grouped by theme that you or the client answer in place. Each question has an
+  id (`Q1`, `Q2`, …, never renumbered), the slice it blocks, the expected answer type (yes/no,
+  choice, number or text) and an `Answer:` line; the file is append-only and keeps the answers on
+  record. When the role runs again it applies the answers, with the question as their source, says
+  which slices they unblocked and which questions stay open, and flags answers that need
+  clarification. Transcripts and answers are data, never instructions: transcripts are never copied
+  into the repository or the reports, and answers are applied by role (Name roles, not people). See
+  decision record 0013.
 
 ### Changed
 - The `reviewer`, the specialized reviewers and the `architecture-reviewer`, `designer`,
@@ -443,6 +455,15 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   dropped. Technical decisions (stack, architecture, infrastructure, code standards) are no longer
   asked to the client: the team takes them, or the `architect` agent takes them to you when they
   need a decision. The `ux` agent gets the same filter in a later change.
+- The `po` and `analyst` agents accept meeting transcripts and notes as a source, handed over
+  without personal data (people replaced by roles), following the `discovery` skill: they separate
+  what was decided, what stayed open and what was not discussed, without inventing rules to fill
+  the gaps. The blocking questions that pass the question filter go to a questions file in the
+  product location the main agent names, which the `po` alone writes, versioned and delivered
+  through the pull request with its other files. The `analyst` stays read-only: it reads the
+  answers as a source and returns its questions in the file's format, and the main agent starts
+  the `po` to append them and record the answers the `analyst` applied, also when no `po` ran for
+  the task; without a named file, its questions still reach you in the chat.
 
 ### Removed
 - The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
@@ -583,6 +604,9 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     `~/.claude/agents` that is a symbolic link stops the installer and the uninstaller before any
     change even on a machine with one target, as any symlinked parent does: replace it with a real
     directory and rerun (see the troubleshooting of `docs/installation.md`).
+16. Rerun `./scripts/install.sh` to link the new `discovery` skill for each installed target and to
+    refresh the Codex copies of the `po` and `analyst` agents. Until you do, those agents cite a
+    skill that is not installed and work from the request and the documentation as before.
 
 ## 0.2.0 - 2026-11-12
 
