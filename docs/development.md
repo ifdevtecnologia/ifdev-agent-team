@@ -75,17 +75,19 @@ scripts/
                                         ~/.claude/settings.json (kept for a compatibility release, issue #155)
   lib/seed_settings.py               creates ~/.config/ifdev-agent-team/config.md from config.example.md, only when absent
   validate.sh, validate.py           static repository validation
+  fast_tests.sh                      runs the fast test tier listed in tests/tiers.txt (see Test tiers)
   context_budget.py                  estimate of the context loaded in every session and of the skills' name + description bytes (needs the dev dependency)
 benchmark/                           benchmark harness of ADR 0001 (not installed; see benchmark/README.md)
 process-metrics/                     extractor of process-metrics v1 records and local transcripts into CSV files, and the monthly report
                                      of those files in English and Portuguese (not installed; imports the shared modules of ADR 0007
                                      from benchmark/; see docs/process-metrics.md)
 docs/                                guides, decision records and project templates
-tests/                               isolated automated tests (Python unittest)
+tests/                               isolated automated tests (Python unittest); tiers.txt classifies each module as fast or full
 requirements-dev.txt                 pinned development tools: PyYAML, Ruff, coverage.py, shellcheck-py
 .shellcheckrc, ruff.toml, .coveragerc  ShellCheck, Ruff and coverage configuration
 sonar-project.properties             SonarQube Cloud analysis settings
-.github/workflows/validate.yml       CI: lint, syntax, validator, tests with coverage and SonarQube Cloud
+.github/workflows/validate.yml       CI: lint, validator and fast tests on pull requests, lint on main, and the full
+                                     suite with coverage and SonarQube Cloud weekly or on demand
 ```
 
 Installed paths for the `codex` target (twenty-eight links and fourteen copies; the `settings` and `second-ai` runtimes are shared with `claude`):
@@ -122,7 +124,26 @@ python3 scripts/build_targets.py --check
 python3 -m unittest discover -s tests -v
 ```
 
-CI (`.github/workflows/validate.yml`) runs the same commands in three jobs: `lint` (ShellCheck and Ruff), `validate` (Bash syntax, the validator and the tests with coverage, uploading `coverage.xml` as a one-day artifact) and, after it, `sonar` (the SonarQube Cloud analysis of the sources with that report). Run the tests with coverage, as CI does, with:
+### Test tiers
+
+The tests are split in two tiers, listed in [`tests/tiers.txt`](../tests/tiers.txt) as one `<tier> <module>` line per `tests/test*.py` module (the pattern of `unittest discover`):
+
+- **fast:** chosen by the time each module took in a CI run: the modules that take seconds there (unit tests of `scripts/build_targets.py`, `second-ai/`, `process-metrics/`, `settings/` and `benchmark/`, and the shorter acceptance checks). Run them with `bash scripts/fast_tests.sh` (arguments go to `unittest`, for example `-v`). Their golden tests compare with earlier commits and `origin/main` and skip in a shallow clone, so CI checks out the full history for them too.
+- **full:** everything else, run only by the full suite (`python3 -m unittest discover -s tests -v`, which also runs the fast tier): the modules that take long on CI, such as those that copy the repository into fixtures many times (`test_validate`, `test_codex_target`), install into a temporary `HOME` in most tests (`test_install`, `test_settings_install`, `test_status`, `test_upgrade_acceptance`) or run long subprocess-based acceptance scenarios, and the unit modules that are slow on CI (`test_process_metrics_report`, `test_benchmark_isolate`, `test_benchmark_runner`).
+
+`tests/test_test_tiers.py` fails while a module is missing from `tests/tiers.txt` or listed twice, so classify every new module: `fast` when its time on CI keeps the fast tier within the pull request's target of about 3 to 5 minutes for the whole workflow; when in doubt, `full`. The full suite, run locally in a clean clone by each task's QA, is the gate of every task; CI runs only the fast tier on pull requests.
+
+CI (`.github/workflows/validate.yml`) runs by event:
+
+| Event | Jobs |
+|---|---|
+| `pull_request` | `checks`: ShellCheck, Ruff, Bash syntax, the validator and the fast tier, without coverage (full Git history, 15-minute timeout). A new push to the pull request cancels its previous run. |
+| `push` to `main` | `checks` with only ShellCheck and Ruff. |
+| `schedule` (Mondays 04:23 UTC) and `workflow_dispatch` | `full`: Bash syntax, the validator and the full suite with coverage, uploading `coverage.xml` as a one-day artifact (60-minute timeout, full Git history); then, for `main` only, `sonar`, the SonarQube Cloud analysis of the sources with that report. |
+
+The full workflow spends about 35 to 45 runner minutes, so start it by hand only when the repository owner wants to spend them (for example before a release): `gh workflow run validate.yml --ref main`, then `gh run watch` to follow it. GitHub disables the schedule of a public repository's workflow after 60 days without repository activity; if that happens, enable the workflow again in the **Actions** tab.
+
+Run the tests with coverage, as the full workflow does, with:
 
 ```bash
 coverage erase                                  # drop the data of earlier runs
@@ -151,12 +172,12 @@ PATH="$bash32:$PATH" python3 -m unittest discover -s tests -v                   
 
 ### SonarQube Cloud
 
-The `sonar` job runs its steps only when the `SONAR_TOKEN` secret exists, so pull requests from forks (which do not receive the repository's secrets) and repositories without the secret skip the analysis and stay green. It runs in its own job, after `validate`, so the token never shares a runner with the repository's tests and scripts: it only checks out the sources, downloads the coverage report and runs the scanner. `sonar-project.properties` holds the organization and project keys, the analyzed directories (`scripts`, `targets`, `benchmark`, `process-metrics`, `second-ai`, tests in `tests`) and the coverage report path. One-time setup by the repository owner:
+The `sonar` job runs only after the `full` job, so only on the weekly schedule and on manual runs, never on pull requests or pushes to `main`, and only for `main`: a manual run started on another branch runs the full suite but skips `sonar`, so the token never reaches that branch's code. It runs its steps only when the `SONAR_TOKEN` secret exists, so forks and repositories without the secret skip the analysis and stay green. It runs in its own job, after `full`, so the token never shares a runner with the repository's tests and scripts: it only checks out the sources, downloads the coverage report and runs the scanner. `sonar-project.properties` holds the organization and project keys, the analyzed directories (`scripts`, `targets`, `benchmark`, `process-metrics`, `second-ai`, tests in `tests`) and the coverage report path. One-time setup by the repository owner:
 
 1. Sign in at [sonarcloud.io](https://sonarcloud.io) with GitHub, import the repository into the `ifdevtecnologia` organization and check that the organization and project keys it shows match `sonar-project.properties` (fix the file if they differ).
 2. In the project's **Administration → Analysis Method**, turn off **Automatic Analysis** before adding the secret: CI analysis and automatic analysis cannot both run, and the CI step fails while automatic analysis is on.
 3. Create the lowest-privilege token available: an organization- or project-scoped analysis token when your plan offers one, otherwise a token of a dedicated account that has only the **Execute Analysis** permission on this project (not a personal token of an administrator). Give it an expiry date, add it as the repository secret `SONAR_TOKEN` (**Settings → Secrets and variables → Actions**) and rotate it before it expires or whenever it may have leaked. Never commit it or paste it into files or logs.
-4. On the next pull request, and after it merges, check that the analysis and coverage appear in SonarQube Cloud.
+4. Start the full workflow once (`gh workflow run validate.yml --ref main`) and check that the analysis and coverage appear in SonarQube Cloud.
 
 `validate.sh` is a bounded static lint. It checks:
 
