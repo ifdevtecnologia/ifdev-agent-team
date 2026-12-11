@@ -23,6 +23,7 @@ Apply this on top of what the project defines, which wins when it is more specif
 - Persistence: avoid N+1 queries (fetch joins, entity graphs or projections; `spring.jpa.open-in-view` left on hides them), paginate unbounded lists, base entity equality on a business key or handle the id that is null before persisting, and evolve the schema only through the project's migration tool (Flyway or Liquibase), one migration per logical change, never editing one already applied.
 - Prefer immutability, `Optional` as a return type only, and the standard library (streams, `java.time`) over custom helpers. Avoid static mutable state.
 - Configuration through typed `@ConfigurationProperties`; secrets only from environment or the secret store, never in `application*.yml` committed to the repository or in logs.
+- Observability, following the observability step of the `devops` skill: health and metrics through the framework's own mechanism (Actuator and Micrometer when the project uses them, exposing only the endpoints it needs), and the request and trace identifiers in the logging context (for example the MDC) so every log line of a request can be found together. Confirm the exact properties and APIs in the documentation of the versions in use. A third-party monitoring agent or SDK is a new dependency and a data flow to a third party: flag it to the main agent for the `secure-code-review` and `privacy-review` skills.
 
 ## Security
 
