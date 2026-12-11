@@ -419,6 +419,15 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
   Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
   on a board without it, the agent reports it, proposes adding it and continues without that move.
+- Observability is part of building application code, not only infrastructure: the observability
+  step of the `devops` skill, the single source of the guidance, now also asks that every failure a
+  change introduces be detectable and diagnosable (logged once, where it is handled, with the
+  correlation and context needed, never swallowed), that the project's own logging, metrics and
+  tracing conventions be followed, and says it applies to services, jobs, asynchronous processing
+  and external integrations. The `java-spring-dev`, `supabase-dev`, `flutter-dev` and `web-dev`
+  skills gain a short observability item with the stack's native features, pointing to that step,
+  and flag a third-party monitoring or crash-reporting SDK for the security and privacy reviews.
+  See decision record 0012.
 - The `analyst` and `po` agents now filter every question before recording it for you: a question
   is blocking only when only the business owner (you or the client) knows or decides the answer,
   a slice would be blocked or a rule invented without it, and the answer is not already, even in

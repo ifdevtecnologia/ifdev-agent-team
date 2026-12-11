@@ -8,6 +8,8 @@
   cycle 2 approved with reservations, findings N1 to N4, all incorporated). Accepted by the main agent on 2026-12-07
   under the owner's overnight authorization. Q7 (blocks S8) and Q1 (blocks S9) remain open for the owner, and the
   defaults applied overnight are listed under "Defaults for the owner's confirmation".
+- **Amended by:** 0012 (issue #167, accepted by the owner on 2026-12-10): decision 2, the roles that read the
+  observability step of the `devops` skill, and the list of review skills (`observability-review`).
 
 ## Context
 

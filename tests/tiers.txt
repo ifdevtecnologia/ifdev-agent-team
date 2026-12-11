@@ -1,0 +1,98 @@
+# Test tiers (see docs/development.md, "Test tiers"): one line per tests/test*.py module (the pattern of unittest discover), `<tier> <module>`.
+#   fast  runs on every pull request (scripts/fast_tests.sh) and in the full suite;
+#   full  runs only in the full suite: each task's local QA run and the scheduled CI workflow.
+# Every module is listed exactly once (tests/test_test_tiers.py), so a new module fails until classified.
+# Chosen from the per-module times of a CI run under coverage (#173): a module is `fast` when its time on
+# CI keeps the fast tier within the pull request's target of about 3 to 5 minutes for the whole workflow;
+# when in doubt, `full`.
+
+fast test_agent_notify
+fast test_agent_notify_hook
+fast test_architecture_reviewer
+fast test_benchmark_check_task
+fast test_benchmark_csvio
+fast test_benchmark_evaluate
+fast test_benchmark_extract
+fast test_benchmark_prices
+fast test_benchmark_reconcile
+fast test_benchmark_stats
+fast test_benchmark_tables
+fast test_benchmark_tables_acceptance
+fast test_benchmark_taskspec
+fast test_benchmark_taxonomy
+fast test_benchmark_transcripts
+fast test_build_targets
+fast test_claude_hooks
+fast test_context_budget
+fast test_context_budget_acceptance
+fast test_finding_classification_acceptance
+fast test_observability_source
+fast test_observability_source_acceptance
+fast test_orchestration_acceptance
+fast test_orchestration_text
+fast test_process_metrics
+fast test_process_metrics_boundary
+fast test_process_metrics_estimation
+fast test_process_metrics_extract
+fast test_process_metrics_points
+fast test_process_metrics_points_acceptance
+fast test_process_metrics_readers
+fast test_process_metrics_report_metrics
+fast test_process_metrics_telemetry
+fast test_project_templates
+fast test_refinement_status
+fast test_refinement_status_acceptance
+fast test_review_pair_vocabularies_acceptance
+fast test_review_pairs
+fast test_role_knowledge_skills
+fast test_second_ai
+fast test_second_ai_architecture
+fast test_second_ai_architecture_acceptance
+fast test_second_ai_auto_effort_band_acceptance
+fast test_second_ai_cited_skills
+fast test_second_ai_cited_skills_acceptance
+fast test_second_ai_codex
+fast test_second_ai_codex_acceptance
+fast test_second_ai_compose_reviewer
+fast test_second_ai_engine
+fast test_second_ai_engine_acceptance
+fast test_second_ai_phase_runs
+fast test_second_ai_phase_runs_acceptance
+fast test_second_ai_phases
+fast test_second_ai_phases_acceptance
+fast test_second_ai_testing
+fast test_second_ai_testing_acceptance
+fast test_second_ai_writing
+fast test_second_ai_writing_acceptance
+fast test_test_tiers
+fast test_test_tiers_acceptance
+fast test_toolkit_settings
+fast test_work_tracking_acceptance
+
+full test_architecture_reviewer_acceptance
+full test_benchmark_acceptance
+full test_benchmark_instrument_acceptance
+full test_benchmark_isolate
+full test_benchmark_runner
+full test_by_name_references_acceptance
+full test_codex_copy_records_acceptance
+full test_codex_target
+full test_codex_target_acceptance
+full test_estimation_step_acceptance
+full test_install
+full test_process_metrics_acceptance
+full test_process_metrics_extract_acceptance
+full test_process_metrics_report
+full test_process_metrics_report_acceptance
+full test_process_metrics_report_data_acceptance
+full test_process_metrics_telemetry_acceptance
+full test_retired_grouping_acceptance
+full test_retired_reviewer_family_acceptance
+full test_review_pairs_acceptance
+full test_role_knowledge_skills_acceptance
+full test_settings_acceptance
+full test_settings_install
+full test_status
+full test_status_acceptance
+full test_upgrade_acceptance
+full test_validate

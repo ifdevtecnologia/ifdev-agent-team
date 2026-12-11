@@ -19,6 +19,7 @@ Apply this on top of what the project defines, which wins when it is more specif
 - Prefer small, composable widgets and `const` constructors. Extract a widget when a build method mixes concerns or grows hard to read, not to satisfy a line count.
 - Handle every async state a user can see: loading, empty, error, success and stale data. Never leave a `Future` unawaited without a reason, and check `mounted` (or the context) after an `await` before using the context.
 - Dispose controllers, streams and subscriptions you create.
+- Observability, following the observability step of the `devops` skill: capture unhandled errors globally (`FlutterError.onError` for framework errors and `PlatformDispatcher.instance.onError` for the rest; confirm them in the documentation of the Flutter version in use) and forward them to the crash reporting the project already has. A third-party crash-reporting or analytics SDK is a new dependency and a data flow to a third party: flag it to the main agent for the `secure-code-review` and `privacy-review` skills.
 - Offline and failure: decide what happens without network, on timeouts and on server errors; keep the user's input when a request fails.
 - Text and layout: no fixed heights for text, support large font scales and small screens, and avoid overflow.
 - Accessibility: semantic labels for icons and images, touch targets of at least 48 dp, focus order that matches reading order, contrast from the theme, and reduced motion respected for animations.
