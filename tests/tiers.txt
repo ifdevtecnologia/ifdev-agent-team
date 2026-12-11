@@ -26,6 +26,9 @@ fast test_claude_hooks
 fast test_context_budget
 fast test_context_budget_acceptance
 fast test_dev_test_first_acceptance
+fast test_discovery
+fast test_discovery_acceptance
+fast test_discovery_template_acceptance
 fast test_finding_classification_acceptance
 fast test_observability_source
 fast test_observability_source_acceptance
@@ -81,6 +84,7 @@ full test_codex_copy_records_acceptance
 full test_codex_target
 full test_codex_target_acceptance
 full test_dev_test_first_installed_acceptance
+full test_discovery_installed_acceptance
 full test_estimation_step_acceptance
 full test_install
 full test_metrics_dir_from_settings_acceptance
