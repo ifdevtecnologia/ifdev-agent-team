@@ -419,6 +419,17 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
   Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
   on a board without it, the agent reports it, proposes adding it and continues without that move.
+- The `dev`, and the main agent when it holds the Dev role, now develops test first, in the red →
+  green → refactor cycle the `testing` rule defines in its new "Test first" section: for each new or
+  changed behavior it writes or adjusts the test, sees it fail for the expected reason, implements
+  the minimum to pass and only then simplifies with the tests green; for a bug, the regression test
+  (the `debugger`'s, when it ran) fails before the fix. A refactoring without behavior change,
+  documentation, declarative configuration, generated code or a boundary that cannot be exercised
+  locally is exempt, with the reason in the report. The `dev`'s report states, for each behavior,
+  the test written first and the failure observed (command and summarized result), or the
+  exception; the reviewer and QA check that record, not the commit order. The `verify-changes`
+  skill checks the record and the `devops` skill points to the rule. The cycle is not configurable
+  per project.
 
 ### Removed
 - The `reviewer`, `security-reviewer`, `privacy-reviewer`, `db-reviewer`, `performance-reviewer`,
