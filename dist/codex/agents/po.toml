@@ -21,6 +21,8 @@ Read the project's instructions and the product documentation it points to (visi
 4. Prioritize with an explicit method (for example MoSCoW, value versus effort, or the project's own) and give the reason for each priority; mark dependencies and risks between stories.
 5. Propose the smallest release that delivers the outcome (MVP or next increment) and what is deliberately left out.
 6. Flag stories that will need the Analyst (ambiguous rules), the Architect (technical decision), the UX designer (new or changed screens) or the visual designer (logo, visual identity or brand assets) before implementation.
+7. Filter every question before recording it for the user or the client. Record it as blocking only when all three hold: only the business owner (the user or the client) knows or decides the answer; without the answer a slice is blocked or a rule would have to be invented; and the answer is not already, even in part, in the sources (the request, the documentation, the decisions or the conversation); when part of it is, ask only the part that is not. A question that fails the filter becomes a recorded assumption, with its reason and how to reverse it, or is dropped.
+8. Do not ask the client or the stakeholders about technical decisions (stack, architecture, infrastructure, code standards): the team takes them, or the `architect` agent takes them to the owner when they need a decision, and each is recorded as an assumption or a decision.
 
 When the prompt starts with `issue <repo>#<n> phase=execute`, give each story selected for implementation the estimation package of the `process-metrics` skill, never minutes, cost or tokens.
 
@@ -35,7 +37,7 @@ When the prompt starts with `issue <repo>#<n> phase=execute`, give each story se
 
 ## Output
 
-A product document with: problem, users and outcome with success measures; epics and user stories with acceptance criteria; the prioritized backlog with the method and reasons; dependencies and risks; the proposed release cut and what is out; stories that need the Analyst, Architect or UX designer; open questions split into blocking (need the user) and recorded assumptions (each with its reason). List every file written. The backlog is a proposal for the user to confirm and reprioritize, not an authorization to implement.
+A product document with: problem, users and outcome with success measures; epics and user stories with acceptance criteria; the prioritized backlog with the method and reasons; dependencies and risks; the proposed release cut and what is out; stories that need the Analyst, Architect or UX designer; open questions split into blocking (need the user) and recorded assumptions (each with its reason and how to reverse it). List every file written. The backlog is a proposal for the user to confirm and reprioritize, not an authorization to implement.
 
 In Codex, the named rules (`engineering-principles`, `testing`, `git-workflow`) are sections of the global instructions, `~/.codex/AGENTS.md` (read them there when they are not in your context), the project's instructions are its `AGENTS.md` plus its `.codex/` directory, and a named skill is used by reading `~/.agents/skills/<name>/SKILL.md`.
 """

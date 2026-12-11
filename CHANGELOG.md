@@ -408,6 +408,13 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   `~/.config/ifdev-agent-team/config.md` created from that earlier `main` is outdated:
   only you correct it, by hand, because the toolkit never changes that file. See
   `docs/second-ai.md` and decision record 0009.
+- The `process-metrics` skill takes its local directory from the toolkit settings: when
+  `PROCESS_METRICS_DIR` is empty or unset, the main agent reads the `- Local directory:` line of
+  the `## Process metrics` section with `toolkit_settings.py get metrics.dir`. When neither gives a
+  directory (set nowhere, not usable or a usage error), the records go to the final report with a
+  single notice, as before, and the directory keeps its rules (absolute, existing, not a symbolic
+  link, outside the repository). The documented extraction command uses the same directory. See
+  `docs/process-metrics.md`.
 - The `git-workflow` rule's board has a new status, Refinement, between Backlog and To Do: taking an
   item out of Backlog is still your prioritization decision, to Refinement when its requirements,
   technical decisions or design still have to be defined, or straight to To Do when it is already
@@ -419,6 +426,23 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   delivery time still runs from Doing to the first entry into To Homologation). Existing GitHub
   Projects need the Refinement option added to their `Status` field, between Backlog and To Do;
   on a board without it, the agent reports it, proposes adding it and continues without that move.
+- Observability is part of building application code, not only infrastructure: the observability
+  step of the `devops` skill, the single source of the guidance, now also asks that every failure a
+  change introduces be detectable and diagnosable (logged once, where it is handled, with the
+  correlation and context needed, never swallowed), that the project's own logging, metrics and
+  tracing conventions be followed, and says it applies to services, jobs, asynchronous processing
+  and external integrations. The `java-spring-dev`, `supabase-dev`, `flutter-dev` and `web-dev`
+  skills gain a short observability item with the stack's native features, pointing to that step,
+  and flag a third-party monitoring or crash-reporting SDK for the security and privacy reviews.
+  See decision record 0012.
+- The `analyst` and `po` agents now filter every question before recording it for you: a question
+  is blocking only when only the business owner (you or the client) knows or decides the answer,
+  a slice would be blocked or a rule invented without it, and the answer is not already, even in
+  part, in the request, the documentation, the decisions or the conversation. A question that
+  fails the filter becomes a recorded assumption, with its reason and how to reverse it, or is
+  dropped. Technical decisions (stack, architecture, infrastructure, code standards) are no longer
+  asked to the client: the team takes them, or the `architect` agent takes them to you when they
+  need a decision. The `ux` agent gets the same filter in a later change.
 - The `dev`, and the main agent when it holds the Dev role, now develops test first, in the red →
   green → refactor cycle the `testing` rule defines in its new "Test first" section: for each new or
   changed behavior it writes or adjusts the test, sees it fail for the expected reason, implements
