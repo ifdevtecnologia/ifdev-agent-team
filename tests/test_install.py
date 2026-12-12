@@ -51,9 +51,6 @@ MANAGED = {
     ".claude/skills/process-metrics": "core/skills/process-metrics",
     ".claude/skills/second-ai": "core/skills/second-ai",
     ".claude/skills/delivery": "core/skills/delivery",
-    ".claude/hooks/agent-notify.sh": "scripts/agent-notify.sh",
-    ".claude/hooks/agent-notify-hook.sh": "targets/claude/hooks/agent-notify-hook.sh",
-    ".codex/notify/agent-notify-codex.sh": "targets/codex/notify/agent-notify-codex.sh",
     ".local/share/ifdev-agent-team/settings": "settings",
     ".local/share/ifdev-agent-team/second-ai": "second-ai",
 }
@@ -105,15 +102,20 @@ LEGACY_SOURCES = {
     ".claude/skills/safe-refactor": "claude/skills/safe-refactor",
     ".claude/skills/java-spring-dev": "claude/skills/java-spring-dev",
     ".claude/skills/e2e-testing": "claude/skills/e2e-testing",
-    ".claude/hooks/agent-notify.sh": "scripts/agent-notify.sh",
-    ".claude/hooks/agent-notify-hook.sh": "claude/hooks/agent-notify-hook.sh",
-    ".codex/notify/agent-notify-codex.sh": "codex/notify/agent-notify-codex.sh",
 }
 # Issue #157: the reviewer family the review pairs replaced. Six had a pre-0004 source, and each Claude agent also had a
 # dist/ source and each Codex agent a copy; all are retired items now.
 RETIRED_REVIEWERS = ("reviewer", "security-reviewer", "privacy-reviewer", "db-reviewer", "performance-reviewer",
                      "api-reviewer", "architecture-reviewer")
 RETIRED_LEGACY = {f".claude/agents/{role}.md": f"claude/agents/{role}.md" for role in RETIRED_REVIEWERS[:6]}
+# Issue #155: the notification items of the claude target, retired, at their pre-0004 sources (the notifier never moved).
+RETIRED_NOTIFY_LEGACY = {
+    ".claude/hooks/agent-notify.sh": "scripts/agent-notify.sh",
+    ".claude/hooks/agent-notify-hook.sh": "claude/hooks/agent-notify-hook.sh",
+    ".codex/notify/agent-notify-codex.sh": "codex/notify/agent-notify-codex.sh",
+}
+# Every destination of the claude target before decision record 0004 that is retired now.
+RETIRED_PRE_0004 = {**RETIRED_LEGACY, **RETIRED_NOTIFY_LEGACY}
 MANAGED_COUNT = len(MANAGED)
 MOVED_COUNT = sum(LEGACY_SOURCES[d] != MANAGED[d] for d in LEGACY_SOURCES)
 ADDED_COUNT = len(ADDED_SINCE_0004)
@@ -131,11 +133,25 @@ RETIRED_SUPERVISION = {
     ".codex/ifdev-autonomous.config.toml": "codex/profiles/ifdev-autonomous.config.toml",
 }
 
-# Not a managed symlink: install.sh/uninstall.sh merge the toolkit's notification
-# hooks into this file in place instead (see scripts/lib/claude_hooks.py), so it is
-# asserted separately from the untouched SIBLINGS below.
+# Not a managed symlink: install.sh/uninstall.sh only remove the notification hook entries that
+# earlier versions merged into it (see scripts/lib/claude_hooks.py), so it is asserted separately
+# from the untouched SIBLINGS below.
 SETTINGS_JSON = ".claude/settings.json"
 SETTINGS_JSON_CONTENT = '{"synthetic": true}\n'
+# Issue #155: the exact entries earlier versions merged into it, which the installer and the uninstaller remove.
+LEGACY_HOOK_COMMANDS = {
+    "Stop": "bash ~/.claude/hooks/agent-notify-hook.sh stop-success",
+    "StopFailure": "bash ~/.claude/hooks/agent-notify-hook.sh stop-failure",
+    "Notification": "bash ~/.claude/hooks/agent-notify-hook.sh notification",
+}
+LEGACY_NOTIFICATION_MATCHER = "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input"
+
+
+def legacy_hook_settings(**other: object) -> dict:
+    """A settings.json as an earlier version left it: <other> keys plus the three managed hook groups."""
+    groups = {event: [{"hooks": [{"type": "command", "command": command}]}] for event, command in LEGACY_HOOK_COMMANDS.items()}
+    groups["Notification"][0] = {"matcher": LEGACY_NOTIFICATION_MATCHER, **groups["Notification"][0]}
+    return {**other, "hooks": groups}
 
 SIBLINGS = {
     ".claude/rules/project-extra.md": "# extra rule\n",
@@ -187,7 +203,7 @@ class InstallerTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.repo = self.tmp / "repo with spaces"
         ignore = shutil.ignore_patterns("__pycache__")
-        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings"):
+        for name in ("scripts", "core", "dist", "targets", "claude", "second-ai", "settings"):
             shutil.copytree(REPO_ROOT / name, self.repo / name, symlinks=True, ignore=ignore)
         shutil.copy2(REPO_ROOT / "config.example.md", self.repo / "config.example.md")
         self.repo_real = self.repo.resolve()
@@ -314,10 +330,8 @@ class InstallTests(InstallerTestCase):
 
         self.assert_ok(result)
         self.assertIn("would back up ~/.claude/CLAUDE.md", result.stdout)
-        self.assertIn("would link: ~/.codex/notify/agent-notify-codex.sh", result.stdout)
-        self.assertIn("would add: ~/.claude/settings.json Stop hook", result.stdout)
-        self.assertIn("would add: ~/.claude/settings.json StopFailure hook", result.stdout)
-        self.assertIn("would add: ~/.claude/settings.json Notification hook", result.stdout)
+        # #155 AC1: no line about hooks or notifications.
+        self.assertNotRegex(result.stdout, r"(?i)hook|notif")
         self.assertEqual(snapshot(self.home), before)
 
     def test_fresh_install_links_all_managed_items(self) -> None:
@@ -329,11 +343,10 @@ class InstallTests(InstallerTestCase):
         self.assertIn(f"{MANAGED_COUNT} linked, 0 copied, 0 backed up, 0 unchanged", result.stdout)
         # The link resolves to real content, not only to the right path string.
         self.assertTrue((self.home / ".claude/skills/verify-changes/SKILL.md").is_file())
-        # Notification hooks are merged into a freshly created settings.json, not linked.
-        self.assertFalse((self.home / SETTINGS_JSON).is_symlink())
-        settings = json.loads((self.home / SETTINGS_JSON).read_text())
-        for event in ("Stop", "StopFailure", "Notification"):
-            self.assertIn(event, settings["hooks"])
+        # #155 AC1: no settings.json, hook or notifier is created, and no line mentions them.
+        for rel in (SETTINGS_JSON, ".claude/hooks", ".codex"):
+            self.assert_absent(self.home / rel)
+        self.assertNotRegex(result.stdout, r"(?i)hook|notif")
 
     def test_skill_references_are_reachable_through_installed_links(self) -> None:
         self.install()
@@ -360,8 +373,8 @@ class InstallTests(InstallerTestCase):
 
         self.assertFalse(base_config.is_symlink())
         self.assertEqual(base_config.read_bytes(), before)
-        # Only the opt-in notify adapter is managed below ~/.codex; the user's skills stay.
-        self.assertEqual(sorted(p.name for p in (self.home / ".codex").iterdir()), ["config.toml", "notify", "skills"])
+        # The claude target manages nothing below ~/.codex; the user's skills stay.
+        self.assertEqual(sorted(p.name for p in (self.home / ".codex").iterdir()), ["config.toml", "skills"])
         self.assertEqual(sorted(p.name for p in (self.home / ".codex/skills").iterdir()), ["other"])
 
         self.assert_ok(self.run_script("uninstall.sh"))
@@ -386,18 +399,11 @@ class InstallTests(InstallerTestCase):
         self.assert_all_links()
         self.assert_siblings_intact()
         self.assertIn("4 backed up", result.stdout)
-        # Settings.json is merged in place (not backed up alongside the managed items);
-        # scripts/lib/claude_hooks.py backs it up separately into its own "-hooks" dir.
+        # Settings.json without the old hook entries is neither changed nor backed up.
         backups = self.backup_dirs()
-        self.assertEqual(len(backups), 2)
-        hooks_backup = next(b for b in backups if b.name.endswith("-hooks"))
-        settings = json.loads((hooks_backup / ".claude/settings.json").read_text())
-        self.assertEqual(settings, {"synthetic": True})
-        installed_settings = json.loads((self.home / SETTINGS_JSON).read_text())
-        self.assertEqual(installed_settings["synthetic"], True)
-        for event in ("Stop", "StopFailure", "Notification"):
-            self.assertIn(event, installed_settings["hooks"])
-        backup = next(b for b in backups if not b.name.endswith("-hooks"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((self.home / SETTINGS_JSON).read_text(), SETTINGS_JSON_CONTENT)
+        backup = backups[0]
         self.assertRegex(backup.name, r"^\d{8}-\d{6}-")
         self.assertEqual((backup / ".claude/CLAUDE.md").read_text(), "user instructions\n")
         self.assertEqual((backup / ".claude/skills/work-session/SKILL.md").read_text(), "custom skill\n")
@@ -427,7 +433,7 @@ class InstallTests(InstallerTestCase):
         self.assertEqual(snapshot(self.home), before)
         self.assertEqual(self.backup_dirs(), backups_before)
         self.assertIn(f"0 linked, 0 copied, 0 backed up, {MANAGED_COUNT} unchanged", result.stdout)
-        self.assertIn("unchanged: ~/.claude/settings.json notification hooks already configured", result.stdout)
+        self.assertNotRegex(result.stdout, r"(?i)hook|notif")
 
     def test_symlinked_parent_directory_is_rejected_without_changes(self) -> None:
         (self.home / ".claude").mkdir()
@@ -1051,6 +1057,8 @@ class RetiredReviewerFamilyTests(InstallerTestCase):
         # The retired Codex copies share ~/.codex/agents, which every run checks, whatever the targets: the refusal of
         # a symlinked parent stays, on a claude-only machine too (the Upgrade note and the troubleshooting say so).
         self.install("--target", "claude")
+        # The claude target no longer creates ~/.codex (issue #155): this one is the user's own.
+        (self.home / ".codex").mkdir()
         (self.outside / "agents").mkdir()
         os.symlink(self.outside / "agents", self.home / ".codex/agents")
         before_home, before_outside = snapshot(self.home), snapshot(self.outside)
@@ -1192,12 +1200,11 @@ class UninstallTests(InstallerTestCase):
     def test_uninstall_removes_only_own_links(self) -> None:
         self.write_siblings()
         self.write_home(".claude/CLAUDE.md", "user instructions\n")
-        self.write_home(SETTINGS_JSON, SETTINGS_JSON_CONTENT)
         self.install()
-        # Simulates a manually added, unrelated hook on the same event this toolkit
-        # manages: surgical uninstall must remove only its own entry.
+        # The entries an earlier version merged, next to a manually added, unrelated hook on
+        # the same event: surgical uninstall must remove only the toolkit's entry.
         settings_path = self.home / SETTINGS_JSON
-        settings = json.loads(settings_path.read_text())
+        settings = legacy_hook_settings(synthetic=True)
         settings["hooks"]["PreToolUse"] = [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo guard"}]}]
         settings["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": "echo mine"}]})
         settings_path.write_text(json.dumps(settings))
@@ -1268,10 +1275,10 @@ class UninstallTests(InstallerTestCase):
 
     def test_uninstall_refuses_symlinked_parent(self) -> None:
         # A parent symlink could make a matching link outside HOME look managed.
-        (self.outside / "notify").mkdir()
-        os.symlink(self.repo_real / MANAGED[".codex/notify/agent-notify-codex.sh"], self.outside / "notify/agent-notify-codex.sh")
-        (self.home / ".codex").mkdir()
-        os.symlink(self.outside / "notify", self.home / ".codex/notify")
+        (self.outside / "rules").mkdir()
+        os.symlink(self.repo_real / MANAGED[".claude/rules/testing.md"], self.outside / "rules/testing.md")
+        (self.home / ".claude").mkdir()
+        os.symlink(self.outside / "rules", self.home / ".claude/rules")
         before_outside = snapshot(self.outside)
 
         result = self.run_script("uninstall.sh")
@@ -1323,10 +1330,9 @@ class UninstallTests(InstallerTestCase):
 
     def test_uninstall_refuses_malformed_managed_hooks_shape_before_removing_any_link(self) -> None:
         self.install()
-        settings_path = self.home / SETTINGS_JSON
-        settings = json.loads(settings_path.read_text())
+        settings = legacy_hook_settings()
         settings["hooks"]["Notification"] = [{"hooks": "not-a-list"}]
-        settings_path.write_text(json.dumps(settings))
+        (self.home / SETTINGS_JSON).write_text(json.dumps(settings))
 
         result = self.run_script("uninstall.sh")
 
@@ -1375,38 +1381,6 @@ class UninstallTests(InstallerTestCase):
         self.assertIn("simulated hooks preflight failure", result.stderr)
         self.assertEqual(int(counter.read_text().strip()), 2)
         self.assert_all_links()
-
-
-class InstalledHookExecutionTests(InstallerTestCase):
-    """The installed hook script keeps its regular, non-executable tracked file mode
-    (see targets/claude/hooks/agent-notify-hook.sh); Claude Code must still be able to run it
-    through the exact managed command string written into settings.json."""
-
-    def test_installed_stop_hook_runs_via_the_managed_command_despite_default_file_mode(self) -> None:
-        self.install()
-        hook_path = self.home / ".claude/hooks/agent-notify-hook.sh"
-        self.assertFalse(os.access(hook_path, os.X_OK), "hook file must not need its own execute bit")
-        settings = json.loads((self.home / SETTINGS_JSON).read_text())
-        command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
-        self.assertTrue(command.startswith("bash "), command)
-
-        # Only coreutils the hook adapter needs (cat/grep/sed), never notify-send/paplay:
-        # this exercises the real installed hook end to end without any real notification.
-        safe_bin = self.tmp / "safe-bin"
-        safe_bin.mkdir()
-        for tool in ("cat", "grep", "sed", "bash", "dirname"):
-            os.symlink(shutil.which(tool), safe_bin / tool)
-        env = {"PATH": str(safe_bin), "HOME": str(self.home)}
-        result = subprocess.run(
-            ["bash", "-c", command],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("\a", result.stdout, result.stderr)  # no desktop/sound backend in PATH: BEL fallback
 
 
 def managed_destinations(common_sh: str) -> set[str]:
@@ -1546,7 +1520,7 @@ class TargetTests(InstallerTestCase):
         self.assert_ok(result)
         for destination in MANAGED:
             self.assert_absent(self.home / destination)
-        self.assertNotIn("agent-notify-hook.sh", (self.home / SETTINGS_JSON).read_text())
+        self.assert_absent(self.home / SETTINGS_JSON)
 
     def test_uninstall_target_removes_its_links_and_its_record(self) -> None:
         self.install()
@@ -1573,22 +1547,23 @@ class TargetTests(InstallerTestCase):
         for destination in MANAGED:
             self.assert_absent(self.home / destination)
         self.assert_absent(self.home / TARGETS_STATE)
-        self.assertNotIn("agent-notify-hook.sh", (self.home / SETTINGS_JSON).read_text())
+        self.assert_absent(self.home / SETTINGS_JSON)
 
 
 class LegacyInstallTests(InstallerTestCase):
     """A machine installed before decision record 0004 links every destination to the old source
-    paths, which keep resolving through the tracked compatibility links in claude/ and codex/."""
+    paths, which keep resolving through the tracked compatibility links in claude/ (the notification
+    items they also linked are retired, issue #155)."""
 
     def link_legacy_install(self) -> None:
         # Issue #157: the pre-0004 links of the retired reviewers too, which no longer resolve after the pull.
-        for destination, source in {**LEGACY_SOURCES, **RETIRED_LEGACY}.items():
+        for destination, source in {**LEGACY_SOURCES, **RETIRED_PRE_0004}.items():
             path = self.home / destination
             path.parent.mkdir(parents=True, exist_ok=True)
             os.symlink(self.repo_real / source, path)
 
     def assert_retired_legacy_removed(self, result: subprocess.CompletedProcess) -> None:
-        for destination in RETIRED_LEGACY:
+        for destination in RETIRED_PRE_0004:
             self.assert_absent(self.home / destination)
             self.assertEqual(result.stdout.count(f"removed retired link: ~/{destination}"), 1, result.stdout)
         self.assertNotIn("kept retired", result.stdout)
@@ -1596,7 +1571,7 @@ class LegacyInstallTests(InstallerTestCase):
     def test_claude_install_creates_the_pre_0004_destinations_and_the_added_ones(self) -> None:
         self.assertEqual(set(MANAGED), set(LEGACY_SOURCES) | ADDED_SINCE_0004)
         self.assertFalse(set(LEGACY_SOURCES) & ADDED_SINCE_0004)
-        self.assertFalse(set(MANAGED) & set(RETIRED_LEGACY))
+        self.assertFalse(set(MANAGED) & set(RETIRED_PRE_0004))
         self.assertEqual(managed_destinations((self.repo / "scripts/lib/common.sh").read_text()), set(MANAGED))
 
         self.install()
@@ -1614,8 +1589,9 @@ class LegacyInstallTests(InstallerTestCase):
         if old.returncode != 0:
             # Shallow clones (the CI checkout) do not contain older commits.
             self.skipTest(f"commit {PRE_0004_COMMIT} is not available in this clone")
-        # Every destination of the pre-0004 commit is still managed, except the reviewers issue #157 retired.
-        self.assertEqual(managed_destinations(old.stdout), set(LEGACY_SOURCES) | set(RETIRED_LEGACY))
+        # Every destination of the pre-0004 commit is still managed, except the reviewers issue #157 retired and the
+        # notification items issue #155 retired.
+        self.assertEqual(managed_destinations(old.stdout), set(LEGACY_SOURCES) | set(RETIRED_PRE_0004))
 
     def test_old_links_still_resolve_after_a_pull(self) -> None:
         self.link_legacy_install()
@@ -1628,8 +1604,8 @@ class LegacyInstallTests(InstallerTestCase):
             else:
                 self.assertEqual(installed.read_bytes(), new.read_bytes(), destination)
 
-        # The retired reviewers' old sources are gone: their links dangle until the installer removes them.
-        for destination in RETIRED_LEGACY:
+        # The retired items' old sources are gone: their links dangle until the installer removes them.
+        for destination in RETIRED_PRE_0004:
             self.assertTrue((self.home / destination).is_symlink(), destination)
             self.assertFalse((self.home / destination).exists(), destination)
 
@@ -1646,7 +1622,7 @@ class LegacyInstallTests(InstallerTestCase):
         self.assertEqual(result.stdout.count("(moved source)"), MOVED_COUNT)
         linked = MOVED_COUNT + ADDED_COUNT
         self.assertIn(f"{linked} linked, 0 copied, 0 backed up, {MANAGED_COUNT - linked} unchanged, "
-                      f"{len(RETIRED_LEGACY)} retired removed", result.stdout)
+                      f"{len(RETIRED_PRE_0004)} retired removed", result.stdout)
         self.assert_retired_legacy_removed(result)
         self.assertEqual((self.home / TARGETS_STATE).read_text(), "claude\n")
 
@@ -1664,7 +1640,7 @@ class LegacyInstallTests(InstallerTestCase):
 
         self.assert_ok(result)
         self.assertEqual(result.stdout.count("would relink: "), MOVED_COUNT)
-        self.assertEqual(result.stdout.count("would remove retired link: "), len(RETIRED_LEGACY))
+        self.assertEqual(result.stdout.count("would remove retired link: "), len(RETIRED_PRE_0004))
         self.assertIn("would record targets: claude", result.stdout)
         self.assertEqual(snapshot(self.home), before)
 
@@ -1704,7 +1680,7 @@ class LegacyInstallTests(InstallerTestCase):
         for destination in MANAGED:
             self.assert_absent(self.home / destination)
         self.assert_siblings_intact()
-        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, {len(RETIRED_LEGACY)} retired removed", result.stdout)
+        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, {len(RETIRED_PRE_0004)} retired removed", result.stdout)
         self.assert_retired_legacy_removed(result)
         self.assert_absent(self.home / TARGETS_STATE)
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from test_toolkit_settings import EXAMPLE, NOT_USED, OPTIONS, SETTINGS, VALUE, load_command
+from test_toolkit_settings import EXAMPLE, NOT_USED, OPTIONS, RETIRED, SETTINGS, VALUE, load_command
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = REPO_ROOT / "second-ai"
@@ -64,7 +64,8 @@ class DelegationTests(SecondAITestCase):
         settings = load_command()
         path = self.home / SETTINGS
 
-        for content in (EXAMPLE, "invalid", None):
+        # #155 AC15: also with the section of the notifications, which earlier versions read.
+        for content in (EXAMPLE, EXAMPLE + RETIRED, "invalid", None):
             if content is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.parent.chmod(0o700)
@@ -81,7 +82,7 @@ class DelegationTests(SecondAITestCase):
     def test_usage(self) -> None:
         command = load_command("second_ai")
 
-        for arguments in ((), (VALUE,), ("check", VALUE), ("get", "notify.desktop"), ("plan",)):
+        for arguments in ((), (VALUE,), ("check", VALUE), ("get", "metrics.dir"), ("plan",)):
             status, output, errors = self.call(command, *arguments)
 
             self.assertEqual((status, output), (2, ""), arguments)

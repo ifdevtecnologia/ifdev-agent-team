@@ -145,11 +145,9 @@ REQUIRED_FILES = (
     "targets/claude/adapter.md",
     "targets/claude/agent-footer.md",
     "targets/claude/agents/dev.md",
-    "targets/claude/hooks/agent-notify-hook.sh",
     "targets/codex/adapter.md",
     "targets/codex/agent-footer.md",
     "targets/codex/agents/dev.md",
-    "targets/codex/notify/agent-notify-codex.sh",
     "dist/claude/CLAUDE.md",
     *(f"{CLAUDE_AGENTS_DIR}/{role}.md" for role in GENERATED_ROLES),
     "dist/codex/AGENTS.md",
@@ -163,12 +161,9 @@ REQUIRED_FILES = (
     "scripts/lib/common.sh",
     "scripts/lib/claude_hooks.py",
     "scripts/lib/seed_settings.py",
-    "scripts/agent-notify.sh",
     "tests/test_install.py",
     "tests/test_validate.py",
     "tests/test_build_targets.py",
-    "tests/test_agent_notify.py",
-    "tests/test_agent_notify_hook.py",
     "tests/test_claude_hooks.py",
     ".github/workflows/validate.yml",
 )
@@ -180,12 +175,10 @@ COMPAT_LINKS = {
     "claude/rules": "../core/rules",
     "claude/skills": "../core/skills",
     "claude/agents": "../dist/claude/agents",
-    "claude/hooks": "../targets/claude/hooks",
-    "codex/notify": "../targets/codex/notify",
 }
 
 # Documented as runnable with `./scripts/<name>.sh`, so they must keep the executable bit.
-EXECUTABLE_SCRIPTS = ("scripts/install.sh", "scripts/uninstall.sh", "scripts/status.sh", "scripts/validate.sh", "scripts/agent-notify.sh")
+EXECUTABLE_SCRIPTS = ("scripts/install.sh", "scripts/uninstall.sh", "scripts/status.sh", "scripts/validate.sh")
 
 MAX_SCAN_BYTES = 1_000_000
 

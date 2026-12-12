@@ -16,9 +16,9 @@ from test_install import LEGACY_SOURCES, MANAGED, REPO_ROOT, InstallerTestCase, 
 
 ALL = ("--target", "all")
 CLAUDE_ITEMS = len(MANAGED)
-# The codex target owns forty-five items, three of them shared with claude (the notify adapter and the two runtimes).
-CODEX_ITEMS = 45
-ALL_ITEMS = CLAUDE_ITEMS + CODEX_ITEMS - 3
+# The codex target owns forty-three items, two of them shared with claude (the two runtimes).
+CODEX_ITEMS = 43
+ALL_ITEMS = CLAUDE_ITEMS + CODEX_ITEMS - 2
 ITEM_LINE = re.compile(r"^(\S+)\s+~/(\S+)$")
 
 
@@ -140,8 +140,8 @@ class InstalledStatusTests(StatusTestCase):
         items = self.items(result)
         self.assertEqual(len(items), ALL_ITEMS)
         self.assertEqual(set(items.values()), {"ok"})
-        for event in ("Stop", "StopFailure", "Notification"):
-            self.assertIn(f"  present: {event}", result.stdout)
+        # #155 AC20: no section about hooks and no notification item.
+        self.assertNotRegex(result.stdout, r"(?i)hook|notif")
         self.assertIn("summary: everything is ok", result.stdout)
 
     def test_target_option_limits_the_report(self) -> None:
@@ -153,7 +153,6 @@ class InstalledStatusTests(StatusTestCase):
         items = self.items(result)
         self.assertEqual(len(items), CODEX_ITEMS)
         self.assertNotIn(".claude/CLAUDE.md", items)
-        self.assertNotIn("hooks (", result.stdout)
 
     def test_missing_item(self) -> None:
         self.install()
@@ -222,20 +221,28 @@ class InstalledStatusTests(StatusTestCase):
         for name in ("engineering-principles", "testing", "git-workflow"):
             self.assertEqual(items[f".claude/rules/{name}.md"], "unsafe-parent")
 
-    def test_missing_and_unsafe_hooks(self) -> None:
+    def test_settings_json_is_not_reported_whatever_it_holds(self) -> None:
+        # #155 AC20, S8: neither missing hooks nor leftover entries, nor an invalid or symlinked file, change the report.
         self.install()
+        expected = self.status_unchanged()
+        self.assert_ok(expected)
+        self.assertIn("summary: everything is ok", expected.stdout)
         settings = self.home / ".claude/settings.json"
-        settings.write_text('{"hooks": {}}\n')
+        legacy = '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/agent-notify-hook.sh stop-success"}]}]}}\n'
 
-        result = self.status_unchanged()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("  missing: Stop", result.stdout)
-        self.assertIn("summary: 3 item(s) need attention", result.stdout)
+        for content in ('{"hooks": {}}\n', "{not json", "[]", legacy):
+            with self.subTest(content=content):
+                settings.write_text(content)
+                result = self.status_unchanged()
 
-        settings.write_text("{not json")
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.stdout, expected.stderr))
+
+        settings.unlink()
+        target = self.outside / "settings.json"
+        target.write_text("{not json")
+        os.symlink(target, settings)
         result = self.status_unchanged()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("  unsafe: ", result.stdout)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.stdout, expected.stderr))
 
     def test_codex_override_file_is_noted(self) -> None:
         self.install("--target", "codex")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reports, without changing anything, the toolkit version of this checkout and the state of every
-# managed item and Claude notification hook installed from it.
+# managed item installed from it.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -16,9 +16,8 @@ Usage: scripts/status.sh [--target claude|codex|all]...
 
 Read-only: prints the toolkit version of this checkout (the latest released section of
 CHANGELOG.md and the Git commit) and, for each installed target, the state of every managed
-item below $HOME and, for claude, of the notification hooks in ~/.claude/settings.json.
-Without --target, reports the targets recorded in ~/.ifdev-ai-tools/targets. It never writes,
-never takes the installer lock and never follows a symlinked parent directory.
+item below $HOME. Without --target, reports the targets recorded in ~/.ifdev-ai-tools/targets.
+It never writes, never takes the installer lock and never follows a symlinked parent directory.
 
 Item states: ok, outdated (rerun install.sh), modified (a Codex agent copy edited since it was
 installed), missing, broken (a dangling link), foreign (not this toolkit's), unsafe-parent.
@@ -167,25 +166,6 @@ report_items() {
   done
 }
 
-report_hooks() {
-  local output line
-  log "hooks (~/.claude/settings.json):"
-  if ! command -v python3 >/dev/null 2>&1; then
-    log "  unknown: python3 not found"
-    PROBLEMS=$((PROBLEMS + 1))
-    return 0
-  fi
-  if ! output=$(python3 "$SCRIPT_DIR/lib/claude_hooks.py" status --home "$HOME" 2>&1); then
-    log "  unsafe: ${output#error: }"
-    PROBLEMS=$((PROBLEMS + 1))
-    return 0
-  fi
-  while IFS= read -r line; do
-    log "  $line"
-    [[ "$line" == present:* ]] || PROBLEMS=$((PROBLEMS + 1))
-  done <<<"$output"
-}
-
 report_codex_override() {
   local override="$HOME/.codex/AGENTS.override.md"
   list_contains "$SELECTED_TARGETS" codex || return 0
@@ -208,9 +188,6 @@ main() {
   log "targets: $SELECTED_TARGETS${STORED_TARGETS:+ (recorded: $STORED_TARGETS)}"
   require_checksum_command
   report_items
-  if list_contains "$SELECTED_TARGETS" claude; then
-    report_hooks
-  fi
   report_codex_override
   if [[ "$PROBLEMS" -eq 0 ]]; then
     log "summary: everything is ok"

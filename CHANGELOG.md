@@ -10,7 +10,7 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
 ### Added
 - `scripts/status.sh`: a read-only report of the toolkit version of the checkout (latest released
   `CHANGELOG.md` section and Git commit) and of every installed item (`ok`, `outdated`, `modified`,
-  `missing`, `broken`, `foreign`, `unsafe-parent`) and Claude notification hook, with exit status 0
+  `missing`, `broken`, `foreign`, `unsafe-parent`), with exit status 0
   when everything is in place. It never writes and never follows a symlinked parent directory.
 - `process-metrics` skill, installed for Claude Code (`~/.claude/skills/process-metrics`) and Codex
   (`~/.agents/skills/process-metrics`): on a task tracked by an issue, the main agent records role
@@ -56,11 +56,11 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   inputs give byte-identical files. See `docs/process-metrics.md`.
 - Toolkit settings: one personal file, `~/.config/ifdev-agent-team/config.md`, for the settings of
   the toolkit: which AIs you use, the AI, model and effort of each phase, where a second validation
-  by another AI may happen, and the process metrics directory, the desktop notifications and sound
-  and the benchmark directories. The installer creates it from `config.example.md` with safe
-  defaults when it is absent (mode 0600, in a directory with mode 0700), never overwrites it and
-  never removes it; only you edit it, by hand, and the installed instructions tell agents never to
-  change it. The check prints a notice when others can read it. A new command, installed for both targets at
+  by another AI may happen, and the process metrics directory and the benchmark directories. The
+  installer creates it from `config.example.md` with safe defaults when it is absent (mode 0600, in
+  a directory with mode 0700), never overwrites it and never removes it; only you edit it, by hand,
+  and the installed instructions tell agents never to change it. The check prints a notice when
+  others can read it. A new command, installed for both targets at
   `~/.local/share/ifdev-agent-team/settings/toolkit_settings.py`, checks it (`check`), printing the
   settings in effect or every problem with its line and without its values, and prints one
   operational setting in effect (`get`), where a non-empty environment variable wins over the file.
@@ -89,7 +89,7 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   first (see `docs/second-ai.md`).
   A `[ ]` project line now also covers the directories below it and the same directory reached through a
   symbolic link or `..`.
-  The check starts no AI and no notification, process metrics run or benchmark reads the
+  The check starts no AI, and no process metrics run or benchmark reads the
   file yet: another AI for a phase while Codex conducts is reported as "not supported yet".
   `second_ai.py check` runs the same check. See `docs/second-ai.md` and
   decision records 0008 and 0009.
@@ -500,6 +500,20 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
   in Architecture and `dev-reviewer` and `ux-reviewer` in Review; `--role ux-reviewer` still runs.
   The `process-metrics v1` records, their readers and the benchmark's role taxonomy keep accepting the
   former names, for the records and transcripts written before.
+- The toolkit's own notifications: the Claude Code `Stop`, `StopFailure` and `Notification` hooks,
+  the opt-in Codex `notify` adapter, the shared desktop, sound and bell notifier and
+  `docs/notifications.md`. Claude Code and your terminal or editor notify you on their own. The
+  installer no longer adds hook entries to `~/.claude/settings.json` and never creates that file;
+  when `claude` is installed or recorded, it and `uninstall.sh` remove the three entries earlier
+  versions added, exactly as they added them, before changing any link, with a backup, keeping every
+  other setting, and remove the old links in `~/.claude/hooks/` and `~/.codex/notify/`.
+  `status.sh` no longer reports hooks. The `claude` target now has forty-five items and the `codex`
+  target forty-two (twenty-eight links and fourteen copies), two of them shared. The settings drop
+  `## Notifications`, `notify.desktop` and `notify.sound` (`get` refuses them as a usage error), and
+  `IFDEV_AGENT_NOTIFY` and `IFDEV_AGENT_SOUND` have no effect; a settings file that still holds
+  `## Notifications` stays valid, its `- Desktop:` and `- Sound:` lines are ignored (any other line
+  there is a problem, as in any section) and `check` prints a notice that the section can be removed
+  (decision record 0009, amendment of 2026-12-10).
 
 ### Fixed
 - A record of `~/.ifdev-ai-tools/copies` whose Codex agent copy you replaced with a symbolic link is
@@ -634,6 +648,16 @@ before this file existed and has no Git tag; 0.2.0 is the first tagged version (
     not supported yet, now applies to every role of that phase when Codex conducts, without a new
     question; remove it or change it to keep the defaults (issue #136). The Codex global instructions
     are a link to the checkout, so updating the checkout brings the sentence that applies it.
+18. Rerun `./scripts/install.sh` right after the `git pull` that brings the removal of the
+    notifications: until you do, the hook entries an earlier version added to
+    `~/.claude/settings.json` point to a script that no longer exists, and Claude Code may report a
+    hook error when a turn ends or it needs you. The installer removes those three entries (backing
+    the file up first into `~/.ifdev-ai-tools/backups/`) and the old links in `~/.claude/hooks/` and
+    `~/.codex/notify/`. A hook entry you edited by hand, with another path, is kept: remove it
+    yourself. If you added the `notify` line to `~/.codex/config.toml`, remove it by hand; the toolkit
+    never edits that file. The `## Notifications` section of `~/.config/ifdev-agent-team/config.md`
+    is ignored and may be deleted, and `IFDEV_AGENT_NOTIFY` and `IFDEV_AGENT_SOUND` no longer have any
+    effect, so you may drop them from your shell profile.
 
 ## 0.2.0 - 2026-11-12
 

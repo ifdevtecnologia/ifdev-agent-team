@@ -39,10 +39,6 @@
 ## Process metrics
 <!-- - Local directory: `/srv/process-metrics` -->
 
-## Notifications
-- Desktop: on
-- Sound: on
-
 ## Benchmark
 <!-- - Runs directory: `/srv/benchmark/runs` -->
 <!-- - Tasks directory: `/srv/benchmark/tasks` -->

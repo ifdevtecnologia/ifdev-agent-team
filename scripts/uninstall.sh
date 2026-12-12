@@ -20,13 +20,14 @@ Removes the managed symlinks of the chosen targets that point to this repository
 (also at an item's old path in this checkout), including links left by retired items,
 and updates ~/.ifdev-ai-tools/targets. A Codex custom agent copy is removed only while it
 still matches the checksum recorded in ~/.ifdev-ai-tools/copies; a modified copy is kept. An item shared with a target that stays
-recorded (the Codex notify adapter and the settings and second-ai runtimes) is kept. Without --target, removes the recorded
+recorded (the settings and second-ai runtimes) is kept. Without --target, removes the recorded
 targets, or every target when none is recorded. Real files, directories, foreign symlinks,
 sibling configuration and backups are left untouched, and so are your settings file
-~/.config/ifdev-agent-team/config.md and its directory. The claude target also removes
-this toolkit's notification hook entries from ~/.claude/settings.json, leaving every
-other setting untouched (requires python3; see docs/installation.md). Backups are not restored
-automatically; see docs/installation.md for manual restoration.
+~/.config/ifdev-agent-team/config.md and its directory. When claude is selected or
+recorded, or the run removes an old hook link in ~/.claude/hooks, the notification hook
+entries that earlier versions added to ~/.claude/settings.json are removed first, with a
+backup, leaving every other setting untouched. Backups are not restored automatically;
+see docs/installation.md for manual restoration.
 
   --target    target to remove (repeatable); available: claude, codex, or all
   --dry-run   print the planned actions without changing anything
@@ -153,11 +154,12 @@ plan_has_removals() {
   return 1
 }
 
-# Read-only: --dry-run never writes, so this is safe to call before acquiring the lock.
+# Read-only: a dry run never writes, so this is safe to call before acquiring the lock. True when
+# there are old hook entries to remove (the dry run prints nothing otherwise).
 hooks_pending() {
   local out
-  out=$(python3 "$SCRIPT_DIR/lib/claude_hooks.py" uninstall --home "$HOME" --dry-run 2>&1) || die "hooks preflight failed: $out"
-  [[ "$out" != unchanged:* ]]
+  out=$(remove_claude_hooks 1 2>&1) || die "hooks preflight failed: $out"
+  [[ -n "$out" ]]
 }
 
 apply_uninstall() {
@@ -221,15 +223,6 @@ report_backups() {
   done
 }
 
-manage_claude_hooks() {
-  # No empty-array expansion (kept Bash 3.2 compatible): branch instead of building argv.
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    python3 "$SCRIPT_DIR/lib/claude_hooks.py" uninstall --home "$HOME" --dry-run
-  else
-    python3 "$SCRIPT_DIR/lib/claude_hooks.py" uninstall --home "$HOME"
-  fi
-}
-
 main() {
   parse_args "$@"
   require_commands rm mv mkdir mktemp rmdir readlink dirname python3
@@ -240,10 +233,9 @@ main() {
 
   # Always preflighted (never short-circuited by plan_has_removals): invalid JSON or
   # an unsafe settings path must abort before apply_uninstall touches any symlink.
-  # Only the claude target owns the settings hooks.
-  local hooks_change=0 claude=0
-  list_contains "$SELECTED_TARGETS" claude && claude=1
-  if [[ "$claude" -eq 1 ]] && hooks_pending; then
+  local hooks_change=0 hooks=0 locked=0
+  claude_hooks_in_scope && hooks=1
+  if [[ "$hooks" -eq 1 ]] && hooks_pending; then
     hooks_change=1
   fi
 
@@ -254,19 +246,25 @@ main() {
     [[ "$FORGET_COPIES" -eq 1 ]] ||
     [[ "$(remaining_targets)" != "$STORED_TARGETS" ]]; }; then
     acquire_lock
+    locked=1
     select_targets
     require_checksum_command
     plan_uninstall || die "no changes were made"
     # The recorded targets may have changed before the lock was taken.
-    claude=0
-    list_contains "$SELECTED_TARGETS" claude && claude=1
-    # Re-preflight under the lock, immediately before any link removal: another
+    hooks=0
+    claude_hooks_in_scope && hooks=1
+    # Re-preflight under the lock, immediately before any change: another
     # process may have changed ~/.claude/settings.json since the first check above
     # (mirrors install.sh's re-plan/preflight under its own lock).
-    [[ "$claude" -eq 0 ]] || hooks_pending || true
+    [[ "$hooks" -eq 0 ]] || hooks_pending || true
+  fi
+  # Before the links: a failure here leaves the old hook script in place for the entries that run it.
+  # A real removal rewrites settings.json, so it runs only under the lock; without the lock nothing
+  # was pending, and entries another run writes after that check are left for the next run.
+  if [[ "$hooks" -eq 1 ]] && { [[ "$DRY_RUN" -eq 1 ]] || [[ "$locked" -eq 1 ]]; }; then
+    remove_claude_hooks "$DRY_RUN" || die "stopping before removing any link"
   fi
   apply_uninstall
-  [[ "$claude" -eq 0 ]] || manage_claude_hooks
   local remaining
   remaining=$(remaining_targets)
   if [[ "$remaining" != "$STORED_TARGETS" ]]; then

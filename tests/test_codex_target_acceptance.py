@@ -10,6 +10,7 @@ the older commit is not available (shallow clones). The developer's HOME is neve
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -31,14 +32,13 @@ from test_codex_target import (
     CODEX_MANAGED,
     ROLES,
     SHARED,
-    SHARED_ADAPTER,
     CodexTestCase,
 )
 from test_install import (
     ADDED_SINCE_0004,
     MANAGED,
     PRE_0004_COMMIT,
-    RETIRED_LEGACY,
+    RETIRED_PRE_0004,
     SETTINGS_JSON,
     TARGETS_STATE,
     snapshot,
@@ -52,6 +52,9 @@ import build_targets  # noqa: E402
 # The last commit before the codex target (slices A and B): the claude target with recorded targets.
 PRE_CODEX_COMMIT = "2ae9a21"
 HOOK_COMMAND = "bash ~/.claude/hooks/agent-notify-hook.sh"
+# The synthetic settings.json of the upgrade tests, as the hooks removal rewrites it once the older install's entries
+# are gone (issue #155).
+SETTINGS_WITHOUT_HOOKS = json.dumps({"synthetic": True}, indent=2) + "\n"
 READ_ONLY_NOTICE = "This role is read-only, and Codex does not enforce it"
 # Destinations only the codex target owns: a claude-only machine must never get them.
 CODEX_ONLY = sorted(rel for rel in CODEX_MANAGED if rel not in SHARED)
@@ -170,14 +173,15 @@ class CodexBackupTests(CodexTestCase):
 
 
 class ClaudeTargetUnchangedTests(CodexTestCase):
-    def test_claude_target_installs_exactly_its_49_destinations_and_no_codex_item(self) -> None:
-        # Issue #157: seven fewer agents once the reviewer family is retired; issue #127: the `discovery` skill.
-        self.assertEqual(len(MANAGED), 49)
+    def test_claude_target_installs_exactly_its_46_destinations_and_no_codex_item(self) -> None:
+        # Issue #157: seven fewer agents once the reviewer family is retired; issue #155: three fewer notification items;
+        # issue #127: the `discovery` skill.
+        self.assertEqual(len(MANAGED), 46)
 
         result = self.install("--target", "claude")
 
         self.assertEqual(self.links(), self.expected_links(MANAGED))
-        self.assertIn("49 linked", result.stdout)
+        self.assertIn("46 linked", result.stdout)
         for rel in CODEX_ONLY:
             self.assert_absent(self.home / rel)
         self.assert_absent(self.home / ".agents")
@@ -247,7 +251,11 @@ class PriorInstallUpgradeTests(unittest.TestCase):
                 continue
 
             self.assertEqual(os.readlink(self.home / destination), str(self.repo_real / source), destination)
-        self.assertIn(HOOK_COMMAND, (self.home / SETTINGS_JSON).read_text())
+        # Issue #155: the older install's hook entries are gone, and the rest of the file is kept.
+        self.assertEqual(json.loads((self.home / SETTINGS_JSON).read_text()), {"synthetic": True})
+        for path in (".claude/hooks/agent-notify.sh", ".claude/hooks/agent-notify-hook.sh", ".codex/notify/agent-notify-codex.sh",
+                     ".codex/notify/agent-notify.sh"):
+            self.assertFalse(os.path.lexists(self.home / path), path)
 
     def assert_no_codex_only_items(self) -> None:
         for rel in CODEX_ONLY:
@@ -273,9 +281,11 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         settings = {".config": ("dir",), ".config/ifdev-agent-team": ("dir",),
                     ".config/ifdev-agent-team/config.md": ("file", (self.repo / "config.example.md").read_bytes())}
 
-        # Issue #157: the links of the retired reviewers (to their dist/ sources then) are removed.
-        retired = set(RETIRED_LEGACY)
+        # Issue #157: the links of the retired reviewers (to their dist/ sources then) are removed, and so are, issue
+        # #155, the notification links and the hook entries in settings.json.
+        retired = set(RETIRED_PRE_0004)
         self.assertLessEqual(retired, set(before))
+        self.assertIn(HOOK_COMMAND, (self.home / SETTINGS_JSON).read_text())
 
         result = self.run_script("install.sh")
 
@@ -285,22 +295,22 @@ class PriorInstallUpgradeTests(unittest.TestCase):
         self.assertEqual(
             {rel: value for rel, value in snapshot(self.home).items() if not rel.startswith(".ifdev-ai-tools/backups")},
             {**{rel: value for rel, value in before.items() if not rel.startswith(".ifdev-ai-tools/backups") and rel not in retired},
-             **parents, **settings, **added},
+             **parents, **settings, **added, SETTINGS_JSON: ("file", SETTINGS_WITHOUT_HOOKS.encode())},
         )
         self.assert_no_codex_only_items()
         self.assertEqual(self.state(), "claude\n")
 
     def test_adding_codex_to_a_recorded_claude_install_records_both_and_keeps_claude(self) -> None:
         self.install_at_and_pull(PRE_CODEX_COMMIT, "--target", "claude")
-        settings = (self.home / SETTINGS_JSON).read_text()
+        self.assertIn(HOOK_COMMAND, (self.home / SETTINGS_JSON).read_text())
 
+        # Issue #155 AC5: installing only codex also removes the hook entries, since claude is recorded.
         result = self.run_script("install.sh", *CODEX)
 
         self.assert_ok(result)
         self.assertEqual(self.state(), "claude\ncodex\n")
         # Installing codex alone does not link the claude-only items added since the older commit.
         self.assert_claude_installed(pending=frozenset(ADDED_SINCE_0004 - set(SHARED)))
-        self.assertEqual((self.home / SETTINGS_JSON).read_text(), settings)
         for destination, source in CODEX_LINKED.items():
             self.assertEqual(os.readlink(self.home / destination), str(self.repo_real / source), destination)
         for destination, source in CODEX_COPIED.items():
@@ -318,14 +328,15 @@ class PriorInstallUpgradeTests(unittest.TestCase):
 
     def test_adding_codex_to_a_pre_0004_install_records_both_and_keeps_claude(self) -> None:
         """A machine installed before targets were recorded is a claude install: adding codex
-        must record claude too, or a later bare uninstall drops the adapter claude still owns."""
+        must record claude too, or a later bare uninstall drops the shared items claude still owns."""
         self.install_at_and_pull(PRE_0004_COMMIT)
 
         self.assert_ok(self.run_script("install.sh", *CODEX))
 
         self.assertEqual(self.state(), "claude\ncodex\n")
         self.assert_ok(self.run_script("uninstall.sh", *CODEX))
-        self.assertTrue((self.home / SHARED_ADAPTER).is_symlink(), "the claude-owned notify adapter was removed")
+        for rel in SHARED:
+            self.assertTrue((self.home / rel).is_symlink(), f"the shared item {rel} that claude still owns was removed")
         self.assertTrue(self.links_to_checkout())
 
 

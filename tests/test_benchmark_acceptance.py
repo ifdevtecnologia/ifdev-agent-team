@@ -339,7 +339,7 @@ class NotManagedTests(unittest.TestCase):
         home.chmod(0o755)
         ignore = shutil.ignore_patterns("__pycache__", "results")
 
-        for name in ("scripts", "core", "dist", "targets", "claude", "codex", "second-ai", "settings", "benchmark"):
+        for name in ("scripts", "core", "dist", "targets", "claude", "second-ai", "settings", "benchmark"):
             shutil.copytree(REPO_ROOT / name, repo / name, symlinks=True, ignore=ignore)
 
         shutil.copy2(REPO_ROOT / "config.example.md", repo / "config.example.md")

@@ -9,6 +9,7 @@ not available (shallow clones).
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -25,7 +26,7 @@ from test_install import (
     MANAGED_COUNT,
     MOVED_COUNT,
     PRE_0004_COMMIT,
-    RETIRED_LEGACY,
+    RETIRED_PRE_0004,
     SETTINGS_JSON,
     TARGETS_STATE,
     snapshot,
@@ -34,6 +35,10 @@ from test_install import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUPS = ".ifdev-ai-tools/backups"
 HOOK_COMMAND = "bash ~/.claude/hooks/agent-notify-hook.sh"
+HOOK_EVENTS = ("Stop", "StopFailure", "Notification")
+# What the pre-0004 install leaves that a fresh install does not create (issue #155): its settings.json with the hook
+# entries, rewritten once they are removed, and the directories of the notification links, which stay empty.
+NOTIFICATION_LEFTOVERS = (SETTINGS_JSON, ".claude/hooks", ".codex", ".codex/notify")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -102,8 +107,8 @@ class GitPullUpgradeTests(unittest.TestCase):
 
     @staticmethod
     def without_backups(home: Path) -> dict:
-        """The HOME snapshot without the backups that the settings.json hook merge always takes."""
-        return {rel: value for rel, value in snapshot(home).items() if not rel.startswith(BACKUPS)}
+        """The HOME snapshot without the backups and what the old notifications left."""
+        return {rel: value for rel, value in snapshot(home).items() if not rel.startswith(BACKUPS) and rel not in NOTIFICATION_LEFTOVERS}
 
     @staticmethod
     def backups(home: Path) -> dict:
@@ -118,12 +123,11 @@ class GitPullUpgradeTests(unittest.TestCase):
                 self.assertTrue(installed.is_symlink())
                 self.assertTrue(installed.exists(), f"dangling after pull: {os.readlink(installed)}")
                 self.assertEqual(read_through(installed), read_through(self.repo / MANAGED[destination]))
-        # The Claude hook command kept in settings.json still finds its script.
+        # Issue #155: the hook entries stay in settings.json until the installer runs again, and their script is gone.
         self.assertIn(HOOK_COMMAND, (self.home / SETTINGS_JSON).read_text())
-        self.assertTrue((self.home / ".claude/hooks/agent-notify-hook.sh").is_file())
 
-        # Issue #157: the reviewers retired since then dangle until the installer runs again.
-        for destination in RETIRED_LEGACY:
+        # Issues #157 and #155: the reviewers and notification items retired since then dangle until the installer runs.
+        for destination in RETIRED_PRE_0004:
             with self.subTest(retired=destination):
                 self.assertTrue((self.home / destination).is_symlink())
                 self.assertFalse((self.home / destination).exists())
@@ -156,7 +160,9 @@ class GitPullUpgradeTests(unittest.TestCase):
 
         self.assert_ok(result)
         self.assertEqual(result.stdout.count("would relink: "), MOVED_COUNT)
-        self.assertEqual(result.stdout.count("would remove retired link: "), len(RETIRED_LEGACY))
+        self.assertEqual(result.stdout.count("would remove retired link: "), len(RETIRED_PRE_0004))
+        for event in HOOK_EVENTS:
+            self.assertIn(f"would remove: ~/.claude/settings.json {event} hook", result.stdout)
         self.assertIn("would record targets: claude", result.stdout)
         self.assertEqual(snapshot(self.home), before)
 
@@ -169,10 +175,19 @@ class GitPullUpgradeTests(unittest.TestCase):
         self.assert_ok(result)
         linked = MOVED_COUNT + ADDED_COUNT
         self.assertIn(f"{linked} linked, 0 copied, 0 backed up, {MANAGED_COUNT - linked} unchanged, "
-                      f"{len(RETIRED_LEGACY)} retired removed", result.stdout)
-        self.assertEqual(self.backups(self.home), backups_before)
+                      f"{len(RETIRED_PRE_0004)} retired removed", result.stdout)
+        # Issue #155: the only new backup is the settings.json that still had the hook entries.
+        backups_after = self.backups(self.home)
+        self.assertLessEqual(backups_before.items(), backups_after.items())
+        new = {rel for rel in backups_after if rel not in backups_before and rel.count("/") == 2}
+        self.assertEqual(len(new), 1, new)
+        [backup] = new
+        self.assertTrue(backup.endswith("-hooks"), backup)
+        self.assertIn(HOOK_COMMAND, (self.home / backup / SETTINGS_JSON).read_text())
+        self.assertEqual(json.loads((self.home / SETTINGS_JSON).read_text()), {"synthetic": True})
         fresh_home = self.make_home("fresh home")
         self.assert_ok(self.run_script("install.sh", "--target", "claude", home=fresh_home))
+        self.assertEqual((fresh_home / SETTINGS_JSON).read_text(), '{"synthetic": true}\n')
         self.assertEqual(self.without_backups(self.home), self.without_backups(fresh_home))
         for destination, source in MANAGED.items():
             self.assertEqual(os.readlink(self.home / destination), str(self.repo_real / source), destination)
@@ -198,7 +213,7 @@ class GitPullUpgradeTests(unittest.TestCase):
 
         self.assert_ok(result)
         # Destinations added since 0004 were never linked by the old install; the retired ones are removed as such.
-        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, {len(RETIRED_LEGACY)} retired removed", result.stdout)
+        self.assertIn(f"done: {MANAGED_COUNT - ADDED_COUNT} removed, {len(RETIRED_PRE_0004)} retired removed", result.stdout)
         self.assert_nothing_managed()
 
     def assert_nothing_managed(self) -> None:
